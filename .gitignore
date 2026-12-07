@@ -1,0 +1,72 @@
+# Build output
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+artifacts/
+TestResults/
+*.trx
+*.coverage
+*.coveragexml
+coverage*.xml
+
+# Published and packaged builds
+/dist/
+/dist-*/
+/.publish*/
+/publish/
+*.zip
+*.msi
+*.msix
+*.appx
+*.appxbundle
+
+# IDE and editor state
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+_ReSharper*/
+*.DotSettings.user
+
+# NuGet and .NET tooling
+*.nupkg
+*.snupkg
+packages/
+.nuget/
+project.lock.json
+project.fragment.lock.json
+artifacts.json
+
+# Local DuckTape runtime data and diagnostics
+settings.json
+settings.json.*
+pending-restore.json
+crash.log
+*.log
+*.dmp
+
+# Temporary files and backups
+*.tmp
+*.temp
+*.bak
+*.backup
+*.orig
+*.rej
+*~
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Signing material and secrets
+*.pfx
+*.p12
+*.cer
+*.key
+*.pem
+.env
+.env.*
+!.env.example

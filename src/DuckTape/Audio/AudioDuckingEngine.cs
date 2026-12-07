@@ -1,0 +1,630 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using DuckTape.Settings;
+using NAudio.CoreAudioApi;
+
+namespace DuckTape.Audio;
+
+public sealed class AudioDuckingEngine : IDisposable
+{
+    private readonly SettingsStore _settingsStore;
+    private readonly object _gate = new object();
+    private readonly Dictionary<string, float> _originalVolumes = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+    private readonly Queue<DuckEvent> _events = new Queue<DuckEvent>();
+    private readonly int _ownPid = Environment.ProcessId;
+
+    private MMDeviceEnumerator? _enumerator;
+    private MMDevice? _device;
+    private Timer? _peakTimer;    // 50 ms — только пики
+    private Timer? _sessionTimer; // 2 s  — обновление списка сессий
+
+    private DateTime _lastTick = DateTime.UtcNow;
+    private DateTime? _rawSignalStartedAt;
+    private DateTime _lastQualifiedSignalAt = DateTime.MinValue;
+    private DateTime _forceDuckUntil = DateTime.MinValue;
+    private bool _disposed;
+    private bool _paused;
+    private bool _isDucked;
+    private double _duckAmount;
+    private bool _pendingRestoreLoaded;
+    private string _lastRestoreSignature = "";
+    private DateTime _lastSnapshotSentAt = DateTime.MinValue;
+    private EngineStatus _lastSnapshotStatus = (EngineStatus)(-1);
+    private volatile bool _uiVisible;
+    private int _peakPeriodMs = ActivePeriodMs;
+
+    private const int ActivePeriodMs = 50;       // идёт приглушение или ручной duck
+    private const int SourceIdlePeriodMs = 100;  // источник найден, но тишина
+    private const int MissingPeriodMs = 500;     // источника нет
+
+    // Кэш сессий — обновляется раз в 2 с
+    private List<CachedSession> _sessions = new List<CachedSession>();
+    private readonly Dictionary<string, CachedSession> _knownSessions = new Dictionary<string, CachedSession>(StringComparer.OrdinalIgnoreCase);
+    private MMDevice? _cachedDevice;
+    private DateTime _deviceResolvedAt = DateTime.MinValue;
+    private DateTime _sessionsRefreshedAt = DateTime.MinValue;
+    private string _deviceName = "";
+
+    public event Action<EngineSnapshot>? SnapshotChanged;
+    public event Action<DuckEvent>? EventAdded;
+
+    public AudioDuckingEngine(SettingsStore settingsStore)
+    {
+        _settingsStore = settingsStore;
+        _settingsStore.Changed += OnSettingsChanged;
+    }
+
+    public bool Paused
+    {
+        get { lock (_gate) return _paused; }
+    }
+
+    public IReadOnlyList<DuckEvent> Events
+    {
+        get { lock (_gate) return _events.ToList(); }
+    }
+
+    public void Start()
+    {
+        lock (_gate)
+        {
+            if (_peakTimer != null) return;
+            _enumerator = new MMDeviceEnumerator();
+            _peakPeriodMs = ActivePeriodMs;
+            _peakTimer = new Timer(_ => PeakTickSafe(), null, 0, ActivePeriodMs);
+            _sessionTimer = new Timer(_ => SessionRefreshSafe(), null, 100, 2000);
+        }
+    }
+
+    public void SetPaused(bool paused)
+    {
+        lock (_gate)
+        {
+            if (_paused == paused) return;
+            _paused = paused;
+            AddEventLocked(paused ? "Пауза включена" : "Пауза снята");
+        }
+    }
+
+    public void TogglePaused() => SetPaused(!Paused);
+
+    // Окно сообщает, видно ли оно: в трее движок не готовит снапшоты для отрисовки.
+    public void SetUiVisible(bool visible) => _uiVisible = visible;
+
+    public void ForceDuck(TimeSpan duration)
+    {
+        lock (_gate)
+        {
+            _forceDuckUntil = DateTime.UtcNow + duration;
+            AddEventLocked("Ручное приглушение на " + Math.Round(duration.TotalSeconds) + " с");
+        }
+    }
+
+    public void RestoreNow()
+    {
+        lock (_gate)
+        {
+            ApplyOriginalVolumesLocked();
+            _originalVolumes.Clear();
+            _lastRestoreSignature = "";
+            SettingsStore.ClearRestorePoint();
+            _duckAmount = 0;
+            _isDucked = false;
+            _forceDuckUntil = DateTime.MinValue;
+            AddEventLocked("Громкость восстановлена вручную");
+        }
+    }
+
+    private void OnSettingsChanged(AppSettings settings)
+    {
+        lock (_gate)
+        {
+            _rawSignalStartedAt = null;
+            _lastQualifiedSignalAt = DateTime.MinValue;
+            // Роли кэшируются, поэтому при смене источника или целей пересчитываем их сразу.
+            foreach (var s in _sessions) AssignRole(s, settings);
+            _lastSnapshotSentAt = DateTime.MinValue;
+        }
+    }
+
+    // ─── Обновление кэша сессий (раз в 2 с) ──────────────────────────────────
+
+    private void SessionRefreshSafe()
+    {
+        try { SessionRefresh(); } catch { }
+    }
+
+    private void SessionRefresh()
+    {
+        MMDevice? device;
+        SessionCollection? sc;
+        try
+        {
+            device = GetDevice();
+            // Устройство кэшируется, поэтому список сессий нужно перечитывать явно,
+            // иначе новые приложения не появятся до смены устройства.
+            device.AudioSessionManager.RefreshSessions();
+            sc = device.AudioSessionManager.Sessions;
+        }
+        catch
+        {
+            _cachedDevice = null; // устройство сменилось или пропало — переспросим на следующем тике
+            _knownSessions.Clear();
+            lock (_gate)
+            {
+                _sessions.Clear();
+                _device = null;
+                _deviceName = "";
+            }
+            return;
+        }
+
+        var settings = _settingsStore.Current;
+        var fresh = new List<CachedSession>(sc.Count);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        for (var i = 0; i < sc.Count; i++)
+        {
+            try
+            {
+                var ctrl = sc[i];
+                var instanceId = SafeInstanceId(ctrl);
+
+                // Уже знакомая сессия: не дёргаем Process.GetProcessById каждые 2 с.
+                if (instanceId.Length > 0 && _knownSessions.TryGetValue(instanceId, out var known))
+                {
+                    seen.Add(instanceId);
+                    fresh.Add(known);
+                    continue;
+                }
+
+                var pid = GetPid(ctrl);
+                var cached = new CachedSession(ctrl, pid, ResolveProcessName(ctrl, pid));
+                AssignRole(cached, settings);
+                fresh.Add(cached);
+                if (instanceId.Length > 0)
+                {
+                    _knownSessions[instanceId] = cached;
+                    seen.Add(instanceId);
+                }
+            }
+            catch { }
+        }
+
+        if (_knownSessions.Count != seen.Count)
+        {
+            foreach (var gone in _knownSessions.Keys.Where(k => !seen.Contains(k)).ToList())
+                _knownSessions.Remove(gone);
+        }
+
+        lock (_gate)
+        {
+            _sessions = fresh;
+            _device = device;
+            _deviceName = device.FriendlyName ?? "";
+            _sessionsRefreshedAt = DateTime.UtcNow;
+
+            if (!_pendingRestoreLoaded)
+            {
+                _pendingRestoreLoaded = true;
+                TryApplyPendingRestoreLocked();
+            }
+        }
+    }
+
+    // ─── Быстрый тик (50 мс) — только пики, приглушение, снапшот ────────────
+
+    private void PeakTickSafe()
+    {
+        try { PeakTick(); } catch (Exception ex) { lock (_gate) AddEventLocked("Ошибка: " + ex.GetType().Name); }
+    }
+
+    private void PeakTick()
+    {
+        EngineSnapshot? snapshot = null;
+
+        lock (_gate)
+        {
+            if (_disposed) return;
+
+            var now = DateTime.UtcNow;
+            var dtMs = Math.Max(1, (now - _lastTick).TotalMilliseconds);
+            _lastTick = now;
+
+            var settings = _settingsStore.Current;
+
+            if (_sessions.Count == 0 && (now - _sessionsRefreshedAt).TotalSeconds > 1)
+            {
+                const EngineStatus missingStatus = EngineStatus.DeviceMissing;
+                if (ShouldPublishSnapshotLocked(missingStatus, now))
+                    snapshot = MakeSnapshotLocked(missingStatus, 0, settings, false);
+            }
+            else
+            {
+                var sourcePeak = 0f;
+                var sourceFound = false;
+                var activeTargets = new List<CachedSession>();
+                var activeTargetKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                // Частый тик читает COM-пик только у источника. Остальные пики и
+                // громкости читаются лишь для редкого UI-снапшота.
+                foreach (var s in _sessions)
+                {
+                    if (s.IsSource)
+                    {
+                        sourceFound = true;
+                        var peak = SafePeak(s.Control);
+                        if (peak > sourcePeak) sourcePeak = peak;
+                    }
+
+                    if (s.IsTarget)
+                    {
+                        activeTargetKeys.Add(s.Key);
+                        activeTargets.Add(s);
+                    }
+                }
+
+                var rawAbove = sourceFound && sourcePeak * 100.0 >= settings.ThresholdPercent;
+                if (rawAbove)
+                {
+                    _rawSignalStartedAt ??= now;
+                    if ((now - _rawSignalStartedAt.Value).TotalMilliseconds >= settings.MinSignalMs)
+                        _lastQualifiedSignalAt = now;
+                }
+                else
+                {
+                    _rawSignalStartedAt = null;
+                }
+
+                var held = (now - _lastQualifiedSignalAt).TotalMilliseconds <= settings.HoldMs;
+                var forced = now <= _forceDuckUntil;
+                var shouldDuck = settings.Enabled && !_paused && activeTargets.Count > 0 && ((sourceFound && held) || forced);
+
+                AdvanceDuckAmountLocked(shouldDuck, dtMs, settings);
+                ApplyVolumesLocked(activeTargets, activeTargetKeys, settings);
+
+                var status = !settings.Enabled || _paused
+                    ? EngineStatus.Off
+                    : shouldDuck || _duckAmount > 0.01
+                        ? EngineStatus.Ducking
+                        : sourceFound ? EngineStatus.Listening : EngineStatus.SourceMissing;
+
+                // В трее большая часть CPU уходит в COM-опрос пиков. 50 мс нужны только
+                // во время самой сглаживающей рампы громкости. В установившемся состоянии —
+                // полностью приглушено или полностью отпущено — хватает 100 мс (а без
+                // источника 500 мс), это не влияет ни на реакцию на голос, ни на плавность.
+                var ramping = (shouldDuck && _duckAmount < 0.999) || (!shouldDuck && _duckAmount > 0.001);
+                var nextPeriod = ramping
+                    ? ActivePeriodMs
+                    : sourceFound || shouldDuck ? SourceIdlePeriodMs : MissingPeriodMs;
+                SetPeakPeriodLocked(nextPeriod);
+
+                if (ShouldPublishSnapshotLocked(status, now))
+                {
+                    var infos = BuildSessionInfosLocked();
+                    snapshot = new EngineSnapshot
+                    {
+                        Status = status,
+                        SourcePeak = sourcePeak,
+                        DuckAmount = _duckAmount,
+                        Speaking = held || forced,
+                        Paused = _paused,
+                        DeviceName = _deviceName,
+                        TargetLevelPercent = settings.DuckLevelPercent,
+                        Sessions = infos
+                    };
+                }
+            }
+        }
+
+        if (snapshot != null)
+            SnapshotChanged?.Invoke(snapshot);
+    }
+
+    private bool ShouldPublishSnapshotLocked(EngineStatus status, DateTime now)
+    {
+        // Окно открыто: снапшот каждый тик (живая лента). Окно в трее: только при смене
+        // статуса и раз в секунду, чтобы не читать пики и громкости всех сессий впустую.
+        var minIntervalMs = _uiVisible ? 0 : 1000;
+        if (status != _lastSnapshotStatus || (now - _lastSnapshotSentAt).TotalMilliseconds >= minIntervalMs)
+        {
+            _lastSnapshotStatus = status;
+            _lastSnapshotSentAt = now;
+            return true;
+        }
+        return false;
+    }
+
+    private void SetPeakPeriodLocked(int periodMs)
+    {
+        if (_peakPeriodMs == periodMs || _peakTimer == null) return;
+        _peakPeriodMs = periodMs;
+        _peakTimer.Change(periodMs, periodMs);
+    }
+
+    // Роли сессий (источник/цель) считаются при обновлении списка и при смене настроек,
+    // а не на каждом тике.
+    private void AssignRole(CachedSession s, AppSettings settings)
+    {
+        s.IsSource = settings.EffectiveSources.Any(source => IsProcessMatch(s.ProcessName, source));
+        s.Rule = FindTargetRule(settings, s.ProcessName);
+        s.IsTarget = s.Rule != null && s.Rule.Enabled && !s.IsSource && s.Pid != _ownPid;
+    }
+
+    private List<SessionInfo> BuildSessionInfosLocked()
+    {
+        return _sessions.Select(s => new SessionInfo
+            {
+                Process = s.ProcessName,
+                Pid = s.Pid,
+                Peak = s.IsSource || s.IsTarget ? SafePeak(s.Control) : 0f,
+                Volume = SafeVolume(s.Control),
+                IsSource = s.IsSource,
+                IsTarget = s.IsTarget
+            })
+            .OrderByDescending(i => i.IsSource)
+            .ThenByDescending(i => i.IsTarget)
+            .ThenByDescending(i => i.Peak)
+            .ThenBy(i => i.Process, StringComparer.CurrentCultureIgnoreCase)
+            .Take(80)
+            .ToList();
+    }
+
+    private void AdvanceDuckAmountLocked(bool shouldDuck, double dtMs, AppSettings settings)
+    {
+        var before = _duckAmount;
+        if (shouldDuck)
+        {
+            var attack = Math.Max(20, settings.AttackMs);
+            _duckAmount = Math.Min(1.0, _duckAmount + dtMs / attack);
+        }
+        else
+        {
+            var release = Math.Max(20, settings.ReleaseMs);
+            _duckAmount = Math.Max(0.0, _duckAmount - dtMs / release);
+        }
+
+        if (!_isDucked && _duckAmount > 0.02)
+        {
+            _isDucked = true;
+            AddEventLocked("Музыка приглушена");
+        }
+        else if (_isDucked && before > 0 && _duckAmount <= 0.001)
+        {
+            _isDucked = false;
+            AddEventLocked("Музыка восстановлена");
+        }
+    }
+
+    private void ApplyVolumesLocked(List<CachedSession> targets, HashSet<string> activeKeys, AppSettings settings)
+    {
+        if (_duckAmount <= 0.001)
+        {
+            if (_originalVolumes.Count > 0)
+            {
+                ApplyOriginalVolumesLocked();
+                _originalVolumes.Clear();
+                _lastRestoreSignature = "";
+                SettingsStore.ClearRestorePoint();
+            }
+            return;
+        }
+
+        foreach (var s in targets)
+        {
+            try
+            {
+                var current = s.Control.SimpleAudioVolume.Volume;
+                if (!_originalVolumes.TryGetValue(s.Key, out var original))
+                {
+                    original = current;
+                    _originalVolumes[s.Key] = original;
+                }
+
+                var targetPercent = s.Rule?.LevelPercent ?? settings.DuckLevelPercent;
+                var absoluteTarget = Math.Clamp(targetPercent / 100f, 0f, 1f);
+                var target = Math.Min(original, absoluteTarget);
+                var newVolume = Math.Clamp((float)(original + (target - original) * _duckAmount), 0f, 1f);
+                if (float.IsNaN(s.LastAppliedVolume) || Math.Abs(s.LastAppliedVolume - newVolume) >= 0.002f)
+                {
+                    s.Control.SimpleAudioVolume.Volume = newVolume;
+                    s.LastAppliedVolume = newVolume;
+                }
+            }
+            catch { }
+        }
+
+        var stale = _originalVolumes.Keys.Where(k => !activeKeys.Contains(k)).ToList();
+        foreach (var k in stale) _originalVolumes.Remove(k);
+
+        var signature = string.Join("|", _originalVolumes.OrderBy(p => p.Key).Select(p => p.Key + "=" + p.Value.ToString("R", CultureInfo.InvariantCulture)));
+        if (!string.Equals(signature, _lastRestoreSignature, StringComparison.Ordinal))
+        {
+            _lastRestoreSignature = signature;
+            SettingsStore.WriteRestorePoint(_originalVolumes);
+        }
+    }
+
+    private void ApplyOriginalVolumesLocked()
+    {
+        foreach (var s in _sessions)
+        {
+            try
+            {
+                if (_originalVolumes.TryGetValue(s.Key, out var vol))
+                    s.Control.SimpleAudioVolume.Volume = Math.Clamp(vol, 0f, 1f);
+            }
+            catch { }
+            // Громкость вернули: следующее приглушение обязано записать значение заново.
+            s.LastAppliedVolume = float.NaN;
+        }
+    }
+
+    private void TryApplyPendingRestoreLocked()
+    {
+        var pending = SettingsStore.ReadRestorePoint();
+        if (pending.Count == 0) return;
+        foreach (var s in _sessions)
+        {
+            try
+            {
+                if (pending.TryGetValue(s.Key, out var vol))
+                    s.Control.SimpleAudioVolume.Volume = Math.Clamp(vol, 0f, 1f);
+            }
+            catch { }
+        }
+        SettingsStore.ClearRestorePoint();
+        AddEventLocked("Восстановлены уровни после прошлого запуска");
+    }
+
+    private EngineSnapshot MakeSnapshotLocked(EngineStatus status, double sourcePeak, AppSettings settings, bool speaking)
+    {
+        return new EngineSnapshot
+        {
+            Status = status,
+            SourcePeak = sourcePeak,
+            DuckAmount = _duckAmount,
+            Speaking = speaking,
+            Paused = _paused,
+            DeviceName = _deviceName,
+            TargetLevelPercent = settings.DuckLevelPercent,
+            Sessions = new List<SessionInfo>()
+        };
+    }
+
+    // Устройство вывода кэшируется: переспрашиваем раз в 10 с или после ошибки.
+    private MMDevice GetDevice()
+    {
+        var now = DateTime.UtcNow;
+        if (_cachedDevice != null && (now - _deviceResolvedAt).TotalSeconds < 10)
+            return _cachedDevice;
+
+        _enumerator ??= new MMDeviceEnumerator();
+        var device = _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+        if (_cachedDevice != null && !string.Equals(SafeDeviceId(device), SafeDeviceId(_cachedDevice), StringComparison.OrdinalIgnoreCase))
+            _knownSessions.Clear(); // сменилось устройство — старые сессии недействительны
+
+        _cachedDevice = device;
+        _deviceResolvedAt = now;
+        return device;
+    }
+
+    private static string SafeDeviceId(MMDevice device)
+    {
+        try { return device.ID ?? ""; } catch { return ""; }
+    }
+
+    private static string SafeInstanceId(AudioSessionControl session)
+    {
+        try { return session.GetSessionInstanceIdentifier ?? ""; } catch { return ""; }
+    }
+
+    private static uint GetPid(AudioSessionControl session)
+    {
+        try { var v = session.GetProcessID; return v < 0 ? 0u : unchecked((uint)v); }
+        catch { return 0; }
+    }
+
+    private static string ResolveProcessName(AudioSessionControl session, uint pid)
+    {
+        if (pid != 0)
+        {
+            try
+            {
+                using var p = Process.GetProcessById(unchecked((int)pid));
+                if (!string.IsNullOrWhiteSpace(p.ProcessName)) return p.ProcessName;
+            }
+            catch { }
+        }
+        try { if (!string.IsNullOrWhiteSpace(session.DisplayName)) return session.DisplayName; } catch { }
+        return pid == 0 ? "System" : "PID " + pid.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static float SafePeak(AudioSessionControl session)
+    {
+        try { return session.AudioMeterInformation.MasterPeakValue; } catch { return 0f; }
+    }
+
+    private static float SafeVolume(AudioSessionControl session)
+    {
+        try { return session.SimpleAudioVolume.Volume; } catch { return 0f; }
+    }
+
+    private static TargetRule? FindTargetRule(AppSettings settings, string processName)
+    {
+        return settings.Targets.FirstOrDefault(r => r.Enabled && IsProcessMatch(processName, r.Process));
+    }
+
+    public static bool IsProcessMatch(string processName, string pattern)
+    {
+        if (string.IsNullOrWhiteSpace(processName) || string.IsNullOrWhiteSpace(pattern)) return false;
+        var p = Norm(processName);
+        var q = Norm(pattern);
+        return p.Equals(q, StringComparison.OrdinalIgnoreCase)
+               || p.Contains(q, StringComparison.OrdinalIgnoreCase)
+               || q.Contains(p, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string Norm(string v)
+    {
+        v = v.Trim();
+        if (v.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) v = v[..^4];
+        return v;
+    }
+
+    private void AddEventLocked(string text)
+    {
+        var ev = new DuckEvent { At = DateTime.Now, Text = text };
+        _events.Enqueue(ev);
+        while (_events.Count > 50) _events.Dequeue();
+        EventAdded?.Invoke(ev);
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _peakTimer?.Dispose(); _peakTimer = null;
+            _sessionTimer?.Dispose(); _sessionTimer = null;
+            ApplyOriginalVolumesLocked();
+            SettingsStore.ClearRestorePoint();
+            _knownSessions.Clear();
+            _sessions.Clear();
+            _cachedDevice = null;
+            _device?.Dispose();
+            _device = null;
+            _enumerator?.Dispose();
+            _enumerator = null;
+        }
+    }
+
+    // ─── Кэш сессии ───────────────────────────────────────────────────────────
+
+    private sealed class CachedSession
+    {
+        public AudioSessionControl Control { get; }
+        public uint Pid { get; }
+        public string ProcessName { get; }
+        public string Key { get; }
+        public bool IsSource { get; set; }
+        public bool IsTarget { get; set; }
+        public TargetRule? Rule { get; set; }
+        public float LastAppliedVolume { get; set; } = float.NaN;
+
+        public CachedSession(AudioSessionControl control, uint pid, string processName)
+        {
+            Control = control;
+            Pid = pid;
+            ProcessName = processName;
+            var n = processName.Trim();
+            if (n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) n = n[..^4];
+            Key = n + ":" + pid.ToString(CultureInfo.InvariantCulture);
+        }
+    }
+}

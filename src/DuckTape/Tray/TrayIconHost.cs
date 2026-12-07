@@ -1,0 +1,403 @@
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Windows;
+using System.Windows.Forms;
+using DuckTape.Audio;
+using DuckTape.Settings;
+using Application = System.Windows.Application;
+
+namespace DuckTape.Tray;
+
+public sealed class TrayIconHost : IDisposable
+{
+    private readonly NotifyIcon _icon;
+    private readonly MainWindow _window;
+    private readonly AudioDuckingEngine _engine;
+    private readonly SettingsStore _store;
+    private readonly ToolStripMenuItem _pauseItem;
+    private readonly ToolStripMenuItem _profileItem;
+
+    private Icon? _idleIcon;
+    private Icon? _duckIcon;
+    private Icon? _errorIcon;
+    private Icon? _offIcon;
+    private EngineStatus _lastStatus = (EngineStatus)(-1);
+    private bool _disposed;
+
+    public TrayIconHost(MainWindow window, AudioDuckingEngine engine, SettingsStore store)
+    {
+        _window = window;
+        _engine = engine;
+        _store = store;
+
+        using (var baseBitmap = LoadDuckBitmap())
+        {
+            _idleIcon = BuildIcon(baseBitmap, TrayLook.Idle);
+            _duckIcon = BuildIcon(baseBitmap, TrayLook.Ducking);
+            _errorIcon = BuildIcon(baseBitmap, TrayLook.Error);
+            _offIcon = BuildIcon(baseBitmap, TrayLook.Off);
+        }
+
+        var menu = new ContextMenuStrip
+        {
+            ShowImageMargin = false,
+            ShowCheckMargin = false,
+            Renderer = new DuckMenuRenderer(),
+            BackColor = DuckMenuColors.Back,
+            ForeColor = DuckMenuColors.Text,
+            Font = new Font("Segoe UI", 9.5f),
+            Padding = new Padding(4, 6, 4, 6),
+            DropShadowEnabled = true
+        };
+
+        var header = new ToolStripLabel("DuckTape")
+        {
+            Font = new Font("Segoe UI Semibold", 10f),
+            ForeColor = DuckMenuColors.Amber,
+            Padding = new Padding(8, 4, 8, 6)
+        };
+        menu.Items.Add(header);
+        menu.Items.Add(new ToolStripSeparator());
+
+        _pauseItem = new ToolStripMenuItem("Приостановить", null, (_, _) =>
+        {
+            _engine.TogglePaused();
+            UpdatePauseText();
+        });
+
+        _profileItem = new ToolStripMenuItem("Профиль");
+        if (_profileItem.DropDown is ToolStripDropDownMenu profileMenu)
+        {
+            profileMenu.ShowImageMargin = false;
+            profileMenu.ShowCheckMargin = false;
+            profileMenu.Renderer = new DuckMenuRenderer();
+            profileMenu.BackColor = DuckMenuColors.Back;
+            profileMenu.ForeColor = DuckMenuColors.Text;
+            profileMenu.Font = new Font("Segoe UI", 9.5f);
+            profileMenu.Padding = new Padding(4, 6, 4, 6);
+        }
+        foreach (var profile in new[] { "Игры", "Работа", "Ночь" })
+        {
+            var name = profile;
+            _profileItem.DropDownItems.Add(new ToolStripMenuItem(name, null, (_, _) =>
+            {
+                _store.Current.ApplyProfile(name);
+                _store.NotifyChanged();
+                RunOnUi(() => _window.ReloadFromSettings());
+            }));
+        }
+
+        menu.Items.Add(_pauseItem);
+        menu.Items.Add(_profileItem);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem("Приглушить сейчас (10 с)", null, (_, _) => _engine.ForceDuck(TimeSpan.FromSeconds(10))));
+        menu.Items.Add(new ToolStripMenuItem("Восстановить громкость", null, (_, _) => _engine.RestoreNow()));
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem("Открыть DuckTape", null, (_, _) => RunOnUi(ShowWindow)));
+        menu.Items.Add(new ToolStripMenuItem("Настройки", null, (_, _) => RunOnUi(() => { ShowWindow(); _window.OpenSettingsTab(); })));
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem("Выход", null, (_, _) => RunOnUi(App.RequestExit)));
+
+        foreach (ToolStripItem item in menu.Items)
+            if (item is ToolStripMenuItem mi) StyleItem(mi);
+        foreach (ToolStripItem item in _profileItem.DropDownItems)
+            if (item is ToolStripMenuItem mi) StyleItem(mi);
+
+        _icon = new NotifyIcon
+        {
+            Icon = _idleIcon,
+            Visible = true,
+            Text = "DuckTape",
+            ContextMenuStrip = menu
+        };
+
+        _icon.MouseClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left)
+                RunOnUi(ToggleWindow);
+        };
+
+        _engine.SnapshotChanged += OnSnapshot;
+        UpdatePauseText();
+    }
+
+    private void OnSnapshot(EngineSnapshot snapshot)
+    {
+        if (_disposed) return;
+        if (snapshot.Status == _lastStatus) return;
+        _lastStatus = snapshot.Status;
+
+        try
+        {
+            _icon.Icon = snapshot.Status switch
+            {
+                EngineStatus.Ducking => _duckIcon,
+                EngineStatus.SourceMissing or EngineStatus.DeviceMissing => _errorIcon,
+                EngineStatus.Listening => _idleIcon,
+                _ => _offIcon
+            };
+
+            _icon.Text = "DuckTape";
+        }
+        catch { }
+    }
+
+    private static void StyleItem(ToolStripMenuItem item)
+    {
+        item.ForeColor = DuckMenuColors.Text;
+        item.Padding = new Padding(6, 5, 18, 5);
+        item.AutoSize = true;
+    }
+
+    private void UpdatePauseText()
+    {
+        _pauseItem.Text = _engine.Paused ? "Продолжить" : "Приостановить";
+    }
+
+    private static void RunOnUi(Action action)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher == null) return;
+        if (dispatcher.CheckAccess()) action();
+        else dispatcher.Invoke(action);
+    }
+
+    private void ShowWindow()
+    {
+        var wasHidden = !_window.IsVisible;
+        if (wasHidden)
+            CenterWindowOnCursorMonitor();
+
+        _window.Show();
+        _window.WindowState = WindowState.Normal;
+        _window.Activate();
+    }
+
+    private void CenterWindowOnCursorMonitor()
+    {
+        try
+        {
+            // Окно ещё ни разу не показывалось: WindowStartupLocation=CenterScreen сам поставит его
+            // по центру монитора с курсором, а DPI мы пока не знаем.
+            var source = PresentationSource.FromVisual(_window);
+            if (source?.CompositionTarget == null) return;
+
+            var cursor = Cursor.Position;
+            var screen = Screen.FromPoint(cursor);
+            var wa = screen.WorkingArea;
+
+            var width = _window.ActualWidth > 0 ? _window.ActualWidth : _window.Width;
+            var height = _window.ActualHeight > 0 ? _window.ActualHeight : _window.Height;
+
+            // WPF работает в device-independent pixels, WinForms даёт физические пиксели.
+            var m = source.CompositionTarget.TransformFromDevice;
+            var topLeft = m.Transform(new System.Windows.Point(wa.Left, wa.Top));
+            var bottomRight = m.Transform(new System.Windows.Point(wa.Right, wa.Bottom));
+
+            _window.Left = topLeft.X + Math.Max(0, (bottomRight.X - topLeft.X - width) / 2);
+            _window.Top = topLeft.Y + Math.Max(0, (bottomRight.Y - topLeft.Y - height) / 2);
+        }
+        catch { }
+    }
+
+    private void ToggleWindow()
+    {
+        if (_window.IsVisible && _window.WindowState != WindowState.Minimized)
+            _window.Hide();
+        else
+            ShowWindow();
+    }
+
+    private enum TrayLook { Idle, Ducking, Error, Off }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern bool DestroyIcon(IntPtr handle);
+
+    /// <summary>Утка из DuckTape.ico в размере, который лучше всего подходит трею.</summary>
+    private static Bitmap LoadDuckBitmap()
+    {
+        try
+        {
+            var info = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/DuckTape.ico"));
+            if (info != null)
+            {
+                using var stream = info.Stream;
+                using var icon = new Icon(stream, new System.Drawing.Size(32, 32));
+                return icon.ToBitmap();
+            }
+        }
+        catch { }
+
+        // Запасной вариант, если ресурс не прочитался: янтарный круг.
+        var fallback = new Bitmap(32, 32);
+        using (var g = Graphics.FromImage(fallback))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Color.Transparent);
+            using var brush = new SolidBrush(Color.FromArgb(240, 168, 37));
+            g.FillEllipse(brush, 4, 4, 24, 24);
+        }
+        return fallback;
+    }
+
+    private static Icon BuildIcon(Bitmap duck, TrayLook look)
+    {
+        using var bmp = new Bitmap(32, 32, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.Clear(Color.Transparent);
+
+            using (var attrs = new System.Drawing.Imaging.ImageAttributes())
+            {
+                if (look == TrayLook.Off || look == TrayLook.Error)
+                {
+                    // серая, полупрозрачная утка: «спит» или «ждёт»
+                    var gray = new System.Drawing.Imaging.ColorMatrix(new[]
+                    {
+                        new[] { 0.30f, 0.30f, 0.30f, 0f, 0f },
+                        new[] { 0.59f, 0.59f, 0.59f, 0f, 0f },
+                        new[] { 0.11f, 0.11f, 0.11f, 0f, 0f },
+                        new[] { 0f, 0f, 0f, look == TrayLook.Off ? 0.70f : 0.85f, 0f },
+                        new[] { 0f, 0f, 0f, 0f, 1f }
+                    });
+                    attrs.SetColorMatrix(gray);
+                }
+
+                g.DrawImage(duck, new Rectangle(0, 0, 32, 32), 0, 0, duck.Width, duck.Height, GraphicsUnit.Pixel, attrs);
+            }
+
+            if (look == TrayLook.Ducking || look == TrayLook.Error)
+            {
+                var dot = look == TrayLook.Ducking ? Color.FromArgb(90, 211, 143) : Color.FromArgb(224, 90, 84);
+                using var ring = new SolidBrush(Color.FromArgb(20, 28, 36));
+                using var fill = new SolidBrush(dot);
+                g.FillEllipse(ring, 17, 17, 15, 15);
+                g.FillEllipse(fill, 19, 19, 11, 11);
+            }
+        }
+
+        var handle = bmp.GetHicon();
+        try
+        {
+            using var temp = Icon.FromHandle(handle);
+            return (Icon)temp.Clone();
+        }
+        finally
+        {
+            DestroyIcon(handle);
+        }
+    }
+
+    private static class DuckMenuColors
+    {
+        public static readonly Color Back = Color.FromArgb(0x12, 0x1C, 0x25);
+        public static readonly Color Hover = Color.FromArgb(0x33, 0x28, 0x17);
+        public static readonly Color Border = Color.FromArgb(0x35, 0x47, 0x54);
+        public static readonly Color Line = Color.FromArgb(0x27, 0x36, 0x42);
+        public static readonly Color Text = Color.FromArgb(0xF7, 0xF2, 0xE8);
+        public static readonly Color TextDim = Color.FromArgb(0x82, 0x91, 0x9E);
+        public static readonly Color Amber = Color.FromArgb(0xF0, 0xAD, 0x42);
+    }
+
+    /// <summary>Тёмное меню трея в палитре приложения: скруглённая янтарная подсветка, тонкие разделители.</summary>
+    private sealed class DuckMenuRenderer : ToolStripProfessionalRenderer
+    {
+        public DuckMenuRenderer() : base(new DuckColorTable()) { RoundedEdges = false; }
+
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+        {
+            using var brush = new SolidBrush(DuckMenuColors.Back);
+            e.Graphics.FillRectangle(brush, e.AffectedBounds);
+        }
+
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            using var pen = new Pen(DuckMenuColors.Border);
+            e.Graphics.DrawRectangle(pen, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+        }
+
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            var g = e.Graphics;
+            var rect = new Rectangle(3, 1, e.Item.Width - 6, e.Item.Height - 2);
+            using (var back = new SolidBrush(DuckMenuColors.Back))
+                g.FillRectangle(back, new Rectangle(System.Drawing.Point.Empty, e.Item.Size));
+            if (!e.Item.Selected && !(e.Item is ToolStripMenuItem { DropDown.Visible: true })) return;
+            if (!e.Item.Enabled) return;
+
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using var path = Rounded(rect, 6);
+            using var fill = new SolidBrush(DuckMenuColors.Hover);
+            using var pen = new Pen(Color.FromArgb(150, DuckMenuColors.Amber));
+            g.FillPath(fill, path);
+            g.DrawPath(pen, path);
+        }
+
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            if (e.Item is ToolStripMenuItem)
+                e.TextColor = !e.Item.Enabled ? DuckMenuColors.TextDim : e.Item.Selected ? DuckMenuColors.Amber : DuckMenuColors.Text;
+            base.OnRenderItemText(e);
+        }
+
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+        {
+            using var back = new SolidBrush(DuckMenuColors.Back);
+            e.Graphics.FillRectangle(back, new Rectangle(System.Drawing.Point.Empty, e.Item.Size));
+            using var pen = new Pen(DuckMenuColors.Line);
+            var y = e.Item.Height / 2;
+            e.Graphics.DrawLine(pen, 10, y, e.Item.Width - 10, y);
+        }
+
+        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+        {
+            e.ArrowColor = e.Item != null && e.Item.Selected ? DuckMenuColors.Amber : DuckMenuColors.TextDim;
+            base.OnRenderArrow(e);
+        }
+
+        private static GraphicsPath Rounded(Rectangle r, int radius)
+        {
+            var d = radius * 2;
+            var path = new GraphicsPath();
+            path.AddArc(r.X, r.Y, d, d, 180, 90);
+            path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+    }
+
+    private sealed class DuckColorTable : ProfessionalColorTable
+    {
+        public override Color ToolStripDropDownBackground => DuckMenuColors.Back;
+        public override Color MenuBorder => DuckMenuColors.Border;
+        public override Color MenuItemBorder => DuckMenuColors.Amber;
+        public override Color MenuItemSelected => DuckMenuColors.Hover;
+        public override Color ImageMarginGradientBegin => DuckMenuColors.Back;
+        public override Color ImageMarginGradientMiddle => DuckMenuColors.Back;
+        public override Color ImageMarginGradientEnd => DuckMenuColors.Back;
+        public override Color SeparatorDark => DuckMenuColors.Line;
+        public override Color SeparatorLight => DuckMenuColors.Line;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        try
+        {
+            _engine.SnapshotChanged -= OnSnapshot;
+            _icon.Visible = false;
+            _icon.Dispose();
+            _idleIcon?.Dispose();
+            _duckIcon?.Dispose();
+            _errorIcon?.Dispose();
+            _offIcon?.Dispose();
+        }
+        catch { }
+    }
+}

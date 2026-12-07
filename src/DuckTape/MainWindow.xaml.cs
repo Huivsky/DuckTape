@@ -1,0 +1,1108 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using DuckTape.Audio;
+using DuckTape.Settings;
+using DuckTape.Ui;
+
+namespace DuckTape;
+
+public partial class MainWindow : Window
+{
+    private const int VuBars = 6;
+
+    private readonly SettingsStore _settingsStore;
+    private readonly AudioDuckingEngine _engine;
+    private readonly List<Border> _sourceBars = new();
+    private readonly List<Border> _musicBars = new();
+    private readonly double[] _sourceVuLevels = new double[VuBars];
+    private readonly double[] _musicVuLevels = new double[VuBars];
+    private bool _quickOpen;
+    private bool _waveShown;
+    private double _wavePhase;
+
+    private bool _loading = true;
+    private EngineSnapshot? _lastSnapshot;
+    private DateTime _lastListRender = DateTime.MinValue;
+    private DateTime _lastTargetsRender = DateTime.MinValue;
+    private bool _mascotDucked;
+
+    public MainWindow()
+    {
+        _settingsStore = App.Store;
+        _engine = App.Engine ?? throw new InvalidOperationException("Audio engine is not started");
+        InitializeComponent();
+        _loading = false;
+
+        BuildVuBars();
+
+        _engine.SnapshotChanged += OnSnapshot;
+
+        Loaded += (_, _) => { ReloadFromSettings(); StartMascotIdle(); };
+        Closing += MainWindow_Closing;
+        IsVisibleChanged += (_, _) => UpdateEngineUiState();
+        StateChanged += (_, _) => UpdateEngineUiState();
+    }
+
+    // ───────────────────────── VU ─────────────────────────
+
+    private void BuildVuBars()
+    {
+        foreach (var (panel, list, color) in new (Panel, List<Border>, Color)[]
+                 {
+                     (SourceVuPanel, _sourceBars, Color.FromRgb(0xFF, 0xC8, 0x67)),
+                     (MusicVuPanel, _musicBars, Color.FromRgb(0x5A, 0xD3, 0x8F))
+                 })
+        {
+            panel.Children.Clear();
+            list.Clear();
+            for (var i = 0; i < VuBars; i++)
+            {
+                var bar = new Border
+                {
+                    Width = 9,
+                    Height = 10,
+                    Margin = new Thickness(2.5, 0, 2.5, 0),
+                    CornerRadius = new CornerRadius(4),
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    Background = new LinearGradientBrush(
+                        Color.FromRgb((byte)(color.R * 0.55), (byte)(color.G * 0.55), (byte)(color.B * 0.55)),
+                        color, new Point(0, 1), new Point(0, 0))
+                };
+                panel.Children.Add(bar);
+                list.Add(bar);
+            }
+        }
+    }
+
+    private void UpdateVu(List<Border> bars, double[] levels, double level01, bool animate)
+    {
+        var target = Math.Clamp(level01, 0, 1) * 96;
+        var t = Environment.TickCount64 / 1000.0;
+        for (var i = 0; i < bars.Count; i++)
+        {
+            // форма «колокола» и мягкая синусоидальная жизнь вместо случайного джиттера
+            var shape = 0.55 + 0.45 * Math.Sin(Math.PI * (i + 0.5) / bars.Count);
+            var motion = animate && target > 6 ? 0.9 + 0.1 * Math.Sin(t * 5.2 + i * 1.15) : 1.0;
+            var desired = Math.Clamp(target * shape * motion, 6, 96);
+            // быстрое нарастание, плавный спад
+            var k = desired > levels[i] ? 0.45 : 0.18;
+            levels[i] += (desired - levels[i]) * k;
+            if (levels[i] < 6) levels[i] = 6;
+            bars[i].Height = levels[i];
+            bars[i].Opacity = 0.35 + 0.65 * Math.Clamp((levels[i] - 6) / 20.0, 0, 1);
+        }
+    }
+
+    // ──────────────────── settings <-> ui ────────────────────
+
+    public void ReloadFromSettings()
+    {
+        _loading = true;
+        try
+        {
+            var s = _settingsStore.Current;
+
+            MasterSwitch.IsChecked = s.Enabled;
+            SetMasterText(s.Enabled);
+
+            var sources = s.EffectiveSources;
+            var first = sources.Count > 0 ? sources[0] : "Discord";
+            var sourceName = sources.Count switch
+            {
+                0 => "Не выбран",
+                1 => AppVisuals.DisplayName(first),
+                _ => AppVisuals.DisplayName(first) + " +" + (sources.Count - 1)
+            };
+            SourceNameText.Text = sourceName;
+            SourceSubText.Text = sources.Count > 1 ? sources.Count + " источника голоса" : "источник голоса";
+            AppsSourceName.Text = sources.Count <= 1 ? sourceName : string.Join(", ", sources.Select(AppVisuals.DisplayName));
+            AppsSourceSub.Text = sources.Count <= 1 ? first + ".exe · источник" : "любой из них включает приглушение";
+            SourceIconHost.Content = AppVisuals.CreateIcon(first, 36, 10);
+            AppsSourceIconHost.Content = AppVisuals.CreateIcon(first, 36, 10);
+            RenderSourceChips(sources);
+
+            DuckFaderSlider.Value = s.DuckLevelPercent;
+            StLevel.Value = s.DuckLevelPercent;
+            DuckFaderLabel.Text = s.DuckLevelPercent + "%";
+            StLevelOut.Text = "до " + s.DuckLevelPercent + "%";
+            MusicTargetText.Text = "цель " + s.DuckLevelPercent + "%";
+
+            QsSens.Value = s.ThresholdPercent;
+            StSens.Value = s.ThresholdPercent;
+            PanelSens.Value = s.ThresholdPercent;
+            SetSensLabels(s.ThresholdPercent);
+            SourceThresholdText.Text = "порог " + s.ThresholdPercent + "%";
+
+            var speed = s.AttackMs <= 80 ? "fast" : (s.AttackMs >= 180 || s.ReleaseMs >= 900 ? "soft" : "normal");
+            QsSpeedFast.IsChecked = StSpeedFast.IsChecked = speed == "fast";
+            QsSpeedSoft.IsChecked = StSpeedSoft.IsChecked = speed == "soft";
+            QsSpeedNormal.IsChecked = StSpeedNormal.IsChecked = speed == "normal";
+            PanelSpeedFast.IsChecked = speed == "fast";
+            PanelSpeedSoft.IsChecked = speed == "soft";
+            PanelSpeedNormal.IsChecked = speed == "normal";
+            SpeedHint.Text = speed switch
+            {
+                "fast" => "Быстро: музыка уходит за 70 мс, возвращается за 220 мс.",
+                "soft" => "Мягко: музыка уходит за 220 мс, возвращается за 1100 мс.",
+                _ => "Обычно: музыка уходит за 120 мс, возвращается за 450 мс."
+            };
+
+            var hold = s.HoldMs <= 100 ? "0" : s.HoldMs <= 700 ? "05" : s.HoldMs <= 1400 ? "1" : "2";
+            QsReturn0.IsChecked = StReturn0.IsChecked = hold == "0";
+            QsReturn05.IsChecked = StReturn05.IsChecked = hold == "05";
+            QsReturn1.IsChecked = StReturn1.IsChecked = hold == "1";
+            QsReturn2.IsChecked = StReturn2.IsChecked = hold == "2";
+            PanelReturn0.IsChecked = hold == "0";
+            PanelReturn05.IsChecked = hold == "05";
+            PanelReturn1.IsChecked = hold == "1";
+            PanelReturn2.IsChecked = hold == "2";
+
+            QsAutostart.IsChecked = StAutostart.IsChecked = PanelAutostart.IsChecked = s.AutoStart;
+            QsTray.IsChecked = StTray.IsChecked = PanelTray.IsChecked = s.CloseToTray;
+            QsAutoAdd.IsChecked = AppsAutoAdd.IsChecked = PanelAutoAdd.IsChecked = s.AutoAddNewTargets;
+            StStartMin.IsChecked = s.StartMinimized;
+
+            AdvThreshold.Value = s.ThresholdPercent;
+            AdvAttack.Value = s.AttackMs;
+            AdvRelease.Value = s.ReleaseMs;
+            AdvMinSignal.Value = s.MinSignalMs;
+            AdvThresholdOut.Text = s.ThresholdPercent + "%";
+            AdvAttackOut.Text = s.AttackMs + " мс";
+            AdvReleaseOut.Text = s.ReleaseMs + " мс";
+            AdvMinSignalOut.Text = s.MinSignalMs + " мс";
+
+            FooterText.Text = "DuckTape 0.1.0 · " + SettingsStore.SettingsPath;
+
+            RenderTargets();
+            RenderNowPlaying();
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void SetSensLabels(int threshold)
+    {
+        var text = threshold <= 2 ? "Высокая" : threshold <= 6 ? "Обычная" : "Низкая";
+        QsSensOut.Text = text;
+        StSensOut.Text = text;
+        if (PanelSensOut != null) PanelSensOut.Text = text;
+    }
+
+    public void OpenSettingsTab()
+    {
+        NavSettings.IsChecked = true;
+        SwitchPane(PaneSettings);
+    }
+
+    private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (App.IsExiting) return;
+        if (_settingsStore.Current.CloseToTray)
+        {
+            e.Cancel = true;
+            Hide();
+        }
+    }
+
+    // ──────────────────────── snapshot ────────────────────────
+
+    private void OnSnapshot(EngineSnapshot snapshot)
+    {
+        _lastSnapshot = snapshot;
+        if (!IsVisibleCached) return;
+        Dispatcher.BeginInvoke(() => ApplySnapshot(snapshot));
+    }
+
+    private volatile bool _isVisibleCached;
+    private bool IsVisibleCached => _isVisibleCached;
+
+    private void UpdateEngineUiState()
+    {
+        _isVisibleCached = IsVisible && WindowState != WindowState.Minimized;
+        _engine.SetUiVisible(_isVisibleCached);
+        if (_isVisibleCached && _lastSnapshot != null)
+            Dispatcher.BeginInvoke(() => ApplySnapshot(_lastSnapshot));
+    }
+
+    private void ApplySnapshot(EngineSnapshot snapshot)
+    {
+        _lastSnapshot = snapshot;
+
+        var ducking = snapshot.DuckAmount > 0.05;
+        var peak01 = Math.Clamp(snapshot.SourcePeak, 0, 1);
+        var peakPercent = peak01 * 100.0;
+
+        SourcePeakText.Text = peakPercent.ToString("0", CultureInfo.InvariantCulture) + "%";
+        SourcePeakText.Foreground = (Brush)FindResource(snapshot.Speaking ? "Amber" : "TextDim");
+
+        var musicVol = 100 - snapshot.DuckAmount * (100 - snapshot.TargetLevelPercent);
+        musicVol = Math.Clamp(musicVol, snapshot.TargetLevelPercent, 100);
+        MusicVolumeText.Text = musicVol.ToString("0", CultureInfo.InvariantCulture) + "%";
+
+        // VU: источник — реальный пик; музыка — сжимается пропорционально приглушению
+        UpdateVu(_sourceBars, _sourceVuLevels, Math.Min(1, peak01 * 3.2), snapshot.Speaking);
+        var musicPlaying = snapshot.Sessions.Any(s => s.IsTarget && s.Peak > 0.005);
+        UpdateVu(_musicBars, _musicVuLevels, musicPlaying ? 0.85 * (musicVol / 100.0) : 0.06, musicPlaying);
+
+        UpdateDuckNode(snapshot.Speaking || ducking, peak01, ducking);
+
+        SetMascot(snapshot);
+
+        var targetCount = snapshot.Sessions.Count(s => s.IsTarget);
+        MusicSubText.Text = targetCount switch
+        {
+            0 => "целей не слышно",
+            1 => AppVisuals.DisplayName(snapshot.Sessions.First(s => s.IsTarget).Process),
+            _ => targetCount + " приложения в эфире"
+        };
+
+        DeviceLabel.Text = string.IsNullOrWhiteSpace(snapshot.DeviceName)
+            ? "Устройство: —"
+            : "Устройство: " + snapshot.DeviceName;
+
+        if ((DateTime.UtcNow - _lastListRender).TotalMilliseconds < 1000) return;
+        _lastListRender = DateTime.UtcNow;
+
+        if (PaneSettings.Visibility == Visibility.Visible && AdvBody.Visibility == Visibility.Visible)
+            RenderDiagnostics(snapshot);
+        if (PaneApps.Visibility == Visibility.Visible)
+        {
+            RenderTargets(snapshot);
+            RenderNowPlaying(snapshot);
+        }
+        if (PaneTape.Visibility == Visibility.Visible)
+            RenderTapeTargets(snapshot);
+    }
+
+    private void SetMascot(EngineSnapshot snapshot)
+    {
+        string title, sub;
+        var ducked = snapshot.DuckAmount > 0.05;
+
+        if (snapshot.Paused || !snapshot.Paused && snapshot.Status == EngineStatus.Off)
+        {
+            title = snapshot.Paused ? "Утка спит" : "Утка отдыхает";
+            sub = snapshot.Paused ? "пауза" : "DuckTape выключен";
+        }
+        else if (snapshot.Status == EngineStatus.DeviceMissing)
+        {
+            title = "Утка растеряна";
+            sub = "нет устройства вывода";
+        }
+        else if (snapshot.Status == EngineStatus.SourceMissing)
+        {
+            title = "Утка ждёт";
+            sub = SourcesLabel() + (_settingsStore.Current.EffectiveSources.Count > 1 ? " не найдены" : " не найден");
+        }
+        else if (ducked)
+        {
+            title = "Утка нырнула";
+            sub = "музыка тише";
+        }
+        else
+        {
+            title = "Утка слушает";
+            sub = SourcesLabel() + " · тихо";
+        }
+
+        MascotTitle.Text = title;
+        MascotSub.Text = sub;
+
+        if (ducked != _mascotDucked)
+        {
+            _mascotDucked = ducked;
+            MascotCard.BorderBrush = (Brush)FindResource(ducked ? "Amber" : "Line");
+            AnimateMascotDive(ducked);
+        }
+    }
+
+    // ──────────────────── mascot ────────────────────
+
+    private void StartMascotIdle()
+    {
+        var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
+        MascotTilt.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(-3, 3, TimeSpan.FromSeconds(1.6))
+        { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease });
+        MascotWingRotate.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, -9, TimeSpan.FromSeconds(0.9))
+        { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease });
+        WaterShift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, 40, TimeSpan.FromSeconds(3.2))
+        { RepeatBehavior = RepeatBehavior.Forever });
+        WaterShift2.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(32, 0, TimeSpan.FromSeconds(2.4))
+        { RepeatBehavior = RepeatBehavior.Forever });
+        AnimateMascotDive(_mascotDucked);
+    }
+
+    private void AnimateMascotDive(bool dive)
+    {
+        var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
+        // сначала плавный переход в новое положение, затем бесконечное покачивание вокруг него
+        var from = dive ? 36.0 : 0.0;
+        var to = dive ? 40.0 : 3.0;
+        var period = dive ? 0.8 : 1.3;
+        var move = new DoubleAnimation(from, TimeSpan.FromMilliseconds(380)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut } };
+        move.Completed += (_, _) =>
+        {
+            if (_mascotDucked != dive) return;
+            MascotDuck.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(from, to, TimeSpan.FromSeconds(period))
+            { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease });
+        };
+        MascotDuck.BeginAnimation(TranslateTransform.YProperty, move);
+    }
+
+    // ──────────────────── duck node ────────────────────
+
+    private void UpdateDuckNode(bool voice, double peak01, bool ducking)
+    {
+        if (voice != _waveShown)
+        {
+            _waveShown = voice;
+            var d = TimeSpan.FromMilliseconds(260);
+            DuckNodeDuck.BeginAnimation(OpacityProperty, new DoubleAnimation(voice ? 0 : 1, d));
+            DuckWave.BeginAnimation(OpacityProperty, new DoubleAnimation(voice ? 1 : 0, d));
+            DuckNodeLabel.BeginAnimation(OpacityProperty, new DoubleAnimation(voice ? 1 : 0, d));
+            DuckNodeGlow.BeginAnimation(System.Windows.Media.Effects.DropShadowEffect.OpacityProperty, new DoubleAnimation(voice ? 0.55 : 0, d));
+        }
+
+        DuckNode.BorderBrush = (Brush)FindResource(ducking || voice ? "Amber" : "LineStrong");
+        if (!voice) return;
+
+        _wavePhase += 0.55;
+        var amp = 3 + Math.Min(1, peak01 * 4) * 11;
+        var points = new PointCollection(25);
+        for (var i = 0; i <= 24; i++)
+        {
+            var x = i * 2.0;
+            var env = Math.Sin(Math.PI * i / 24.0);
+            points.Add(new Point(x, 14 + Math.Sin(_wavePhase + i * 0.62) * amp * env));
+        }
+        DuckWave.Points = points;
+    }
+
+    // ──────────────────── power / sources ────────────────────
+
+    private string SourcesLabel()
+    {
+        var sources = _settingsStore.Current.EffectiveSources;
+        return sources.Count switch
+        {
+            0 => "Источник",
+            1 => AppVisuals.DisplayName(sources[0]),
+            _ => AppVisuals.DisplayName(sources[0]) + " +" + (sources.Count - 1)
+        };
+    }
+
+    private void SetMasterText(bool on)
+    {
+        if (MasterLabel != null) MasterLabel.Text = on ? "Работает" : "Выключен";
+        if (MasterSub != null) MasterSub.Text = on ? "нажми, чтобы выключить" : "нажми, чтобы включить";
+    }
+
+    private void RenderSourceChips(IReadOnlyList<string> sources)
+    {
+        SourceChipsPanel.Children.Clear();
+        SourceChipsPanel.Visibility = sources.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        if (sources.Count <= 1) return;
+        foreach (var source in sources)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new ContentControl { Content = AppVisuals.CreateIcon(source, 16, 4), Width = 16, Height = 16, Focusable = false });
+            row.Children.Add(new TextBlock { Text = AppVisuals.DisplayName(source), FontSize = 11, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush)FindResource("TextSoft") });
+            SourceChipsPanel.Children.Add(new Border
+            {
+                Child = row,
+                Background = (Brush)FindResource("PanelSoft"),
+                BorderBrush = (Brush)FindResource("Line"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(6, 3, 8, 3),
+                Margin = new Thickness(0, 0, 6, 6)
+            });
+        }
+    }
+
+    // ──────────────────── quick panel ────────────────────
+
+    private void SetQuickPanel(bool open)
+    {
+        _quickOpen = open;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var d = TimeSpan.FromMilliseconds(220);
+        QuickPanelTransform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(open ? 0 : 330, d) { EasingFunction = ease });
+        QuickChevronRotate.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(open ? 90 : -90, d) { EasingFunction = ease });
+        if (open)
+        {
+            QuickOverlay.Opacity = 0;
+            QuickOverlay.Visibility = Visibility.Visible;
+            QuickOverlay.BeginAnimation(OpacityProperty, new DoubleAnimation(1, d));
+        }
+        else
+        {
+            var fade = new DoubleAnimation(0, d);
+            fade.Completed += (_, _) => { if (!_quickOpen) QuickOverlay.Visibility = Visibility.Collapsed; };
+            QuickOverlay.BeginAnimation(OpacityProperty, fade);
+        }
+    }
+
+    private void QuickPanel_Toggle(object sender, RoutedEventArgs e) => SetQuickPanel(!_quickOpen);
+    private void QuickPanel_Close(object sender, RoutedEventArgs e) => SetQuickPanel(false);
+    private void QuickOverlay_Click(object sender, MouseButtonEventArgs e) => SetQuickPanel(false);
+
+    // ──────────────────────── lists ────────────────────────
+
+    private void RenderDiagnostics(EngineSnapshot snapshot)
+    {
+        var items = new List<string>();
+        foreach (var s in snapshot.Sessions.Take(25))
+        {
+            var tag = s.IsSource ? "SRC" : s.IsTarget ? "TGT" : "   ";
+            items.Add(string.Format(CultureInfo.InvariantCulture,
+                "{0} {1,-18} pid {2,6} peak {3,3:0}% vol {4,3:0}%",
+                tag, Trim(s.Process, 18), s.Pid, s.Peak * 100, s.Volume * 100));
+        }
+        DiagList.ItemsSource = items.Select(t => new TextBlock
+        {
+            Text = t,
+            FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+            FontSize = 11,
+            Foreground = (Brush)FindResource("TextDim")
+        }).ToList();
+    }
+
+    private void RenderTapeTargets(EngineSnapshot? snapshot = null)
+    {
+        var settings = _settingsStore.Current;
+        var active = snapshot?.Sessions ?? _lastSnapshot?.Sessions ?? new List<SessionInfo>();
+        TapeTargetsPanel.Children.Clear();
+
+        var rules = settings.Targets.Where(t => t.Enabled)
+            .OrderByDescending(t => active.Any(s => AudioDuckingEngine.IsProcessMatch(s.Process, t.Process)))
+            .ThenBy(t => t.Process).Take(5).ToList();
+
+        if (rules.Count == 0)
+        {
+            TapeTargetsPanel.Children.Add(new TextBlock
+            {
+                Text = "Пока ничего не выбрано.",
+                Foreground = (Brush)FindResource("TextDim"),
+                FontSize = 12
+            });
+            return;
+        }
+
+        foreach (var rule in rules)
+        {
+            var live = active.FirstOrDefault(s => AudioDuckingEngine.IsProcessMatch(s.Process, rule.Process));
+            var row = new Grid { Margin = new Thickness(0, 4, 0, 4) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var icon = AppVisuals.CreateIcon(rule.Process, 28, 8);
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            row.Children.Add(icon);
+
+            var name = new TextBlock
+            {
+                Text = AppVisuals.DisplayName(rule.Process),
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(10, 0, 8, 0),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            Grid.SetColumn(name, 1);
+            row.Children.Add(name);
+
+            var state = new TextBlock
+            {
+                Text = live != null ? (rule.LevelPercent ?? settings.DuckLevelPercent) + "%" : "не играет",
+                FontSize = 11,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (Brush)FindResource(live != null ? "Good" : "TextDim")
+            };
+            Grid.SetColumn(state, 2);
+            row.Children.Add(state);
+
+            TapeTargetsPanel.Children.Add(row);
+        }
+    }
+
+    private void RenderTargets(EngineSnapshot? snapshot = null)
+    {
+        if (AppListBox == null) return;
+        if ((DateTime.UtcNow - _lastTargetsRender).TotalMilliseconds < 700 && snapshot != null) return;
+        _lastTargetsRender = DateTime.UtcNow;
+
+        var settings = _settingsStore.Current;
+        var active = snapshot?.Sessions ?? _lastSnapshot?.Sessions ?? new List<SessionInfo>();
+        MaybeAutoAddTargets(active);
+
+        var rows = new List<UIElement>();
+        foreach (var rule in settings.Targets.OrderByDescending(t => t.Enabled).ThenBy(t => t.Process))
+        {
+            var live = active.FirstOrDefault(s => AudioDuckingEngine.IsProcessMatch(s.Process, rule.Process));
+
+            var grid = new Grid { Margin = new Thickness(0, 3, 0, 3) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var icon = AppVisuals.CreateIcon(rule.Process, 32, 9);
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            grid.Children.Add(icon);
+
+            var names = new StackPanel { Margin = new Thickness(11, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+            names.Children.Add(new TextBlock { Text = AppVisuals.DisplayName(rule.Process), FontSize = 12, FontWeight = FontWeights.SemiBold });
+            names.Children.Add(new TextBlock
+            {
+                Text = live != null
+                    ? string.Format(CultureInfo.InvariantCulture, "{0}.exe · играет · {1:0}%", rule.Process, live.Volume * 100)
+                    : rule.Process + ".exe · не запущено",
+                FontSize = 11,
+                Foreground = (Brush)FindResource(live != null ? "Good" : "TextDim")
+            });
+            Grid.SetColumn(names, 1);
+            grid.Children.Add(names);
+
+            var level = new TextBox
+            {
+                Text = (rule.LevelPercent ?? settings.DuckLevelPercent).ToString(CultureInfo.InvariantCulture),
+                Width = 50,
+                Padding = new Thickness(8, 5, 8, 5),
+                TextAlignment = TextAlignment.Center,
+                FontSize = 12,
+                Tag = rule,
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = "Свой уровень громкости, %"
+            };
+            level.LostFocus += TargetLevel_LostFocus;
+            level.KeyDown += TargetLevel_KeyDown;
+            Grid.SetColumn(level, 2);
+            grid.Children.Add(level);
+
+            var toggle = new CheckBox
+            {
+                Style = (Style)FindResource("Switch"),
+                IsChecked = rule.Enabled,
+                Tag = rule,
+                Margin = new Thickness(12, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                RenderTransformOrigin = new Point(0.5, 0.5),
+                RenderTransform = new ScaleTransform(0.82, 0.82)
+            };
+            toggle.Checked += TargetCheck_Changed;
+            toggle.Unchecked += TargetCheck_Changed;
+            Grid.SetColumn(toggle, 3);
+            grid.Children.Add(toggle);
+
+            var remove = new Button
+            {
+                Content = new System.Windows.Shapes.Path
+                {
+                    Data = (Geometry)FindResource("IconClose"),
+                    Fill = (Brush)FindResource("TextDim"),
+                    Stretch = Stretch.Uniform,
+                    Width = 12,
+                    Height = 12
+                },
+                Style = (Style)FindResource("IconButton"),
+                Width = 30,
+                Height = 28,
+                Tag = rule,
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = "Убрать из списка"
+            };
+            remove.MouseEnter += (_, _) => { if (remove.Content is System.Windows.Shapes.Path p) p.Fill = (Brush)FindResource("Danger"); };
+            remove.MouseLeave += (_, _) => { if (remove.Content is System.Windows.Shapes.Path p) p.Fill = (Brush)FindResource("TextDim"); };
+            remove.Click += RemoveTarget_Click;
+            Grid.SetColumn(remove, 4);
+            grid.Children.Add(remove);
+
+            var card = new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(0x0F, 0x18, 0x21)),
+                BorderBrush = (Brush)FindResource(live != null ? "Line" : "PanelDeep"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(11, 8, 11, 8),
+                Margin = new Thickness(0, 0, 0, 6),
+                Child = grid
+            };
+            card.MouseEnter += (_, _) => card.Background = new SolidColorBrush(Color.FromRgb(0x15, 0x21, 0x2B));
+            card.MouseLeave += (_, _) => card.Background = new SolidColorBrush(Color.FromRgb(0x0F, 0x18, 0x21));
+            rows.Add(card);
+        }
+
+        AppListBox.ItemsSource = rows;
+    }
+
+    private void RenderNowPlaying(EngineSnapshot? snapshot = null)
+    {
+        if (NowPlayingPanel == null) return;
+        var settings = _settingsStore.Current;
+        var active = (snapshot?.Sessions ?? _lastSnapshot?.Sessions ?? new List<SessionInfo>())
+            .Where(s => !string.IsNullOrWhiteSpace(s.Process))
+            .GroupBy(s => s.Process, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .OrderByDescending(s => s.Peak)
+            .Take(10)
+            .ToList();
+
+        NowPlayingPanel.Children.Clear();
+        if (active.Count == 0)
+        {
+            NowPlayingPanel.Children.Add(new TextBlock
+            {
+                Text = "Сейчас никто не играет.",
+                Foreground = (Brush)FindResource("TextDim"),
+                FontSize = 12
+            });
+            return;
+        }
+
+        foreach (var session in active)
+        {
+            var isSource = session.IsSource;
+            var isTarget = settings.Targets.Any(t => AudioDuckingEngine.IsProcessMatch(session.Process, t.Process));
+
+            var content = new StackPanel { Orientation = Orientation.Horizontal };
+            var icon = AppVisuals.CreateIcon(session.Process, 24, 7);
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            content.Children.Add(icon);
+            content.Children.Add(new TextBlock
+            {
+                Text = AppVisuals.DisplayName(session.Process),
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(8, 0, 6, 0)
+            });
+            content.Children.Add(new TextBlock
+            {
+                Text = isSource ? "источник" : isTarget ? "в целях" : "+ в цели",
+                FontSize = 10,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (Brush)FindResource(isSource ? "Amber" : isTarget ? "Good" : "TextDim")
+            });
+
+            var chip = new Button
+            {
+                Style = (Style)FindResource("GhostButton"),
+                Content = content,
+                Margin = new Thickness(0, 0, 8, 8),
+                Padding = new Thickness(9, 6, 11, 6),
+                Tag = session.Process,
+                IsEnabled = !isSource && !isTarget
+            };
+            chip.Click += NowPlayingChip_Click;
+            NowPlayingPanel.Children.Add(chip);
+        }
+    }
+
+    private void NowPlayingChip_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button b || b.Tag is not string process) return;
+        _settingsStore.Current.Targets.Add(new TargetRule { Process = process, Enabled = true });
+        _settingsStore.NotifyChanged();
+        _lastTargetsRender = DateTime.MinValue;
+        RenderTargets();
+        RenderNowPlaying();
+    }
+
+    private void MaybeAutoAddTargets(IReadOnlyList<SessionInfo> sessions)
+    {
+        var settings = _settingsStore.Current;
+        if (!settings.AutoAddNewTargets || sessions.Count == 0) return;
+
+        var candidates = new[] { "spotify", "yandex", "music", "chrome", "msedge", "firefox", "opera", "browser", "vlc", "aimp", "foobar" };
+        var changed = false;
+        foreach (var session in sessions)
+        {
+            if (session.IsSource || string.IsNullOrWhiteSpace(session.Process) || session.Process.Equals("System", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!candidates.Any(c => session.Process.Contains(c, StringComparison.OrdinalIgnoreCase))) continue;
+            if (settings.Targets.Any(t => AudioDuckingEngine.IsProcessMatch(session.Process, t.Process))) continue;
+            settings.Targets.Add(new TargetRule { Process = session.Process, Enabled = true });
+            changed = true;
+        }
+        if (changed) _settingsStore.NotifyChanged();
+    }
+
+    private static string Trim(string value, int max)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return "—";
+        return value.Length <= max ? value : value[..(max - 1)] + "…";
+    }
+
+    // ──────────────────────── handlers ────────────────────────
+
+    private void SaveSetting(Action<AppSettings> apply)
+    {
+        if (_loading) return;
+        apply(_settingsStore.Current);
+        _settingsStore.NotifyChanged();
+    }
+
+    private void MasterSwitch_Checked(object sender, RoutedEventArgs e)
+    {
+        SetMasterText(true);
+        SaveSetting(s => s.Enabled = true);
+    }
+
+    private void MasterSwitch_Unchecked(object sender, RoutedEventArgs e)
+    {
+        SetMasterText(false);
+        SaveSetting(s => s.Enabled = false);
+    }
+
+    private void DuckFader_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loading) return;
+        var value = (int)Math.Round(e.NewValue);
+
+        _loading = true;
+        try
+        {
+            if (!ReferenceEquals(sender, DuckFaderSlider) && DuckFaderSlider != null) DuckFaderSlider.Value = value;
+            if (!ReferenceEquals(sender, StLevel) && StLevel != null) StLevel.Value = value;
+        }
+        finally { _loading = false; }
+
+        if (DuckFaderLabel != null) DuckFaderLabel.Text = value + "%";
+        if (StLevelOut != null) StLevelOut.Text = "до " + value + "%";
+        if (MusicTargetText != null) MusicTargetText.Text = "цель " + value + "%";
+        SaveSetting(s => s.DuckLevelPercent = value);
+    }
+
+    private void Sens_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loading) return;
+        var value = (int)Math.Round(e.NewValue);
+
+        _loading = true;
+        try
+        {
+            if (!ReferenceEquals(sender, QsSens) && QsSens != null) QsSens.Value = value;
+            if (!ReferenceEquals(sender, StSens) && StSens != null) StSens.Value = value;
+            if (!ReferenceEquals(sender, PanelSens) && PanelSens != null) PanelSens.Value = value;
+            if (AdvThreshold != null) AdvThreshold.Value = value;
+        }
+        finally { _loading = false; }
+
+        SetSensLabels(value);
+        if (AdvThresholdOut != null) AdvThresholdOut.Text = value + "%";
+        if (SourceThresholdText != null) SourceThresholdText.Text = "порог " + value + "%";
+        SaveSetting(s => s.ThresholdPercent = value);
+    }
+
+    private void Speed_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var fast = ReferenceEquals(sender, QsSpeedFast) || ReferenceEquals(sender, StSpeedFast) || ReferenceEquals(sender, PanelSpeedFast);
+        var soft = ReferenceEquals(sender, QsSpeedSoft) || ReferenceEquals(sender, StSpeedSoft) || ReferenceEquals(sender, PanelSpeedSoft);
+
+        if (fast) SaveSetting(s => { s.AttackMs = 70; s.ReleaseMs = 220; });
+        else if (soft) SaveSetting(s => { s.AttackMs = 220; s.ReleaseMs = 1100; });
+        else SaveSetting(s => { s.AttackMs = 120; s.ReleaseMs = 450; });
+
+        ReloadFromSettings();
+    }
+
+    private void Return_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var ms = 900;
+        if (ReferenceEquals(sender, QsReturn0) || ReferenceEquals(sender, StReturn0) || ReferenceEquals(sender, PanelReturn0)) ms = 100;
+        else if (ReferenceEquals(sender, QsReturn05) || ReferenceEquals(sender, StReturn05) || ReferenceEquals(sender, PanelReturn05)) ms = 500;
+        else if (ReferenceEquals(sender, QsReturn1) || ReferenceEquals(sender, StReturn1) || ReferenceEquals(sender, PanelReturn1)) ms = 1000;
+        else if (ReferenceEquals(sender, QsReturn2) || ReferenceEquals(sender, StReturn2) || ReferenceEquals(sender, PanelReturn2)) ms = 2000;
+
+        SaveSetting(s => s.HoldMs = ms);
+        ReloadFromSettings();
+    }
+
+    private void Autostart_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var on = ((CheckBox)sender).IsChecked == true;
+        _loading = true;
+        try
+        {
+            if (QsAutostart != null) QsAutostart.IsChecked = on;
+            if (StAutostart != null) StAutostart.IsChecked = on;
+            if (PanelAutostart != null) PanelAutostart.IsChecked = on;
+        }
+        finally { _loading = false; }
+
+        SaveSetting(s => { s.AutoStart = on; AutoStart.Set(on); });
+    }
+
+    private void Tray_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var on = ((CheckBox)sender).IsChecked == true;
+        _loading = true;
+        try
+        {
+            if (QsTray != null) QsTray.IsChecked = on;
+            if (StTray != null) StTray.IsChecked = on;
+            if (PanelTray != null) PanelTray.IsChecked = on;
+        }
+        finally { _loading = false; }
+
+        SaveSetting(s => s.CloseToTray = on);
+    }
+
+    private void AutoAdd_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var on = ((CheckBox)sender).IsChecked == true;
+        _loading = true;
+        try
+        {
+            if (QsAutoAdd != null) QsAutoAdd.IsChecked = on;
+            if (AppsAutoAdd != null) AppsAutoAdd.IsChecked = on;
+            if (PanelAutoAdd != null) PanelAutoAdd.IsChecked = on;
+        }
+        finally { _loading = false; }
+
+        SaveSetting(s => s.AutoAddNewTargets = on);
+    }
+
+    private void StartMin_Changed(object sender, RoutedEventArgs e) =>
+        SaveSetting(s => s.StartMinimized = StStartMin.IsChecked == true);
+
+    private void AdvThreshold_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loading) return;
+        var value = (int)Math.Round(e.NewValue);
+        _loading = true;
+        try
+        {
+            if (QsSens != null) QsSens.Value = value;
+            if (StSens != null) StSens.Value = value;
+            if (PanelSens != null) PanelSens.Value = value;
+        }
+        finally { _loading = false; }
+
+        SetSensLabels(value);
+        if (AdvThresholdOut != null) AdvThresholdOut.Text = value + "%";
+        if (SourceThresholdText != null) SourceThresholdText.Text = "порог " + value + "%";
+        SaveSetting(s => s.ThresholdPercent = value);
+    }
+
+    private void AdvAttack_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        var value = (int)Math.Round(e.NewValue / 10) * 10;
+        if (AdvAttackOut != null) AdvAttackOut.Text = value + " мс";
+        SaveSetting(s => s.AttackMs = value);
+    }
+
+    private void AdvRelease_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        var value = (int)Math.Round(e.NewValue / 10) * 10;
+        if (AdvReleaseOut != null) AdvReleaseOut.Text = value + " мс";
+        SaveSetting(s => s.ReleaseMs = value);
+    }
+
+    private void AdvMinSignal_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        var value = (int)Math.Round(e.NewValue / 10) * 10;
+        if (AdvMinSignalOut != null) AdvMinSignalOut.Text = value + " мс";
+        SaveSetting(s => s.MinSignalMs = value);
+    }
+
+    private void TargetCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        if (sender is CheckBox cb && cb.Tag is TargetRule rule)
+        {
+            rule.Enabled = cb.IsChecked == true;
+            _settingsStore.NotifyChanged();
+        }
+    }
+
+    private void TargetLevel_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            ApplyTargetLevel(sender);
+            Keyboard.ClearFocus();
+        }
+    }
+
+    private void TargetLevel_LostFocus(object sender, RoutedEventArgs e) => ApplyTargetLevel(sender);
+
+    private void ApplyTargetLevel(object sender)
+    {
+        if (_loading) return;
+        if (sender is not TextBox tb || tb.Tag is not TargetRule rule) return;
+        if (int.TryParse(tb.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+        {
+            rule.LevelPercent = Math.Clamp(value, 1, 90);
+            tb.Text = rule.LevelPercent.Value.ToString(CultureInfo.InvariantCulture);
+            _settingsStore.NotifyChanged();
+        }
+    }
+
+    private void AddTarget_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new SourcePickerWindow(_settingsStore, _lastSnapshot, SourcePickerWindow.PickerMode.Target) { Owner = this };
+        if (picker.ShowDialog() != true || string.IsNullOrWhiteSpace(picker.SelectedProcess)) return;
+
+        var process = picker.SelectedProcess!;
+        if (!_settingsStore.Current.Targets.Any(t => AudioDuckingEngine.IsProcessMatch(process, t.Process)))
+        {
+            _settingsStore.Current.Targets.Add(new TargetRule { Process = process, Enabled = true });
+            _settingsStore.NotifyChanged();
+        }
+        _lastTargetsRender = DateTime.MinValue;
+        RenderTargets();
+        RenderNowPlaying();
+        RenderTapeTargets();
+    }
+
+    private void RemoveTarget_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button b || b.Tag is not TargetRule rule) return;
+        _settingsStore.Current.Targets.Remove(rule);
+        _settingsStore.NotifyChanged();
+        _lastTargetsRender = DateTime.MinValue;
+        RenderTargets();
+        RenderNowPlaying();
+        RenderTapeTargets();
+    }
+
+    private void ChangeSource_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new SourcePickerWindow(_settingsStore, _lastSnapshot, SourcePickerWindow.PickerMode.Source) { Owner = this };
+        if (picker.ShowDialog() != true || picker.SelectedSources.Count == 0) return;
+
+        SaveSetting(s => s.SetSources(picker.SelectedSources));
+        ReloadFromSettings();
+    }
+
+    private void GotoApps_Click(object sender, RoutedEventArgs e)
+    {
+        NavApps.IsChecked = true;
+        SwitchPane(PaneApps);
+    }
+
+    private void OpenAdvanced_Click(object sender, RoutedEventArgs e)
+    {
+        if (_quickOpen) SetQuickPanel(false);
+        NavSettings.IsChecked = true;
+        SwitchPane(PaneSettings);
+        AdvBody.Visibility = Visibility.Visible;
+        SetChevron(true);
+    }
+
+    private void ToggleAdvanced_Click(object sender, RoutedEventArgs e)
+    {
+        var open = AdvBody.Visibility != Visibility.Visible;
+        AdvBody.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        SetChevron(open);
+        if (open && _lastSnapshot != null) RenderDiagnostics(_lastSnapshot);
+    }
+
+    private void SetChevron(bool open)
+    {
+        var anim = new DoubleAnimation(open ? 180 : 0, TimeSpan.FromMilliseconds(170))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        AdvChevronRotate.BeginAnimation(RotateTransform.AngleProperty, anim);
+    }
+
+    private void OpenSettingsFolder_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(SettingsStore.Folder);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = SettingsStore.Folder,
+                UseShellExecute = true
+            });
+        }
+        catch { }
+    }
+
+    private void ResetSettings_Click(object sender, RoutedEventArgs e)
+    {
+        var answer = MessageBox.Show("Вернуть все настройки к значениям по умолчанию?", "DuckTape",
+            MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes) return;
+
+        var fresh = new AppSettings { AutoStart = _settingsStore.Current.AutoStart };
+        var current = _settingsStore.Current;
+        current.Enabled = fresh.Enabled;
+        current.SetSources(new[] { fresh.SourceProcess });
+        current.ThresholdPercent = fresh.ThresholdPercent;
+        current.DuckLevelPercent = fresh.DuckLevelPercent;
+        current.AttackMs = fresh.AttackMs;
+        current.ReleaseMs = fresh.ReleaseMs;
+        current.HoldMs = fresh.HoldMs;
+        current.MinSignalMs = fresh.MinSignalMs;
+        current.StartMinimized = fresh.StartMinimized;
+        current.CloseToTray = fresh.CloseToTray;
+        current.AutoAddNewTargets = fresh.AutoAddNewTargets;
+        current.Profile = fresh.Profile;
+        current.Targets = AppSettings.DefaultTargets();
+        _settingsStore.NotifyChanged();
+
+        _lastTargetsRender = DateTime.MinValue;
+        ReloadFromSettings();
+    }
+
+    private void SwitchPane(UIElement pane)
+    {
+        if (PaneTape == null || PaneApps == null || PaneSettings == null) return;
+        PaneTape.Visibility = pane == PaneTape ? Visibility.Visible : Visibility.Collapsed;
+        PaneApps.Visibility = pane == PaneApps ? Visibility.Visible : Visibility.Collapsed;
+        PaneSettings.Visibility = pane == PaneSettings ? Visibility.Visible : Visibility.Collapsed;
+
+        if (pane == PaneApps)
+        {
+            _lastTargetsRender = DateTime.MinValue;
+            RenderTargets();
+            RenderNowPlaying();
+        }
+        else if (pane == PaneTape)
+        {
+            RenderTapeTargets();
+        }
+    }
+
+    private void Nav_Checked(object sender, RoutedEventArgs e)
+    {
+        if (!IsInitialized) return;
+        if (ReferenceEquals(sender, NavTape)) SwitchPane(PaneTape);
+        else if (ReferenceEquals(sender, NavApps)) SwitchPane(PaneApps);
+        else if (ReferenceEquals(sender, NavSettings)) SwitchPane(PaneSettings);
+    }
+
+    private void MinimizeBtn_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void CloseBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_settingsStore.Current.CloseToTray) Hide();
+        else App.RequestExit();
+    }
+
+    private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2)
+            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        else
+            DragMove();
+    }
+}
