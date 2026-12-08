@@ -239,6 +239,12 @@
         </Style>
 
         <!-- Slider -->
+        <Style x:Key="SliderBlankButton" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent" /></ControlTemplate></Setter.Value></Setter>
+        </Style>
         <Style x:Key="SliderFillButton" TargetType="RepeatButton">
             <Setter Property="Focusable" Value="False" />
             <Setter Property="IsTabStop" Value="False" />
@@ -267,11 +273,11 @@
                     <Track x:Name="PART_Track">
                         <Track.DecreaseRepeatButton><RepeatButton Command="Slider.DecreaseLarge" Style="{StaticResource SliderFillButton}" Focusable="False" /></Track.DecreaseRepeatButton>
                         <Track.Thumb><Thumb /></Track.Thumb>
-                        <Track.IncreaseRepeatButton><RepeatButton Command="Slider.IncreaseLarge" Background="Transparent" BorderThickness="0" Focusable="False" /></Track.IncreaseRepeatButton>
+                        <Track.IncreaseRepeatButton><RepeatButton Command="Slider.IncreaseLarge" Style="{StaticResource SliderBlankButton}" /></Track.IncreaseRepeatButton>
                     </Track>
                 </Grid>
                 <ControlTemplate.Triggers>
-                    <Trigger Property="Orientation" Value="Vertical"><Setter TargetName="Root" Property="Width" Value="24" /><Setter TargetName="Rail" Property="Width" Value="5" /><Setter TargetName="Rail" Property="Height" Value="Auto" /><Setter TargetName="Rail" Property="HorizontalAlignment" Value="Center" /><Setter TargetName="Rail" Property="VerticalAlignment" Value="Stretch" /><Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="True" /></Trigger>
+                    <Trigger Property="Orientation" Value="Vertical"><Setter TargetName="Root" Property="Width" Value="24" /><Setter TargetName="Rail" Property="Width" Value="5" /><Setter TargetName="Rail" Property="Height" Value="Auto" /><Setter TargetName="Rail" Property="HorizontalAlignment" Value="Center" /><Setter TargetName="Rail" Property="VerticalAlignment" Value="Stretch" /></Trigger>
                     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Root" Property="Opacity" Value=".45" /></Trigger>
                 </ControlTemplate.Triggers>
             </ControlTemplate></Setter.Value></Setter>

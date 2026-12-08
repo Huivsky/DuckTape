@@ -36,3 +36,5 @@
 # Git metadata files.
 .gitattributes text eol=lf
 .gitignore     text eol=lf
+LICENSE        text eol=lf
+THIRD-PARTY-NOTICES.md text eol=lf

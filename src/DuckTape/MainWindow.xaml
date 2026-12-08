@@ -64,44 +64,63 @@
                             </CheckBox>
                         </StackPanel>
 
-                        <!-- mascot -->
+                        <!-- mascot: та же янтарная утка, что на иконке, но с более живой анатомией -->
                         <Border DockPanel.Dock="Bottom" VerticalAlignment="Bottom" x:Name="MascotCard"
                                 Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="13" Padding="14">
                             <StackPanel>
-                                <Grid Height="64" Margin="0,0,0,8" ClipToBounds="True">
-                                    <!-- утка: тело, хвост, голова, клюв, крыло, глаз -->
-                                    <Canvas x:Name="MascotCanvas" Width="84" Height="58" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8,2,0,0" RenderTransformOrigin="0.5,0.8">
+                                <Grid Height="72" Margin="0,0,0,8" ClipToBounds="True">
+                                    <Canvas x:Name="MascotCanvas" Width="112" Height="68" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="2,0,0,0" RenderTransformOrigin="0.48,0.76">
                                         <Canvas.RenderTransform>
                                             <TransformGroup>
+                                                <ScaleTransform x:Name="MascotBreath" ScaleX="1" ScaleY="1" />
                                                 <RotateTransform x:Name="MascotTilt" />
                                                 <TranslateTransform x:Name="MascotDuck" />
                                             </TransformGroup>
                                         </Canvas.RenderTransform>
-                                        <!-- тело с хвостиком -->
-                                        <Path Fill="{StaticResource Amber}" Data="M6,30 C4,24 6,20 10,22 C14,25 18,27 26,27 L44,27 C50,27 56,30 58,36 C60,44 54,52 42,52 L22,52 C12,52 6,44 6,36 Z" />
-                                        <!-- тень на животе -->
-                                        <Path Fill="{StaticResource AmberDark}" Opacity=".45" Data="M10,42 C16,49 24,52 34,52 L42,52 C50,52 55,48 57,43 C50,47 42,48 32,47 C22,46 15,44 10,42 Z" />
-                                        <!-- крыло -->
-                                        <Path x:Name="MascotWing" Fill="{StaticResource AmberDark}" RenderTransformOrigin="0.85,0.3" Data="M18,34 C22,30 32,30 40,33 C44,35 44,39 40,41 C32,44 22,42 18,38 C16,37 16,35 18,34 Z">
+                                        <!-- хвост и цельный силуэт тела -->
+                                        <Path Fill="{StaticResource Amber}" Stroke="{StaticResource AmberBright}" StrokeThickness=".7" StrokeLineJoin="Round"
+                                              Data="M8,38 L1,31 C8,31 13,33 17,36 C25,31 35,29 47,30 C60,30 72,36 74,47 C76,57 66,63 51,64 L28,64 C14,63 6,56 7,47 C7,44 8,41 8,38 Z" />
+                                        <!-- мягкая тень живота делает форму объёмнее -->
+                                        <Path Fill="{StaticResource AmberDark}" Opacity=".48"
+                                              Data="M10,50 C20,58 33,60 49,59 C61,59 69,55 73,49 C73,58 64,63 51,64 L28,64 C18,63 11,59 10,50 Z" />
+                                        <!-- грудь и шея с естественным переходом в голову -->
+                                        <Path Fill="{StaticResource Amber}" Stroke="{StaticResource AmberBright}" StrokeThickness=".7" StrokeLineJoin="Round"
+                                              Data="M54,39 C55,32 57,26 61,22 C59,18 60,12 64,8 C68,3 75,1 82,3 C90,5 94,11 93,18 C93,25 88,29 81,31 C76,33 74,38 73,45 C68,40 62,38 54,39 Z" />
+                                        <!-- свет на голове и груди -->
+                                        <Path Fill="{StaticResource AmberBright}" Opacity=".30"
+                                              Data="M66,9 C71,5 79,4 84,7 C77,7 71,11 69,17 C67,23 69,29 66,35 C62,32 62,27 64,22 C61,18 62,13 66,9 Z" />
+                                        <!-- крыло: круглая форма напоминает рулон ленты на иконке -->
+                                        <Path x:Name="MascotWing" Fill="{StaticResource AmberDark}" Stroke="{StaticResource AmberBright}" StrokeThickness=".8"
+                                              RenderTransformOrigin="0.82,0.28"
+                                              Data="M23,40 C30,34 43,34 53,39 C59,42 60,48 55,52 C48,58 34,58 25,53 C19,50 18,44 23,40 Z">
                                             <Path.RenderTransform><RotateTransform x:Name="MascotWingRotate" /></Path.RenderTransform>
                                         </Path>
-                                        <!-- шея и голова -->
-                                        <Path Fill="{StaticResource Amber}" Data="M40,30 C38,24 38,18 40,14 C42,8 48,4 54,4 C62,4 66,10 66,16 C66,22 62,26 56,28 C52,30 50,32 50,34 Z" />
-                                        <!-- клюв -->
-                                        <Path Fill="#FF7A3D" Data="M64,13 C69,12 75,13 78,16 C75,19 69,20 64,19 Z" />
-                                        <Path Stroke="#C9542A" StrokeThickness="1" Data="M65,16.3 L75,16.3" />
-                                        <!-- глаз -->
-                                        <Ellipse Canvas.Left="54" Canvas.Top="9" Width="6" Height="6" Fill="#17202A" />
-                                        <Ellipse Canvas.Left="56.5" Canvas.Top="10" Width="2" Height="2" Fill="White" />
-                                        <!-- щёчка -->
-                                        <Ellipse Canvas.Left="55" Canvas.Top="17" Width="6" Height="3.5" Fill="#FF8F5A" Opacity=".55" />
+                                        <Path Stroke="{StaticResource AmberBright}" StrokeThickness="1.1" Opacity=".5" StrokeStartLineCap="Round"
+                                              Data="M29,48 C36,52 45,52 52,47 M32,43 C39,46 47,46 53,43" />
+                                        <!-- двухчастный клюв -->
+                                        <Path Fill="#FF8A3D" Stroke="#D9612E" StrokeThickness=".7" StrokeLineJoin="Round"
+                                              Data="M90,14 C98,13 106,15 110,19 C106,23 98,25 90,23 C92,20 92,17 90,14 Z" />
+                                        <Path Stroke="#C9542A" StrokeThickness="1" StrokeStartLineCap="Round" Data="M93,20 C99,20 104,20 108,19" />
+                                        <!-- глаз моргает, блик остаётся мультяшным -->
+                                        <Ellipse x:Name="MascotEye" Canvas.Left="79" Canvas.Top="10" Width="7" Height="7" Fill="#17202A" RenderTransformOrigin="0.5,0.5">
+                                            <Ellipse.RenderTransform><ScaleTransform x:Name="MascotEyeBlink" ScaleX="1" ScaleY="1" /></Ellipse.RenderTransform>
+                                        </Ellipse>
+                                        <Ellipse Canvas.Left="82.5" Canvas.Top="11" Width="2.2" Height="2.2" Fill="White" IsHitTestVisible="False" />
+                                        <Ellipse Canvas.Left="82" Canvas.Top="22" Width="7" Height="4" Fill="#FF8F5A" Opacity=".42" />
                                     </Canvas>
-                                    <!-- вода -->
-                                    <Path VerticalAlignment="Bottom" Height="16" Stretch="None" Margin="-40,0,0,0" Fill="#1E4F63" Opacity=".85"
-                                          Data="M0,6 Q10,0 20,6 T40,6 T60,6 T80,6 T100,6 T120,6 T140,6 T160,6 T180,6 T200,6 T220,6 T240,6 V16 H0 Z">
+                                    <!-- всплеск появляется ровно в момент нырка -->
+                                    <Canvas x:Name="DiveSplash" Width="116" Height="66" HorizontalAlignment="Left" VerticalAlignment="Bottom" Opacity="0" IsHitTestVisible="False" RenderTransformOrigin="0.5,0.8">
+                                        <Canvas.RenderTransform><ScaleTransform x:Name="DiveSplashScale" ScaleX=".7" ScaleY=".7" /></Canvas.RenderTransform>
+                                        <Path Stroke="#63C9DA" StrokeThickness="2" StrokeStartLineCap="Round" Data="M34,51 Q39,42 44,51 M67,51 Q73,40 79,50" />
+                                        <Ellipse Canvas.Left="46" Canvas.Top="43" Width="4" Height="7" Fill="#63C9DA" />
+                                        <Ellipse Canvas.Left="62" Canvas.Top="40" Width="3" Height="6" Fill="#63C9DA" />
+                                    </Canvas>
+                                    <!-- две независимые волны воды создают глубину -->
+                                    <Path VerticalAlignment="Bottom" Height="17" Stretch="None" Margin="-40,0,0,0" Fill="#1E4F63" Opacity=".88"
+                                          Data="M0,6 Q10,0 20,6 T40,6 T60,6 T80,6 T100,6 T120,6 T140,6 T160,6 T180,6 T200,6 T220,6 T240,6 V17 H0 Z">
                                         <Path.RenderTransform><TranslateTransform x:Name="WaterShift" /></Path.RenderTransform>
                                     </Path>
-                                    <Path VerticalAlignment="Bottom" Height="10" Stretch="None" Margin="-40,0,0,0" Fill="#2C7A8F" Opacity=".55"
+                                    <Path VerticalAlignment="Bottom" Height="10" Stretch="None" Margin="-40,0,0,0" Fill="#2C7A8F" Opacity=".58"
                                           Data="M0,4 Q8,0 16,4 T32,4 T48,4 T64,4 T80,4 T96,4 T112,4 T128,4 T144,4 T160,4 T176,4 T192,4 T208,4 T224,4 V10 H0 Z">
                                         <Path.RenderTransform><TranslateTransform x:Name="WaterShift2" /></Path.RenderTransform>
                                     </Path>
@@ -176,8 +195,10 @@
                                             </Border>
                                             <Border CornerRadius="34" Margin="3" ClipToBounds="True">
                                                 <Grid>
-                                                    <Path x:Name="DuckNodeDuck" Data="{StaticResource IconDuck}" Stroke="{StaticResource TextDim}" StrokeThickness="1.6" Fill="Transparent" Stretch="Uniform" Width="30" Height="30" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                                                    <Polyline x:Name="DuckWave" Stroke="{StaticResource Amber}" StrokeThickness="2.4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    <Path x:Name="DuckNodeDuck" Data="{StaticResource IconDuck}" Stroke="{StaticResource TextDim}" StrokeThickness="1.6" Fill="{StaticResource AmberSoft}" Stretch="Uniform" Width="34" Height="34" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" RenderTransformOrigin="0.5,0.5">
+                                                        <Path.RenderTransform><ScaleTransform x:Name="DuckNodeDuckScale" ScaleX="1" ScaleY="1" /></Path.RenderTransform>
+                                                    </Path>
+                                                    <Polyline x:Name="DuckWave" Width="58" Height="34" Stroke="{StaticResource Amber}" StrokeThickness="2.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0" HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="None" />
                                                 </Grid>
                                             </Border>
                                             <TextBlock x:Name="DuckNodeLabel" Text="DUCK" FontSize="8" FontWeight="Bold" Foreground="{StaticResource Amber}"
@@ -236,7 +257,7 @@
                                         <Grid Margin="0,4">
                                             <Grid.ColumnDefinitions><ColumnDefinition Width="150" /><ColumnDefinition Width="*" /><ColumnDefinition Width="70" /></Grid.ColumnDefinitions>
                                             <TextBlock Text="Чувствительность к голосу" Foreground="{StaticResource TextSoft}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                            <Slider x:Name="QsSens" Grid.Column="1" Minimum="1" Maximum="10" Value="4" VerticalAlignment="Center" Margin="12,0" ValueChanged="Sens_ValueChanged" />
+                                            <Slider x:Name="QsSens" Grid.Column="1" Minimum="1" Maximum="50" Value="4" VerticalAlignment="Center" Margin="12,0" ValueChanged="Sens_ValueChanged" />
                                             <TextBlock x:Name="QsSensOut" Grid.Column="2" Text="Обычная" Foreground="{StaticResource Amber}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" />
                                         </Grid>
 
@@ -385,7 +406,7 @@
                                     <Grid Margin="0,12,0,0">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="150" /><ColumnDefinition Width="*" /><ColumnDefinition Width="70" /></Grid.ColumnDefinitions>
                                         <TextBlock Text="Чувствительность к голосу" Foreground="{StaticResource TextSoft}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                        <Slider x:Name="StSens" Grid.Column="1" Minimum="1" Maximum="10" Value="4" VerticalAlignment="Center" Margin="12,0" ValueChanged="Sens_ValueChanged" />
+                                        <Slider x:Name="StSens" Grid.Column="1" Minimum="1" Maximum="50" Value="4" VerticalAlignment="Center" Margin="12,0" ValueChanged="Sens_ValueChanged" />
                                         <TextBlock x:Name="StSensOut" Grid.Column="2" Text="Обычная" Foreground="{StaticResource Amber}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" />
                                     </Grid>
                                 </StackPanel>
@@ -412,7 +433,7 @@
                                     </Button>
                                     <StackPanel x:Name="AdvBody" Visibility="Collapsed" Margin="0,14,0,0">
                                         <Grid Margin="0,4"><Grid.ColumnDefinitions><ColumnDefinition Width="150" /><ColumnDefinition Width="*" /><ColumnDefinition Width="64" /></Grid.ColumnDefinitions>
-                                            <TextBlock Text="Порог срабатывания" Foreground="{StaticResource TextSoft}" FontSize="12" VerticalAlignment="Center" /><Slider x:Name="AdvThreshold" Grid.Column="1" Minimum="1" Maximum="20" Margin="12,0" VerticalAlignment="Center" ValueChanged="AdvThreshold_ValueChanged" /><TextBlock x:Name="AdvThresholdOut" Grid.Column="2" Text="4%" Style="{StaticResource Mono}" HorizontalAlignment="Right" VerticalAlignment="Center" /></Grid>
+                                            <TextBlock Text="Порог срабатывания" Foreground="{StaticResource TextSoft}" FontSize="12" VerticalAlignment="Center" /><Slider x:Name="AdvThreshold" Grid.Column="1" Minimum="1" Maximum="50" Margin="12,0" VerticalAlignment="Center" ValueChanged="AdvThreshold_ValueChanged" /><TextBlock x:Name="AdvThresholdOut" Grid.Column="2" Text="4%" Style="{StaticResource Mono}" HorizontalAlignment="Right" VerticalAlignment="Center" /></Grid>
                                         <Grid Margin="0,4"><Grid.ColumnDefinitions><ColumnDefinition Width="150" /><ColumnDefinition Width="*" /><ColumnDefinition Width="64" /></Grid.ColumnDefinitions>
                                             <TextBlock Text="Атака" Foreground="{StaticResource TextSoft}" FontSize="12" VerticalAlignment="Center" /><Slider x:Name="AdvAttack" Grid.Column="1" Minimum="20" Maximum="500" Margin="12,0" VerticalAlignment="Center" ValueChanged="AdvAttack_ValueChanged" /><TextBlock x:Name="AdvAttackOut" Grid.Column="2" Text="120 мс" Style="{StaticResource Mono}" HorizontalAlignment="Right" VerticalAlignment="Center" /></Grid>
                                         <Grid Margin="0,4"><Grid.ColumnDefinitions><ColumnDefinition Width="150" /><ColumnDefinition Width="*" /><ColumnDefinition Width="64" /></Grid.ColumnDefinitions>
@@ -420,6 +441,9 @@
                                         <Grid Margin="0,4"><Grid.ColumnDefinitions><ColumnDefinition Width="150" /><ColumnDefinition Width="*" /><ColumnDefinition Width="64" /></Grid.ColumnDefinitions>
                                             <TextBlock Text="Мин. длит. сигнала" Foreground="{StaticResource TextSoft}" FontSize="12" VerticalAlignment="Center" /><Slider x:Name="AdvMinSignal" Grid.Column="1" Minimum="0" Maximum="300" Margin="12,0" VerticalAlignment="Center" ValueChanged="AdvMinSignal_ValueChanged" /><TextBlock x:Name="AdvMinSignalOut" Grid.Column="2" Text="60 мс" Style="{StaticResource Mono}" HorizontalAlignment="Right" VerticalAlignment="Center" /></Grid>
                                         <TextBlock Text="Фильтр щелчков: звуки короче этого времени не считаются голосом." Style="{StaticResource Caption}" Margin="150,2,0,0" TextWrapping="Wrap" />
+                                        <Grid Margin="0,8,0,4"><Grid.ColumnDefinitions><ColumnDefinition Width="150" /><ColumnDefinition Width="*" /><ColumnDefinition Width="64" /></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Плотность голоса" Foreground="{StaticResource TextSoft}" FontSize="12" VerticalAlignment="Center" /><Slider x:Name="AdvVoiceDuty" Grid.Column="1" Minimum="0" Maximum="90" Margin="12,0" VerticalAlignment="Center" ValueChanged="AdvVoiceDuty_ValueChanged" /><TextBlock x:Name="AdvVoiceDutyOut" Grid.Column="2" Text="40%" Style="{StaticResource Mono}" HorizontalAlignment="Right" VerticalAlignment="Center" /></Grid>
+                                        <TextBlock Text="Доля времени выше порога за 0,7 с. Отсекает редкие всплески Discord в пустом войсе. 0 — выключено." Style="{StaticResource Caption}" Margin="150,2,0,0" TextWrapping="Wrap" />
                                         <TextBlock Text="Диагностика" FontWeight="SemiBold" FontSize="12" Margin="0,14,0,6" />
                                         <Border Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="9" Padding="12,10">
                                             <StackPanel>
@@ -456,7 +480,7 @@
                                     <StackPanel>
                                         <TextBlock Text="Чувствительность к голосу" Style="{StaticResource SectionTitle}" />
                                         <TextBlock Text="Ниже порог — чувствительнее реакция." Style="{StaticResource Caption}" Margin="0,3,0,8" />
-                                        <Slider x:Name="PanelSens" Minimum="1" Maximum="10" Value="4" ValueChanged="Sens_ValueChanged" />
+                                        <Slider x:Name="PanelSens" Minimum="1" Maximum="50" Value="4" ValueChanged="Sens_ValueChanged" />
                                         <TextBlock x:Name="PanelSensOut" Text="Обычная" Foreground="{StaticResource Amber}" FontWeight="SemiBold" HorizontalAlignment="Right" />
                                     </StackPanel>
                                 </Border>

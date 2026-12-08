@@ -13,6 +13,12 @@
     <ApplicationIcon>Assets\DuckTape.ico</ApplicationIcon>
     <Version>0.1.0</Version>
     <Product>DuckTape</Product>
+    <Authors>Hoovsky</Authors>
+    <Copyright>Copyright © 2026 Hoovsky</Copyright>
+    <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/Huivsky/DuckTape</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Huivsky/DuckTape</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <InvariantGlobalization>false</InvariantGlobalization>
     <ServerGarbageCollection>false</ServerGarbageCollection>
@@ -23,10 +29,19 @@
 
   <ItemGroup>
     <Resource Include="Assets\DuckTape.ico" />
+    <Content Include="..\..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="NAudio" Version="2.2.1" />
   </ItemGroup>
+
+  <!-- Self-contained builds embed the .NET runtime, so its license and notices ship next to the exe. -->
+  <Target Name="CopyDotNetNotices" AfterTargets="Publish" Condition="'$(SelfContained)' == 'true'">
+    <Error Condition="!Exists('$(NetCoreRoot)LICENSE.txt') Or !Exists('$(NetCoreRoot)ThirdPartyNotices.txt')" Text="Не найдены LICENSE.txt / ThirdPartyNotices.txt в $(NetCoreRoot): self-contained сборку нельзя распространять без них." />
+    <Copy SourceFiles="$(NetCoreRoot)LICENSE.txt" DestinationFiles="$(PublishDir)DOTNET-LICENSE.txt" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(NetCoreRoot)ThirdPartyNotices.txt" DestinationFiles="$(PublishDir)DOTNET-THIRD-PARTY-NOTICES.txt" SkipUnchangedFiles="true" />
+  </Target>
 
 </Project>

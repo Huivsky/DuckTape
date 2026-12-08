@@ -1,3 +1,20 @@
+// DuckTape: приглушает музыку, когда в голосовом чате говорят.
+// Copyright (C) 2026 Hoovsky
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -23,7 +40,7 @@ public sealed class AudioDuckingEngine : IDisposable
     private Timer? _sessionTimer; // 2 s  — обновление списка сессий
 
     private DateTime _lastTick = DateTime.UtcNow;
-    private DateTime? _rawSignalStartedAt;
+    private readonly VoiceGate _voiceGate = new VoiceGate();
     private DateTime _lastQualifiedSignalAt = DateTime.MinValue;
     private DateTime _forceDuckUntil = DateTime.MinValue;
     private bool _disposed;
@@ -115,6 +132,7 @@ public sealed class AudioDuckingEngine : IDisposable
             _duckAmount = 0;
             _isDucked = false;
             _forceDuckUntil = DateTime.MinValue;
+            ResetSignalGateLocked();
             AddEventLocked("Громкость восстановлена вручную");
         }
     }
@@ -123,7 +141,7 @@ public sealed class AudioDuckingEngine : IDisposable
     {
         lock (_gate)
         {
-            _rawSignalStartedAt = null;
+            ResetSignalGateLocked();
             _lastQualifiedSignalAt = DateTime.MinValue;
             // Роли кэшируются, поэтому при смене источника или целей пересчитываем их сразу.
             foreach (var s in _sessions) AssignRole(s, settings);
@@ -269,16 +287,10 @@ public sealed class AudioDuckingEngine : IDisposable
                 }
 
                 var rawAbove = sourceFound && sourcePeak * 100.0 >= settings.ThresholdPercent;
-                if (rawAbove)
-                {
-                    _rawSignalStartedAt ??= now;
-                    if ((now - _rawSignalStartedAt.Value).TotalMilliseconds >= settings.MinSignalMs)
-                        _lastQualifiedSignalAt = now;
-                }
-                else
-                {
-                    _rawSignalStartedAt = null;
-                }
+                // VoiceGate: MinSignalMs (непрерывность) + VoiceDutyPercent (доля за 0,7 с).
+                // Отсекает редкие короткие всплески Discord в пустом войсе.
+                if (_voiceGate.Update(rawAbove, now, settings.MinSignalMs, settings.VoiceDutyPercent))
+                    _lastQualifiedSignalAt = now;
 
                 var held = (now - _lastQualifiedSignalAt).TotalMilliseconds <= settings.HoldMs;
                 var forced = now <= _forceDuckUntil;
@@ -373,6 +385,8 @@ public sealed class AudioDuckingEngine : IDisposable
             .Take(80)
             .ToList();
     }
+
+    private void ResetSignalGateLocked() => _voiceGate.Reset();
 
     private void AdvanceDuckAmountLocked(bool shouldDuck, double dtMs, AppSettings settings)
     {

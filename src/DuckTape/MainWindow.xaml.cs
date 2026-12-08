@@ -1,4 +1,21 @@
-﻿using System;
+﻿// DuckTape: приглушает музыку, когда в голосовом чате говорят.
+// Copyright (C) 2026 Hoovsky
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -177,6 +194,8 @@ public partial class MainWindow : Window
             AdvAttackOut.Text = s.AttackMs + " мс";
             AdvReleaseOut.Text = s.ReleaseMs + " мс";
             AdvMinSignalOut.Text = s.MinSignalMs + " мс";
+            AdvVoiceDuty.Value = s.VoiceDutyPercent;
+            AdvVoiceDutyOut.Text = s.VoiceDutyPercent <= 0 ? "выкл" : s.VoiceDutyPercent + "%";
 
             FooterText.Text = "DuckTape 0.1.0 · " + SettingsStore.SettingsPath;
 
@@ -191,7 +210,7 @@ public partial class MainWindow : Window
 
     private void SetSensLabels(int threshold)
     {
-        var text = threshold <= 2 ? "Высокая" : threshold <= 6 ? "Обычная" : "Низкая";
+        var text = threshold <= 5 ? "Очень чувствительно" : threshold <= 15 ? "Обычная" : threshold <= 30 ? "Спокойная" : "Только громкий голос";
         QsSensOut.Text = text;
         StSensOut.Text = text;
         if (PanelSensOut != null) PanelSensOut.Text = text;
@@ -330,10 +349,23 @@ public partial class MainWindow : Window
     private void StartMascotIdle()
     {
         var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
-        MascotTilt.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(-3, 3, TimeSpan.FromSeconds(1.6))
+
+        // лёгкое покачивание на воде
+        MascotTilt.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(-2.6, 3, TimeSpan.FromSeconds(1.7))
         { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease });
-        MascotWingRotate.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, -9, TimeSpan.FromSeconds(0.9))
+
+        // дыхание: тело чуть сжимается и расширяется
+        MascotBreath.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, 1.035, TimeSpan.FromSeconds(1.35))
         { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease });
+        MascotBreath.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, 0.99, TimeSpan.FromSeconds(1.35))
+        { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease });
+
+        // крыло мягко шевелится
+        MascotWingRotate.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(-2, -11, TimeSpan.FromSeconds(1.05))
+        { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease });
+
+        StartMascotBlink();
+
         WaterShift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, 40, TimeSpan.FromSeconds(3.2))
         { RepeatBehavior = RepeatBehavior.Forever });
         WaterShift2.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(32, 0, TimeSpan.FromSeconds(2.4))
@@ -341,14 +373,29 @@ public partial class MainWindow : Window
         AnimateMascotDive(_mascotDucked);
     }
 
+    // редкое моргание: держим глаз открытым, затем быстрый двойной клип по Y
+    private void StartMascotBlink()
+    {
+        var blink = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
+        blink.KeyFrames.Add(new LinearDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(0))));
+        blink.KeyFrames.Add(new LinearDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(3.2))));
+        blink.KeyFrames.Add(new LinearDoubleKeyFrame(0.1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(3.32))));
+        blink.KeyFrames.Add(new LinearDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(3.44))));
+        blink.KeyFrames.Add(new LinearDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(4.2))));
+        blink.KeyFrames.Add(new LinearDoubleKeyFrame(0.1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(4.32))));
+        blink.KeyFrames.Add(new LinearDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(4.44))));
+        MascotEyeBlink.BeginAnimation(ScaleTransform.ScaleYProperty, blink);
+    }
+
     private void AnimateMascotDive(bool dive)
     {
         var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
         // сначала плавный переход в новое положение, затем бесконечное покачивание вокруг него
-        var from = dive ? 36.0 : 0.0;
-        var to = dive ? 40.0 : 3.0;
-        var period = dive ? 0.8 : 1.3;
-        var move = new DoubleAnimation(from, TimeSpan.FromMilliseconds(380)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut } };
+        var from = dive ? 34.0 : 0.0;
+        var to = dive ? 39.0 : 3.0;
+        var period = dive ? 0.85 : 1.35;
+        var move = new DoubleAnimation(from, TimeSpan.FromMilliseconds(dive ? 340 : 420))
+        { EasingFunction = new CubicEase { EasingMode = dive ? EasingMode.EaseIn : EasingMode.EaseOut } };
         move.Completed += (_, _) =>
         {
             if (_mascotDucked != dive) return;
@@ -356,33 +403,74 @@ public partial class MainWindow : Window
             { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease });
         };
         MascotDuck.BeginAnimation(TranslateTransform.YProperty, move);
+
+        // при нырке — наклон головой вниз и короткий всплеск воды
+        MascotTilt.BeginAnimation(RotateTransform.AngleProperty, null);
+        if (dive)
+        {
+            MascotTilt.BeginAnimation(RotateTransform.AngleProperty,
+                new DoubleAnimation(10, TimeSpan.FromMilliseconds(300)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            PlayDiveSplash();
+        }
+        else
+        {
+            var back = new DoubleAnimation(-2.6, 3, TimeSpan.FromSeconds(1.7))
+            { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease };
+            MascotTilt.BeginAnimation(RotateTransform.AngleProperty, back);
+        }
+    }
+
+    private void PlayDiveSplash()
+    {
+        if (DiveSplash == null) return;
+        var fade = new DoubleAnimationUsingKeyFrames();
+        fade.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        fade.KeyFrames.Add(new LinearDoubleKeyFrame(0.9, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(140))));
+        fade.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(620))));
+        DiveSplash.BeginAnimation(OpacityProperty, fade);
+        var grow = new DoubleAnimation(0.6, 1.1, TimeSpan.FromMilliseconds(620)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+        DiveSplashScale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
+        DiveSplashScale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
     }
 
     // ──────────────────── duck node ────────────────────
+
+    private double _waveAmp;
 
     private void UpdateDuckNode(bool voice, double peak01, bool ducking)
     {
         if (voice != _waveShown)
         {
             _waveShown = voice;
-            var d = TimeSpan.FromMilliseconds(260);
-            DuckNodeDuck.BeginAnimation(OpacityProperty, new DoubleAnimation(voice ? 0 : 1, d));
-            DuckWave.BeginAnimation(OpacityProperty, new DoubleAnimation(voice ? 1 : 0, d));
+            var d = TimeSpan.FromMilliseconds(300);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
+            // утка «тает» в волну: сжимается по вертикали, растягивается по горизонтали и исчезает
+            DuckNodeDuck.BeginAnimation(OpacityProperty, new DoubleAnimation(voice ? 0 : 1, d) { EasingFunction = ease });
+            DuckNodeDuckScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(voice ? 1.55 : 1, d) { EasingFunction = ease });
+            DuckNodeDuckScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(voice ? 0.12 : 1, d) { EasingFunction = ease });
+            DuckWave.BeginAnimation(OpacityProperty, new DoubleAnimation(voice ? 1 : 0, d) { EasingFunction = ease });
             DuckNodeLabel.BeginAnimation(OpacityProperty, new DoubleAnimation(voice ? 1 : 0, d));
             DuckNodeGlow.BeginAnimation(System.Windows.Media.Effects.DropShadowEffect.OpacityProperty, new DoubleAnimation(voice ? 0.55 : 0, d));
         }
 
         DuckNode.BorderBrush = (Brush)FindResource(ducking || voice ? "Amber" : "LineStrong");
-        if (!voice) return;
-
-        _wavePhase += 0.55;
-        var amp = 3 + Math.Min(1, peak01 * 4) * 11;
-        var points = new PointCollection(25);
-        for (var i = 0; i <= 24; i++)
+        if (!voice)
         {
-            var x = i * 2.0;
-            var env = Math.Sin(Math.PI * i / 24.0);
-            points.Add(new Point(x, 14 + Math.Sin(_wavePhase + i * 0.62) * amp * env));
+            _waveAmp *= 0.72;
+            return;
+        }
+
+        // амплитуда плавно тянется к громкости источника, без резких скачков
+        var targetAmp = 2 + Math.Min(1, peak01 * 4.5) * 12;
+        _waveAmp += (targetAmp - _waveAmp) * 0.3;
+        _wavePhase += 0.5;
+        const int n = 28;
+        var points = new PointCollection(n + 1);
+        for (var i = 0; i <= n; i++)
+        {
+            var x = i * (58.0 / n);
+            var env = Math.Sin(Math.PI * i / n);
+            points.Add(new Point(x, 17 + Math.Sin(_wavePhase + i * 0.55) * _waveAmp * env));
         }
         DuckWave.Points = points;
     }
@@ -920,6 +1008,13 @@ public partial class MainWindow : Window
         SaveSetting(s => s.MinSignalMs = value);
     }
 
+    private void AdvVoiceDuty_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        var value = (int)Math.Round(e.NewValue / 5) * 5;
+        if (AdvVoiceDutyOut != null) AdvVoiceDutyOut.Text = value <= 0 ? "выкл" : value + "%";
+        SaveSetting(s => s.VoiceDutyPercent = value);
+    }
+
     private void TargetCheck_Changed(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
@@ -1052,6 +1147,7 @@ public partial class MainWindow : Window
         current.ReleaseMs = fresh.ReleaseMs;
         current.HoldMs = fresh.HoldMs;
         current.MinSignalMs = fresh.MinSignalMs;
+        current.VoiceDutyPercent = fresh.VoiceDutyPercent;
         current.StartMinimized = fresh.StartMinimized;
         current.CloseToTray = fresh.CloseToTray;
         current.AutoAddNewTargets = fresh.AutoAddNewTargets;

@@ -1,3 +1,20 @@
+// DuckTape: приглушает музыку, когда в голосовом чате говорят.
+// Copyright (C) 2026 Hoovsky
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Serialization;
@@ -26,6 +43,10 @@ public sealed class AppSettings
     public int ReleaseMs { get; set; } = 450;
     public int HoldMs { get; set; } = 900;
     public int MinSignalMs { get; set; } = 60;
+
+    /// <summary>Доля времени выше порога за последние 700 мс, нужная чтобы счесть сигнал голосом.
+    /// Отсекает короткие звуки Discord (уведомления, вход/выход, клики) при пустом войсе. 0 — выключено.</summary>
+    public int VoiceDutyPercent { get; set; } = 35;
     public bool StartMinimized { get; set; }
     public bool AutoStart { get; set; }
     public bool CloseToTray { get; set; } = true;
@@ -82,6 +103,7 @@ public sealed class AppSettings
         ReleaseMs = ReleaseMs,
         HoldMs = HoldMs,
         MinSignalMs = MinSignalMs,
+        VoiceDutyPercent = VoiceDutyPercent,
         StartMinimized = StartMinimized,
         AutoStart = AutoStart,
         CloseToTray = CloseToTray,

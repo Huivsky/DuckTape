@@ -1,3 +1,20 @@
+// DuckTape: приглушает музыку, когда в голосовом чате говорят.
+// Copyright (C) 2026 Hoovsky
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -61,6 +78,7 @@ internal static class Program
             store.Current.SourceProcess = self;
             store.Current.ThresholdPercent = 0;
             store.Current.MinSignalMs = 0;
+            store.Current.VoiceDutyPercent = 0; // этот тест проверяет duck/restore, VoiceGate проверяется синтетически ниже
             store.Current.DuckLevelPercent = 20;
             store.Current.AttackMs = 120;
             store.Current.ReleaseMs = 300;
@@ -133,8 +151,82 @@ internal static class Program
             try { File.Delete(wav); } catch { }
         }
 
+        failures += RunVoiceGateTests();
+
         Console.WriteLine(failures == 0 ? "RESULT: OK" : "RESULT: FAILED (" + failures + ")");
         return failures == 0 ? 0 : 1;
+    }
+
+    // Синтетические сценарии VoiceGate: имитируем тики по 50 мс без звука и COM.
+    // Используется реальный замер 08.12: Discord в пустом войсе даёт всплески 139–1142 мс
+    // с долей активности ~28% за 14 с; речь — почти непрерывный сигнал.
+    private static int RunVoiceGateTests()
+    {
+        var failures = 0;
+        const int tick = 50;
+        const int minSignal = 60;
+        const int duty = 40;
+
+        // Сценарий A: одиночный щелчок 100 мс → не голос.
+        {
+            var gate = new VoiceGate();
+            var t = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            var fired = Simulate(gate, ref t, tick, minSignal, duty, "0000000000110000000000");
+            failures += Check("9. VoiceGate: щелчок 100 мс не считается голосом", fired == 0, "срабатываний " + fired);
+        }
+
+        // Сценарий B: всплеск 300 мс после 1,5 с тишины (уведомление Discord) → не голос
+        // (непрерывность 300 ≥ 60 мс пройдена, но доля за 0,7 с = 300/700 ≈ 43% только к концу;
+        //  первые тики всплеска отсекаются, а к 43% порог 40 едва достигнут — допускаем 0–1 срабатывание,
+        //  но не устойчивое приглушение).
+        {
+            var gate = new VoiceGate();
+            var t = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            var fired = Simulate(gate, ref t, tick, minSignal, duty, "000000000000000000000000000000111111000000000000");
+            failures += Check("10. VoiceGate: одиночный всплеск 300 мс даёт не более 1 тика", fired <= 1, "срабатываний " + fired);
+        }
+
+        // Сценарий C: редкие всплески 150 мс раз в секунду (пустой войс) → ноль срабатываний.
+        {
+            var gate = new VoiceGate();
+            var t = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            var pattern = "";
+            for (var i = 0; i < 10; i++) pattern += "11100000000000000000"; // 150 мс сигнал + 850 мс тишина
+            var fired = Simulate(gate, ref t, tick, minSignal, duty, pattern);
+            failures += Check("11. VoiceGate: редкие всплески 150 мс/с не глушат музыку", fired == 0, "срабатываний " + fired);
+        }
+
+        // Сценарий D: речь — 2 с почти непрерывного сигнала с паузами по 100 мс → срабатывает устойчиво.
+        {
+            var gate = new VoiceGate();
+            var t = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            var pattern = "";
+            for (var i = 0; i < 5; i++) pattern += "1111110011111111001111"; // паузы 100 мс внутри речи
+            var fired = Simulate(gate, ref t, tick, minSignal, duty, pattern);
+            var total = pattern.Length;
+            failures += Check("12. VoiceGate: речь с паузами проходит (>60% тиков)", fired > total * 0.6, "срабатываний " + fired + " из " + total);
+        }
+
+        // Сценарий E: VoiceDutyPercent = 0 → поведение как раньше, одиночный всплеск 300 мс проходит.
+        {
+            var gate = new VoiceGate();
+            var t = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            var fired = Simulate(gate, ref t, tick, minSignal, 0, "0000000000111111000000");
+            failures += Check("13. VoiceGate: при duty=0 фильтр выключен", fired >= 4, "срабатываний " + fired);
+        }
+
+        return failures;
+    }
+
+    private static int Simulate(VoiceGate gate, ref DateTime t, int tickMs, int minSignalMs, int dutyPercent, string pattern)
+    {
+        var fired = 0;
+        foreach (var ch in pattern)
+        {
+            if (gate.Update(ch == '1', t, minSignalMs, dutyPercent)) fired++;
+            t = t.AddMilliseconds(tickMs);
+        }
+        return fired;
     }
 
     private static int Check(string name, bool ok, string detail)
