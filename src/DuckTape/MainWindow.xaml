@@ -448,6 +448,20 @@
                                 </StackPanel>
                             </Border>
 
+                            <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconApps}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Язык" Style="{StaticResource SectionTitle}" /></StackPanel>
+                                    <TextBlock Text="Язык интерфейса" Style="{StaticResource Caption}" Margin="0,3,0,10" />
+                                    <Border Background="{StaticResource PanelDeep}" CornerRadius="9" Padding="4">
+                                    <UniformGrid Columns="3">
+                                        <RadioButton x:Name="LangAuto" GroupName="Lang" Style="{StaticResource SegmentButton}" Content="Как в Windows" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Language_Checked" />
+                                        <RadioButton x:Name="LangRu" GroupName="Lang" Style="{StaticResource SegmentButton}" Content="Русский" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Language_Checked" />
+                                        <RadioButton x:Name="LangEn" GroupName="Lang" Style="{StaticResource SegmentButton}" Content="English" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Language_Checked" />
+                                    </UniformGrid>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+
                             <Border x:Name="AdvGroup" Style="{StaticResource Card}" Margin="0,0,0,14">
                                 <StackPanel>
                                     <Button Style="{StaticResource IconButton}" Width="Auto" Height="Auto" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="0" Click="ToggleAdvanced_Click">

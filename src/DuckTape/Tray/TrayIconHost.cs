@@ -23,6 +23,7 @@ using System.Windows.Forms;
 using DuckTape.Audio;
 using DuckTape.Diagnostics;
 using DuckTape.Settings;
+using DuckTape.Ui;
 using Application = System.Windows.Application;
 
 namespace DuckTape.Tray;
@@ -78,13 +79,13 @@ public sealed class TrayIconHost : IDisposable
         menu.Items.Add(header);
         menu.Items.Add(new ToolStripSeparator());
 
-        _pauseItem = new ToolStripMenuItem("Приостановить", null, (_, _) =>
+        _pauseItem = new ToolStripMenuItem(Loc.T("Приостановить"), null, (_, _) =>
         {
             _engine.TogglePaused();
             UpdatePauseText();
         });
 
-        _profileItem = new ToolStripMenuItem("Профиль");
+        _profileItem = Item("Профиль", null);
         if (_profileItem.DropDown is ToolStripDropDownMenu profileMenu)
         {
             profileMenu.ShowImageMargin = false;
@@ -97,8 +98,8 @@ public sealed class TrayIconHost : IDisposable
         }
         foreach (var profile in new[] { "Игры", "Работа", "Ночь" })
         {
-            var name = profile;
-            _profileItem.DropDownItems.Add(new ToolStripMenuItem(name, null, (_, _) =>
+            var name = profile; // идентификатор в settings.json остаётся русским, переводится только подпись
+            _profileItem.DropDownItems.Add(Item(name, (_, _) =>
             {
                 _store.Current.ApplyProfile(name);
                 _store.NotifyChanged();
@@ -109,14 +110,14 @@ public sealed class TrayIconHost : IDisposable
         menu.Items.Add(_pauseItem);
         menu.Items.Add(_profileItem);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(new ToolStripMenuItem("Приглушить сейчас (10 с)", null, (_, _) => _engine.ForceDuck(TimeSpan.FromSeconds(10))));
-        menu.Items.Add(new ToolStripMenuItem("Восстановить громкость", null, (_, _) => _engine.RestoreNow()));
+        menu.Items.Add(Item("Приглушить сейчас (10 с)", (_, _) => _engine.ForceDuck(TimeSpan.FromSeconds(10))));
+        menu.Items.Add(Item("Восстановить громкость", (_, _) => _engine.RestoreNow()));
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(new ToolStripMenuItem("Открыть DuckTape", null, (_, _) => RunOnUi(ShowWindow)));
-        menu.Items.Add(new ToolStripMenuItem("Настройки", null, (_, _) => RunOnUi(() => { ShowWindow(); _window.OpenSettingsTab(); })));
-        menu.Items.Add(new ToolStripMenuItem("Открыть лог", null, (_, _) => Diagnostics.Log.TryOpen(out _)));
+        menu.Items.Add(Item("Открыть DuckTape", (_, _) => RunOnUi(ShowWindow)));
+        menu.Items.Add(Item("Настройки", (_, _) => RunOnUi(() => { ShowWindow(); _window.OpenSettingsTab(); })));
+        menu.Items.Add(Item("Открыть лог", (_, _) => Diagnostics.Log.TryOpen(out _)));
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(new ToolStripMenuItem("Выход", null, (_, _) => RunOnUi(App.RequestExit)));
+        menu.Items.Add(Item("Выход", (_, _) => RunOnUi(App.RequestExit)));
 
         foreach (ToolStripItem item in menu.Items)
             if (item is ToolStripMenuItem mi) StyleItem(mi);
@@ -138,7 +139,35 @@ public sealed class TrayIconHost : IDisposable
         };
 
         _engine.SnapshotChanged += OnSnapshot;
+        Loc.LanguageChanged += RetranslateMenu;
         UpdatePauseText();
+    }
+
+    /// <summary>Пункт меню, помнящий свою русскую подпись в Tag, чтобы его можно было перевести на лету.</summary>
+    private static ToolStripMenuItem Item(string ru, EventHandler? onClick) =>
+        new(Loc.T(ru), null, onClick) { Tag = ru };
+
+    /// <summary>Переводит уже созданное меню трея после смены языка.</summary>
+    private void RetranslateMenu()
+    {
+        void Walk(ToolStripItemCollection items)
+        {
+            foreach (ToolStripItem item in items)
+            {
+                if (item is ToolStripMenuItem mi)
+                {
+                    if (mi.Tag is string ru) mi.Text = Loc.T(ru);
+                    if (mi.HasDropDownItems) Walk(mi.DropDownItems);
+                }
+            }
+        }
+
+        try
+        {
+            if (_icon.ContextMenuStrip != null) Walk(_icon.ContextMenuStrip.Items);
+            UpdatePauseText();
+        }
+        catch (Exception ex) { Log.Warn("tray.retranslate", ex); }
     }
 
     private void OnSnapshot(EngineSnapshot snapshot)
@@ -171,7 +200,7 @@ public sealed class TrayIconHost : IDisposable
 
     private void UpdatePauseText()
     {
-        _pauseItem.Text = _engine.Paused ? "Продолжить" : "Приостановить";
+        _pauseItem.Text = _engine.Paused ? Loc.T("Продолжить") : Loc.T("Приостановить");
     }
 
     private static void RunOnUi(Action action)

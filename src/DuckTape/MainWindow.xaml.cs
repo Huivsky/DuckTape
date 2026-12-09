@@ -59,6 +59,9 @@ public partial class MainWindow : Window
         InitializeComponent();
         _loading = false;
 
+        Loc.TranslateTree(this);
+        Loc.LanguageChanged += OnLanguageChanged;
+
         BuildVuBars();
 
         _engine.SnapshotChanged += OnSnapshot;
@@ -135,14 +138,14 @@ public partial class MainWindow : Window
             var first = sources.Count > 0 ? sources[0] : "Discord";
             var sourceName = sources.Count switch
             {
-                0 => "Не выбран",
+                0 => Loc.T("Не выбран"),
                 1 => AppVisuals.DisplayName(first),
                 _ => AppVisuals.DisplayName(first) + " +" + (sources.Count - 1)
             };
             SourceNameText.Text = sourceName;
-            SourceSubText.Text = sources.Count > 1 ? sources.Count + " источника голоса" : "источник голоса";
+            SourceSubText.Text = sources.Count > 1 ? sources.Count + Loc.T(" источника голоса") : Loc.T("источник голоса");
             AppsSourceName.Text = sources.Count <= 1 ? sourceName : string.Join(", ", sources.Select(AppVisuals.DisplayName));
-            AppsSourceSub.Text = sources.Count <= 1 ? first + ".exe · источник" : "любой из них включает приглушение";
+            AppsSourceSub.Text = sources.Count <= 1 ? first + Loc.T(".exe · источник") : Loc.T("любой из них включает приглушение");
             SourceIconHost.Content = AppVisuals.CreateIcon(first, 36, 10);
             AppsSourceIconHost.Content = AppVisuals.CreateIcon(first, 36, 10);
             RenderSourceChips(sources);
@@ -150,14 +153,14 @@ public partial class MainWindow : Window
             DuckFaderSlider.Value = s.DuckLevelPercent;
             StLevel.Value = s.DuckLevelPercent;
             DuckFaderLabel.Text = s.DuckLevelPercent + "%";
-            StLevelOut.Text = "до " + s.DuckLevelPercent + "%";
-            MusicTargetText.Text = "цель " + s.DuckLevelPercent + "%";
+            StLevelOut.Text = Loc.T("до ") + s.DuckLevelPercent + "%";
+            MusicTargetText.Text = Loc.T("цель ") + s.DuckLevelPercent + "%";
 
             QsSens.Value = s.ThresholdPercent;
             StSens.Value = s.ThresholdPercent;
             PanelSens.Value = s.ThresholdPercent;
             SetSensLabels(s.ThresholdPercent);
-            SourceThresholdText.Text = "порог " + s.ThresholdPercent + "%";
+            SourceThresholdText.Text = Loc.T("порог ") + s.ThresholdPercent + "%";
 
             var speed = s.AttackMs <= 80 ? "fast" : (s.AttackMs >= 180 || s.ReleaseMs >= 900 ? "soft" : "normal");
             QsSpeedFast.IsChecked = StSpeedFast.IsChecked = speed == "fast";
@@ -168,9 +171,9 @@ public partial class MainWindow : Window
             PanelSpeedNormal.IsChecked = speed == "normal";
             SpeedHint.Text = speed switch
             {
-                "fast" => "Быстро: музыка уходит за 70 мс, возвращается за 220 мс.",
-                "soft" => "Мягко: музыка уходит за 220 мс, возвращается за 1100 мс.",
-                _ => "Обычно: музыка уходит за 120 мс, возвращается за 450 мс."
+                "fast" => Loc.T("Быстро: музыка уходит за 70 мс, возвращается за 220 мс."),
+                "soft" => Loc.T("Мягко: музыка уходит за 220 мс, возвращается за 1100 мс."),
+                _ => Loc.T("Обычно: музыка уходит за 120 мс, возвращается за 450 мс.")
             };
 
             var hold = s.HoldMs <= 100 ? "0" : s.HoldMs <= 700 ? "05" : s.HoldMs <= 1400 ? "1" : "2";
@@ -187,6 +190,10 @@ public partial class MainWindow : Window
             QsTray.IsChecked = StTray.IsChecked = PanelTray.IsChecked = s.CloseToTray;
             QsAutoAdd.IsChecked = AppsAutoAdd.IsChecked = PanelAutoAdd.IsChecked = s.AutoAddNewTargets;
             StStartMin.IsChecked = s.StartMinimized;
+            var lang = (s.Language ?? "auto").ToLowerInvariant();
+            LangAuto.IsChecked = lang != Loc.Russian && lang != Loc.English;
+            LangRu.IsChecked = lang == Loc.Russian;
+            LangEn.IsChecked = lang == Loc.English;
             StMicrophoneMode.IsChecked = s.TriggerMode == TriggerMode.Microphone;
             StInverseMode.IsChecked = s.InverseMode;
             RenderHotkeys();
@@ -196,11 +203,11 @@ public partial class MainWindow : Window
             AdvRelease.Value = s.ReleaseMs;
             AdvMinSignal.Value = s.MinSignalMs;
             AdvThresholdOut.Text = s.ThresholdPercent + "%";
-            AdvAttackOut.Text = s.AttackMs + " мс";
-            AdvReleaseOut.Text = s.ReleaseMs + " мс";
-            AdvMinSignalOut.Text = s.MinSignalMs + " мс";
+            AdvAttackOut.Text = s.AttackMs + Loc.T(" мс");
+            AdvReleaseOut.Text = s.ReleaseMs + Loc.T(" мс");
+            AdvMinSignalOut.Text = s.MinSignalMs + Loc.T(" мс");
             AdvVoiceDuty.Value = s.VoiceDutyPercent;
-            AdvVoiceDutyOut.Text = s.VoiceDutyPercent <= 0 ? "выкл" : s.VoiceDutyPercent + "%";
+            AdvVoiceDutyOut.Text = s.VoiceDutyPercent <= 0 ? Loc.T("выкл") : s.VoiceDutyPercent + "%";
 
             FooterText.Text = "DuckTape 0.1.0 · " + SettingsStore.SettingsPath;
 
@@ -215,7 +222,7 @@ public partial class MainWindow : Window
 
     private void SetSensLabels(int threshold)
     {
-        var text = threshold <= 5 ? "Очень чувствительно" : threshold <= 15 ? "Обычная" : threshold <= 30 ? "Спокойная" : "Только громкий голос";
+        var text = threshold <= 5 ? Loc.T("Очень чувствительно") : threshold <= 15 ? Loc.T("Обычная") : threshold <= 30 ? Loc.T("Спокойная") : Loc.T("Только громкий голос");
         QsSensOut.Text = text;
         StSensOut.Text = text;
         if (PanelSensOut != null) PanelSensOut.Text = text;
@@ -241,12 +248,12 @@ public partial class MainWindow : Window
 
     private static string HotkeyActionName(HotkeyAction action) => action switch
     {
-        HotkeyAction.TogglePause => "Пауза / продолжить",
-        HotkeyAction.ForceDuck => "Приглушить на 10 секунд",
-        HotkeyAction.RestoreVolume => "Вернуть громкость",
-        HotkeyAction.OpenWindow => "Открыть DuckTape",
-        HotkeyAction.ToggleMicrophoneMode => "Микрофонный режим",
-        HotkeyAction.ToggleInverseMode => "Инверсный режим",
+        HotkeyAction.TogglePause => Loc.T("Пауза / продолжить"),
+        HotkeyAction.ForceDuck => Loc.T("Приглушить на 10 секунд"),
+        HotkeyAction.RestoreVolume => Loc.T("Вернуть громкость"),
+        HotkeyAction.OpenWindow => Loc.T("Открыть DuckTape"),
+        HotkeyAction.ToggleMicrophoneMode => Loc.T("Микрофонный режим"),
+        HotkeyAction.ToggleInverseMode => Loc.T("Инверсный режим"),
         _ => action.ToString()
     };
 
@@ -269,7 +276,7 @@ public partial class MainWindow : Window
                 Tag = binding,
                 Margin = new Thickness(0, 0, 8, 0),
                 IsReadOnly = true,
-                ToolTip = "Нажмите нужную комбинацию, например Ctrl+Alt+D"
+                ToolTip = Loc.T("Нажмите нужную комбинацию, например Ctrl+Alt+D")
             };
             gesture.PreviewKeyDown += HotkeyGesture_KeyDown;
 
@@ -282,7 +289,7 @@ public partial class MainWindow : Window
             }
             action.SelectionChanged += HotkeyAction_Changed;
 
-            var remove = new Button { Content = "✕", Tag = binding, Width = 32, ToolTip = "Удалить", Style = (Style)FindResource("DangerIconButton") };
+            var remove = new Button { Content = "✕", Tag = binding, Width = 32, ToolTip = Loc.T("Удалить"), Style = (Style)FindResource("DangerIconButton") };
             remove.Click += RemoveHotkey_Click;
 
             Grid.SetColumn(gesture, 0);
@@ -354,7 +361,7 @@ public partial class MainWindow : Window
         if (!Tray.GlobalHotkeys.TryParse(string.Join("+", parts), out _, out _, out var normalized))
         {
             if (HotkeyErrorText != null)
-                HotkeyErrorText.Text = "Комбинация должна содержать Ctrl, Alt, Shift или Win.";
+                HotkeyErrorText.Text = Loc.T("Комбинация должна содержать Ctrl, Alt, Shift или Win.");
             return;
         }
 
@@ -433,15 +440,15 @@ public partial class MainWindow : Window
         {
             MusicSubText.Text = targetCount switch
             {
-                0 => "целей не слышно",
+                0 => Loc.T("целей не слышно"),
                 1 => AppVisuals.DisplayName(snapshot.Sessions.First(s => s.IsTarget).Process),
-                _ => targetCount + " приложения в эфире"
+                _ => targetCount + Loc.T(" приложения в эфире")
             };
         }
 
         DeviceLabel.Text = string.IsNullOrWhiteSpace(snapshot.DeviceName)
-            ? "Устройство: —"
-            : "Устройство: " + snapshot.DeviceName;
+            ? Loc.T("Устройство: —")
+            : Loc.T("Устройство: ") + snapshot.DeviceName;
 
         if ((DateTime.UtcNow - _lastListRender).TotalMilliseconds < 1000) return;
         _lastListRender = DateTime.UtcNow;
@@ -464,28 +471,28 @@ public partial class MainWindow : Window
 
         if (snapshot.Paused || !snapshot.Paused && snapshot.Status == EngineStatus.Off)
         {
-            title = snapshot.Paused ? "Утка спит" : "Утка отдыхает";
-            sub = snapshot.Paused ? "пауза" : "DuckTape выключен";
+            title = snapshot.Paused ? Loc.T("Утка спит") : Loc.T("Утка отдыхает");
+            sub = snapshot.Paused ? Loc.T("пауза") : Loc.T("DuckTape выключен");
         }
         else if (snapshot.Status == EngineStatus.DeviceMissing)
         {
-            title = "Утка растеряна";
-            sub = "нет устройства вывода";
+            title = Loc.T("Утка растеряна");
+            sub = Loc.T("нет устройства вывода");
         }
         else if (snapshot.Status == EngineStatus.SourceMissing)
         {
-            title = "Утка ждёт";
-            sub = SourcesLabel() + (_settingsStore.Current.EffectiveSources.Count > 1 ? " не найдены" : " не найден");
+            title = Loc.T("Утка ждёт");
+            sub = SourcesLabel() + (_settingsStore.Current.EffectiveSources.Count > 1 ? Loc.T(" не найдены") : Loc.T(" не найден"));
         }
         else if (ducked)
         {
-            title = "Утка нырнула";
-            sub = "музыка тише";
+            title = Loc.T("Утка нырнула");
+            sub = Loc.T("музыка тише");
         }
         else
         {
-            title = "Утка слушает";
-            sub = SourcesLabel() + " · тихо";
+            title = Loc.T("Утка слушает");
+            sub = SourcesLabel() + Loc.T(" · тихо");
         }
 
         MascotTitle.Text = title;
@@ -637,7 +644,7 @@ public partial class MainWindow : Window
         var sources = _settingsStore.Current.EffectiveSources;
         return sources.Count switch
         {
-            0 => "Источник",
+            0 => Loc.T("Источник"),
             1 => AppVisuals.DisplayName(sources[0]),
             _ => AppVisuals.DisplayName(sources[0]) + " +" + (sources.Count - 1)
         };
@@ -645,8 +652,8 @@ public partial class MainWindow : Window
 
     private void SetMasterText(bool on)
     {
-        if (MasterLabel != null) MasterLabel.Text = on ? "Работает" : "Выключен";
-        if (MasterSub != null) MasterSub.Text = on ? "нажми, чтобы выключить" : "нажми, чтобы включить";
+        if (MasterLabel != null) MasterLabel.Text = on ? Loc.T("Работает") : Loc.T("Выключен");
+        if (MasterSub != null) MasterSub.Text = on ? Loc.T("нажми, чтобы выключить") : Loc.T("нажми, чтобы включить");
     }
 
     private void RenderSourceChips(IReadOnlyList<string> sources)
@@ -734,7 +741,7 @@ public partial class MainWindow : Window
         {
             TapeTargetsPanel.Children.Add(new TextBlock
             {
-                Text = "Пока ничего не выбрано.",
+                Text = Loc.T("Пока ничего не выбрано."),
                 Foreground = (Brush)FindResource("TextDim"),
                 FontSize = 12
             });
@@ -766,7 +773,7 @@ public partial class MainWindow : Window
 
             var state = new TextBlock
             {
-                Text = live != null ? (rule.LevelPercent ?? settings.DuckLevelPercent) + "%" : "не играет",
+                Text = live != null ? (rule.LevelPercent ?? settings.DuckLevelPercent) + "%" : Loc.T("не играет"),
                 FontSize = 11,
                 VerticalAlignment = VerticalAlignment.Center,
                 Foreground = (Brush)FindResource(live != null ? "Good" : "TextDim")
@@ -810,9 +817,9 @@ public partial class MainWindow : Window
             names.Children.Add(new TextBlock { Text = AppVisuals.DisplayName(rule.Process), FontSize = 12, FontWeight = FontWeights.SemiBold });
             var matchText = live != null
                 ? (matches.Count == 1
-                    ? string.Format(CultureInfo.InvariantCulture, "совпало: {0}.exe · играет · {1:0}%", live.Process, live.Volume * 100)
-                    : string.Format(CultureInfo.InvariantCulture, "совпало: {0}.exe + ещё {1} · {2:0}%", live.Process, matches.Count - 1, live.Volume * 100))
-                : showsWildcard ? "шаблон · сейчас совпадений нет" : rule.Process + ".exe · не запущено";
+                    ? string.Format(CultureInfo.InvariantCulture, Loc.T("совпало: {0}.exe · играет · {1:0}%"), live.Process, live.Volume * 100)
+                    : string.Format(CultureInfo.InvariantCulture, Loc.T("совпало: {0}.exe + ещё {1} · {2:0}%"), live.Process, matches.Count - 1, live.Volume * 100))
+                : showsWildcard ? Loc.T("шаблон · сейчас совпадений нет") : rule.Process + Loc.T(".exe · не запущено");
             names.Children.Add(new TextBlock
             {
                 Text = matchText,
@@ -831,7 +838,7 @@ public partial class MainWindow : Window
                 FontSize = 12,
                 Tag = rule,
                 VerticalAlignment = VerticalAlignment.Center,
-                ToolTip = "Свой уровень громкости, %"
+                ToolTip = Loc.T("Свой уровень громкости, %")
             };
             level.LostFocus += TargetLevel_LostFocus;
             level.KeyDown += TargetLevel_KeyDown;
@@ -868,7 +875,7 @@ public partial class MainWindow : Window
                 Height = 28,
                 Tag = rule,
                 VerticalAlignment = VerticalAlignment.Center,
-                ToolTip = "Убрать из списка"
+                ToolTip = Loc.T("Убрать из списка")
             };
             remove.MouseEnter += (_, _) => { if (remove.Content is System.Windows.Shapes.Path p) p.Fill = (Brush)FindResource("Danger"); };
             remove.MouseLeave += (_, _) => { if (remove.Content is System.Windows.Shapes.Path p) p.Fill = (Brush)FindResource("TextDim"); };
@@ -911,7 +918,7 @@ public partial class MainWindow : Window
         {
             NowPlayingPanel.Children.Add(new TextBlock
             {
-                Text = "Сейчас никто не играет.",
+                Text = Loc.T("Сейчас никто не играет."),
                 Foreground = (Brush)FindResource("TextDim"),
                 FontSize = 12
             });
@@ -936,12 +943,12 @@ public partial class MainWindow : Window
                 Margin = new Thickness(8, 0, 6, 0)
             });
             var badgeText = isSource
-                ? "источник"
+                ? Loc.T("источник")
                 : isTarget
                     ? (matchedRule!.Process.IndexOf('*') >= 0
-                        ? "в целях (" + matchedRule.Process + ")"
-                        : "в целях")
-                    : "+ в цели";
+                        ? Loc.T("в целях (") + matchedRule.Process + ")"
+                        : Loc.T("в целях"))
+                    : Loc.T("+ в цели");
             content.Children.Add(new TextBlock
             {
                 Text = badgeText,
@@ -1034,8 +1041,8 @@ public partial class MainWindow : Window
         finally { _loading = false; }
 
         if (DuckFaderLabel != null) DuckFaderLabel.Text = value + "%";
-        if (StLevelOut != null) StLevelOut.Text = "до " + value + "%";
-        if (MusicTargetText != null) MusicTargetText.Text = "цель " + value + "%";
+        if (StLevelOut != null) StLevelOut.Text = Loc.T("до ") + value + "%";
+        if (MusicTargetText != null) MusicTargetText.Text = Loc.T("цель ") + value + "%";
         SaveSetting(s => s.DuckLevelPercent = value);
     }
 
@@ -1056,7 +1063,7 @@ public partial class MainWindow : Window
 
         SetSensLabels(value);
         if (AdvThresholdOut != null) AdvThresholdOut.Text = value + "%";
-        if (SourceThresholdText != null) SourceThresholdText.Text = "порог " + value + "%";
+        if (SourceThresholdText != null) SourceThresholdText.Text = Loc.T("порог ") + value + "%";
         SaveSetting(s => s.ThresholdPercent = value);
     }
 
@@ -1101,7 +1108,7 @@ public partial class MainWindow : Window
 
         if (!AutoStart.Set(on))
         {
-            MessageBox.Show("Не удалось изменить автозапуск. Подробности записаны в duck.log в папке настроек.",
+            MessageBox.Show(Loc.T("Не удалось изменить автозапуск. Подробности записаны в duck.log в папке настроек."),
                 "DuckTape", MessageBoxButton.OK, MessageBoxImage.Warning);
             on = AutoStart.IsEnabled();
             _loading = true;
@@ -1165,6 +1172,27 @@ public partial class MainWindow : Window
     private void StartMin_Changed(object sender, RoutedEventArgs e) =>
         SaveSetting(s => s.StartMinimized = StStartMin.IsChecked == true);
 
+    private void Language_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var value = sender == LangRu ? Loc.Russian : sender == LangEn ? Loc.English : "auto";
+        SaveSetting(s => s.Language = value);
+        Loc.SetLanguage(value);
+    }
+
+    /// <summary>Живая смена языка: статический текст переводится обходом, динамический — перерисовкой.</summary>
+    private void OnLanguageChanged()
+    {
+        Dispatcher.Invoke(() =>
+        {
+            Loc.TranslateTree(this);
+            _lastTargetsRender = DateTime.MinValue;
+            _lastListRender = DateTime.MinValue;
+            ReloadFromSettings();
+            Loc.TranslateTree(this);
+        });
+    }
+
     private void AdvThreshold_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_loading) return;
@@ -1180,35 +1208,35 @@ public partial class MainWindow : Window
 
         SetSensLabels(value);
         if (AdvThresholdOut != null) AdvThresholdOut.Text = value + "%";
-        if (SourceThresholdText != null) SourceThresholdText.Text = "порог " + value + "%";
+        if (SourceThresholdText != null) SourceThresholdText.Text = Loc.T("порог ") + value + "%";
         SaveSetting(s => s.ThresholdPercent = value);
     }
 
     private void AdvAttack_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         var value = (int)Math.Round(e.NewValue / 10) * 10;
-        if (AdvAttackOut != null) AdvAttackOut.Text = value + " мс";
+        if (AdvAttackOut != null) AdvAttackOut.Text = value + Loc.T(" мс");
         SaveSetting(s => s.AttackMs = value);
     }
 
     private void AdvRelease_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         var value = (int)Math.Round(e.NewValue / 10) * 10;
-        if (AdvReleaseOut != null) AdvReleaseOut.Text = value + " мс";
+        if (AdvReleaseOut != null) AdvReleaseOut.Text = value + Loc.T(" мс");
         SaveSetting(s => s.ReleaseMs = value);
     }
 
     private void AdvMinSignal_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         var value = (int)Math.Round(e.NewValue / 10) * 10;
-        if (AdvMinSignalOut != null) AdvMinSignalOut.Text = value + " мс";
+        if (AdvMinSignalOut != null) AdvMinSignalOut.Text = value + Loc.T(" мс");
         SaveSetting(s => s.MinSignalMs = value);
     }
 
     private void AdvVoiceDuty_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         var value = (int)Math.Round(e.NewValue / 5) * 5;
-        if (AdvVoiceDutyOut != null) AdvVoiceDutyOut.Text = value <= 0 ? "выкл" : value + "%";
+        if (AdvVoiceDutyOut != null) AdvVoiceDutyOut.Text = value <= 0 ? Loc.T("выкл") : value + "%";
         SaveSetting(s => s.VoiceDutyPercent = value);
     }
 
@@ -1297,12 +1325,12 @@ public partial class MainWindow : Window
         try
         {
             _engine.RestoreNow();
-            FlashMusicSub("громкость возвращена");
+            FlashMusicSub(Loc.T("громкость возвращена"));
         }
         catch (Exception ex)
         {
             Log.Warn("ui.restore-volume", ex);
-            MessageBox.Show("Не удалось вернуть громкость. Подробности записаны в duck.log.",
+            MessageBox.Show(Loc.T("Не удалось вернуть громкость. Подробности записаны в duck.log."),
                 "DuckTape", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
@@ -1362,7 +1390,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             Log.Warn("ui.open-settings-folder", ex);
-            MessageBox.Show("Не удалось открыть папку настроек. Подробности записаны в duck.log.",
+            MessageBox.Show(Loc.T("Не удалось открыть папку настроек. Подробности записаны в duck.log."),
                 "DuckTape", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
@@ -1371,14 +1399,14 @@ public partial class MainWindow : Window
     {
         if (!Log.TryOpen(out var error))
         {
-            MessageBox.Show("Не удалось открыть duck.log: " + error, "DuckTape",
+            MessageBox.Show(Loc.T("Не удалось открыть duck.log: ") + error, "DuckTape",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
     private void ResetSettings_Click(object sender, RoutedEventArgs e)
     {
-        var answer = MessageBox.Show("Вернуть все настройки к значениям по умолчанию?", "DuckTape",
+        var answer = MessageBox.Show(Loc.T("Вернуть все настройки к значениям по умолчанию?"), "DuckTape",
             MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (answer != MessageBoxResult.Yes) return;
 
@@ -1399,6 +1427,8 @@ public partial class MainWindow : Window
         current.CloseToTray = fresh.CloseToTray;
         current.AutoAddNewTargets = fresh.AutoAddNewTargets;
         current.Profile = fresh.Profile;
+        current.Language = fresh.Language;
+        Loc.SetLanguage(fresh.Language);
         current.Targets = AppSettings.DefaultTargets();
         _settingsStore.NotifyChanged();
 

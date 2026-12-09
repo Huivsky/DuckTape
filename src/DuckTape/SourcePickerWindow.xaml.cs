@@ -35,25 +35,25 @@ public partial class SourcePickerWindow : Window
 
     private static readonly (string Process, string Hint)[] PopularSources =
     {
-        ("Discord", "голосовые каналы и звонки"),
-        ("Telegram", "звонки и видеочаты"),
+        ("Discord", Loc.T("голосовые каналы и звонки")),
+        ("Telegram", Loc.T("звонки и видеочаты")),
         ("ms-teams", "Microsoft Teams"),
-        ("Zoom", "конференции"),
-        ("Skype", "звонки"),
+        ("Zoom", Loc.T("конференции")),
+        ("Skype", Loc.T("звонки")),
         ("ts3client_win64", "TeamSpeak 3"),
     };
 
     private static readonly (string Process, string Hint)[] PopularTargets =
     {
-        ("Spotify", "музыка"),
-        ("YandexMusic", "Яндекс Музыка"),
+        ("Spotify", Loc.T("музыка")),
+        ("YandexMusic", Loc.T("Яндекс Музыка")),
         ("chrome", "Google Chrome"),
         ("msedge", "Microsoft Edge"),
         ("firefox", "Firefox"),
-        ("browser", "Яндекс Браузер"),
+        ("browser", Loc.T("Яндекс Браузер")),
         ("vlc", "VLC"),
-        ("AIMP", "плеер"),
-        ("foobar2000", "плеер"),
+        ("AIMP", Loc.T("плеер")),
+        ("foobar2000", Loc.T("плеер")),
     };
 
     private readonly SettingsStore _store;
@@ -70,21 +70,22 @@ public partial class SourcePickerWindow : Window
         _snapshot = snapshot;
         _mode = mode;
         InitializeComponent();
+        Loc.TranslateTree(this);
 
         if (mode == PickerMode.Source)
         {
             foreach (var source in _store.Current.EffectiveSources) _selectedSources.Add(source);
-            TitleText.Text = "Откуда слушать голос?";
-            SubtitleText.Text = "Отметьте одно или несколько приложений. Любое из них приглушит музыку.";
-            HintText.Text = "Клик по приложению включает или выключает его как источник.";
+            TitleText.Text = Loc.T("Откуда слушать голос?");
+            SubtitleText.Text = Loc.T("Отметьте одно или несколько приложений. Любое из них приглушит музыку.");
+            HintText.Text = Loc.T("Клик по приложению включает или выключает его как источник.");
             MultiSourceNote.Visibility = Visibility.Visible;
             ApplySourcesButton.Visibility = Visibility.Visible;
         }
         else if (mode == PickerMode.Target)
         {
-            TitleText.Text = "Что делать тише?";
-            SubtitleText.Text = "Выбранное приложение будет приглушаться во время разговора.";
-            HintText.Text = "Совет: выбирайте из «Сейчас звучат», тогда имя процесса совпадёт точно.";
+            TitleText.Text = Loc.T("Что делать тише?");
+            SubtitleText.Text = Loc.T("Выбранное приложение будет приглушаться во время разговора.");
+            HintText.Text = Loc.T("Совет: выбирайте из «Сейчас звучат», тогда имя процесса совпадёт точно.");
         }
 
         Build();
@@ -108,7 +109,7 @@ public partial class SourcePickerWindow : Window
         {
             LiveList.Children.Add(new TextBlock
             {
-                Text = "Сейчас Windows не видит ни одной аудиосессии. Запустите приложение, и оно появится здесь.",
+                Text = Loc.T("Сейчас Windows не видит ни одной аудиосессии. Запустите приложение, и оно появится здесь."),
                 Foreground = (Brush)FindResource("TextDim"),
                 FontSize = 12,
                 TextWrapping = TextWrapping.Wrap
@@ -118,8 +119,8 @@ public partial class SourcePickerWindow : Window
         foreach (var s in sessions)
         {
             var inTargets = _store.Current.Targets.Any(t => AudioDuckingEngine.IsProcessMatch(s.Process, t.Process));
-            var badge = s.IsSource ? "источник" : inTargets ? "в целях" : "";
-            var sub = string.Format(CultureInfo.InvariantCulture, "{0}.exe · сигнал {1:0}%", s.Process, s.Peak * 100);
+            var badge = s.IsSource ? Loc.T("источник") : inTargets ? Loc.T("в целях") : "";
+            var sub = string.Format(CultureInfo.InvariantCulture, Loc.T("{0}.exe · сигнал {1:0}%"), s.Process, s.Peak * 100);
             LiveList.Children.Add(MakeChoice(s.Process, sub, badge, s.Peak,
                 _mode == PickerMode.Source ? _selectedSources.Contains(s.Process) : string.Equals(s.Process, current, StringComparison.OrdinalIgnoreCase)));
         }
@@ -139,7 +140,7 @@ public partial class SourcePickerWindow : Window
             foreach (var extra in _selectedSources.Where(x =>
                          !sessions.Any(s => AudioDuckingEngine.IsProcessMatch(s.Process, x)) &&
                          !PopularSources.Any(p => AudioDuckingEngine.IsProcessMatch(p.Process, x))).ToList())
-                PopularList.Children.Insert(0, MakeChoice(extra, extra + ".exe · добавлено вручную", "", 0, true));
+                PopularList.Children.Insert(0, MakeChoice(extra, extra + Loc.T(".exe · добавлено вручную"), "", 0, true));
         }
     }
 
@@ -165,12 +166,12 @@ public partial class SourcePickerWindow : Window
         {
             var b = new Border
             {
-                Background = (Brush)FindResource(badge == "источник" ? "AmberSoft" : "GoodSoft"),
+                Background = (Brush)FindResource(badge == Loc.T("источник") ? "AmberSoft" : "GoodSoft"), // badge строится тем же Loc.T в той же сессии окна
                 CornerRadius = new CornerRadius(99),
                 Padding = new Thickness(8, 3, 8, 3),
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 0, 10, 0),
-                Child = new TextBlock { Text = badge, FontSize = 10, Foreground = (Brush)FindResource(badge == "источник" ? "Amber" : "Good") }
+                Child = new TextBlock { Text = badge, FontSize = 10, Foreground = (Brush)FindResource(badge == Loc.T("источник") ? "Amber" : "Good") }
             };
             Grid.SetColumn(b, 2);
             grid.Children.Add(b);
@@ -209,7 +210,7 @@ public partial class SourcePickerWindow : Window
             Margin = new Thickness(0, 0, 0, 7)
         };
         button.Click += Choice_Click;
-        if (_mode == PickerMode.Source) button.ToolTip = selected ? "Убрать источник" : "Добавить источник";
+        if (_mode == PickerMode.Source) button.ToolTip = selected ? Loc.T("Убрать источник") : Loc.T("Добавить источник");
         return button;
     }
 
@@ -252,7 +253,7 @@ public partial class SourcePickerWindow : Window
     {
         if (_selectedSources.Count == 0)
         {
-            MessageBox.Show("Выберите хотя бы один источник голоса.", "DuckTape", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(Loc.T("Выберите хотя бы один источник голоса."), "DuckTape", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         SelectedSources = _selectedSources.OrderBy(AppVisuals.DisplayName).ToList();

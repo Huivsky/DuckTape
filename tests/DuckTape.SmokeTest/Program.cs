@@ -22,6 +22,8 @@ using System.IO;
 using System.Threading;
 using DuckTape.Audio;
 using DuckTape.Settings;
+using DuckTape.Tray;
+using DuckTape.Ui;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
 
@@ -195,6 +197,7 @@ internal static class Program
         failures += RunSettingsMigrationTests();
         failures += RunReleaseCurveTests();
         failures += RunModeTests();
+        failures += RunHotkeyAndLocTests();
 
         Console.WriteLine(failures == 0 ? "RESULT: OK" : "RESULT: FAILED (" + failures + ")");
         return failures == 0 ? 0 : 1;
@@ -419,6 +422,40 @@ internal static class Program
         failures += Check("35. Mode: Clone сохраняет режимы и список игр",
             clone.TriggerMode == TriggerMode.Microphone && clone.InverseMode && clone.GameTargets.Count == 1 &&
             !ReferenceEquals(clone.GameTargets, s.GameTargets), "копия независима");
+        return failures;
+    }
+
+    private static int RunHotkeyAndLocTests()
+    {
+        var failures = 0;
+
+        var okCombo = GlobalHotkeys.TryParse("alt + ctrl + d", out var mods, out var vk, out var norm)
+                      && norm == "Ctrl+Alt+D" && mods == 0x0003 && vk == 0x44;
+        failures += Check("36. Hotkey: комбинация разбирается и нормализуется", okCombo, norm);
+
+        var rejects = !GlobalHotkeys.TryParse("D", out _, out _, out _)
+                      && !GlobalHotkeys.TryParse("Ctrl+A+B", out _, out _, out _)
+                      && !GlobalHotkeys.TryParse("", out _, out _, out _)
+                      && !GlobalHotkeys.TryParse("Ctrl+Nonsense", out _, out _, out _);
+        failures += Check("37. Hotkey: без модификатора и мусор отклоняются", rejects, "4 отказа");
+
+        var before = Loc.Language;
+        try
+        {
+            Loc.SetLanguage(Loc.English);
+            var en = Loc.T("Настройки") == "Settings" && Loc.T("несуществующая строка") == "несуществующая строка"
+                     && Loc.T(null) == "";
+            Loc.SetLanguage(Loc.Russian);
+            var ru = Loc.T("Настройки") == "Настройки";
+            failures += Check("38. Loc: перевод, запасной вариант и русский", en && ru, "en " + en + ", ru " + ru);
+
+            var keys = new[] { "Лента", "Приложения", "Горячие клавиши", "Вернуть громкость", "Открыть лог",
+                               "Пауза / продолжить", "Приглушить на 10 секунд", "Открыть DuckTape", "Выход" };
+            var missing = string.Join(", ", Loc.MissingTranslations(keys));
+            failures += Check("39. Loc: ключевые строки переведены", missing.Length == 0,
+                missing.Length == 0 ? keys.Length + " строк" : "нет: " + missing);
+        }
+        finally { Loc.SetLanguage(before); }
         return failures;
     }
 

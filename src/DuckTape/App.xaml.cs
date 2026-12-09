@@ -23,6 +23,7 @@ using DuckTape.Audio;
 using DuckTape.Diagnostics;
 using DuckTape.Settings;
 using DuckTape.Tray;
+using DuckTape.Ui;
 
 namespace DuckTape;
 
@@ -75,7 +76,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             LogFatal("startup", ex);
-            MessageBox.Show("DuckTape не смог запуститься: " + ex.Message, "DuckTape", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(Loc.T("DuckTape не смог запуститься: ") + ex.Message, "DuckTape", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown();
         }
     }
@@ -86,13 +87,14 @@ public partial class App : Application
         _singleInstance = new Mutex(true, "DuckTape.SingleInstance.v1", out var created);
         if (!created)
         {
-            MessageBox.Show("DuckTape уже запущен. Он работает в трее.", "DuckTape", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(Loc.T("DuckTape уже запущен. Он работает в трее."), "DuckTape", MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown();
             return;
         }
 
         Store.Load();
         Store.Current.AutoStart = AutoStart.IsEnabled();
+        Loc.SetLanguage(Store.Current.Language);
 
         Engine = new AudioDuckingEngine(Store);
         Engine.Start();

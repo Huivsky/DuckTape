@@ -23,6 +23,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using DuckTape.Diagnostics;
 using DuckTape.Settings;
+using DuckTape.Ui;
 
 namespace DuckTape.Tray;
 
@@ -81,13 +82,13 @@ public sealed class GlobalHotkeys : IDisposable
             if (!TryParse(binding.Gesture, out var mods, out var vk, out var normalized))
             {
                 errors.Add((string.IsNullOrWhiteSpace(binding.Gesture) ? "—" : binding.Gesture) +
-                           ": нужна комбинация с Ctrl, Alt, Shift или Win");
+                           Loc.T(": нужна комбинация с Ctrl, Alt, Shift или Win"));
                 continue;
             }
 
             if (!seen.Add(normalized))
             {
-                errors.Add(normalized + ": комбинация уже используется");
+                errors.Add(normalized + Loc.T(": комбинация уже используется"));
                 continue;
             }
 
@@ -98,7 +99,7 @@ public sealed class GlobalHotkeys : IDisposable
             }
             else
             {
-                errors.Add(normalized + ": занята другой программой");
+                errors.Add(normalized + Loc.T(": занята другой программой"));
             }
         }
 

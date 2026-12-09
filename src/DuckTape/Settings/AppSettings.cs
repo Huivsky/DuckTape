@@ -92,6 +92,9 @@ public sealed class AppSettings
     public bool CloseToTray { get; set; } = true;
     public bool AutoAddNewTargets { get; set; } = true;
     public string Profile { get; set; } = "Игры";
+
+    /// <summary>Язык интерфейса: "auto" (как в Windows), "ru" или "en".</summary>
+    public string Language { get; set; } = "auto";
     public List<TargetRule> Targets { get; set; } = DefaultTargets();
 
     // Шаблоны: без * — точное имя процесса, с * — любой кусок (см. AudioDuckingEngine.IsProcessMatch).
@@ -210,6 +213,7 @@ public sealed class AppSettings
         CloseToTray = CloseToTray,
         AutoAddNewTargets = AutoAddNewTargets,
         Profile = Profile,
+        Language = Language,
         Targets = Targets.Select(t => new TargetRule { Process = t.Process, Enabled = t.Enabled, LevelPercent = t.LevelPercent }).ToList()
     };
 

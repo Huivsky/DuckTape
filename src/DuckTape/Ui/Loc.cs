@@ -1,0 +1,377 @@
+// DuckTape: приглушает музыку, когда в голосовом чате говорят.
+// Copyright (C) 2026 Hoovsky
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+
+namespace DuckTape.Ui;
+
+/// <summary>
+/// Локализация. Ключ — русская строка (исходный язык интерфейса), значение — английский перевод.
+/// Русский возвращает ключ как есть, поэтому отсутствующий перевод никогда не ломает UI.
+/// XAML не размечается вручную: <see cref="TranslateTree"/> обходит окно и переводит
+/// Text / Content / ToolTip / Header / Title, запоминая исходную русскую строку элемента.
+/// </summary>
+public static class Loc
+{
+    public const string Russian = "ru";
+    public const string English = "en";
+
+    public static string Language { get; private set; } = Russian;
+    public static bool IsEnglish => Language == English;
+
+    public static event Action? LanguageChanged;
+
+    /// <summary>"auto" → язык Windows: русский/украинский/белорусский/казахский → ru, остальное → en.</summary>
+    public static string Resolve(string? setting)
+    {
+        if (string.Equals(setting, English, StringComparison.OrdinalIgnoreCase)) return English;
+        if (string.Equals(setting, Russian, StringComparison.OrdinalIgnoreCase)) return Russian;
+        var ui = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+        return ui is "ru" or "uk" or "be" or "kk" ? Russian : English;
+    }
+
+    public static void SetLanguage(string? setting)
+    {
+        var lang = Resolve(setting);
+        if (lang == Language) return;
+        Language = lang;
+        LanguageChanged?.Invoke();
+    }
+
+    public static string T(string? ru)
+    {
+        if (string.IsNullOrEmpty(ru)) return ru ?? "";
+        if (!IsEnglish) return ru;
+        return En.TryGetValue(ru, out var en) ? en : ru;
+    }
+
+    public static string F(string ru, params object[] args) => string.Format(CultureInfo.InvariantCulture, T(ru), args);
+
+    /// <summary>Подпись профиля. Сам идентификатор профиля в settings.json остаётся русским.</summary>
+    public static string Profile(string id) => T(id);
+
+    // ─────────── перевод дерева XAML ───────────
+
+    private static readonly DependencyProperty SourceTextProperty = DependencyProperty.RegisterAttached(
+        "SourceText", typeof(string), typeof(Loc), new PropertyMetadata(null));
+    private static readonly DependencyProperty SourceContentProperty = DependencyProperty.RegisterAttached(
+        "SourceContent", typeof(string), typeof(Loc), new PropertyMetadata(null));
+    private static readonly DependencyProperty SourceToolTipProperty = DependencyProperty.RegisterAttached(
+        "SourceToolTip", typeof(string), typeof(Loc), new PropertyMetadata(null));
+    private static readonly DependencyProperty SourceTitleProperty = DependencyProperty.RegisterAttached(
+        "SourceTitle", typeof(string), typeof(Loc), new PropertyMetadata(null));
+
+    /// <summary>
+    /// Переводит статический текст окна. Вызывать после InitializeComponent и после смены языка.
+    /// Элементы, текст которых код меняет динамически (x:Name с подписью статуса), код
+    /// перезаписывает сам через <see cref="T"/> — обход их не трогает, если строка не из словаря.
+    /// </summary>
+    public static void TranslateTree(DependencyObject root)
+    {
+        if (root == null) return;
+        Visit(root, new HashSet<DependencyObject>());
+    }
+
+    private static void Visit(DependencyObject node, HashSet<DependencyObject> seen)
+    {
+        if (!seen.Add(node)) return;
+
+        switch (node)
+        {
+            case Window w:
+                Swap(w, SourceTitleProperty, () => w.Title, v => w.Title = v);
+                break;
+            case TextBlock tb when tb.Inlines.Count <= 1:
+                Swap(tb, SourceTextProperty, () => tb.Text, v => tb.Text = v);
+                break;
+            case HeaderedContentControl hc when hc.Header is string:
+                Swap(hc, SourceTitleProperty, () => (string)hc.Header, v => hc.Header = v);
+                break;
+        }
+
+        if (node is ContentControl cc && cc.Content is string && node is not Window)
+            Swap(cc, SourceContentProperty, () => (string)cc.Content, v => cc.Content = v);
+
+        if (node is FrameworkElement fe && fe.ToolTip is string)
+            Swap(fe, SourceToolTipProperty, () => (string)fe.ToolTip, v => fe.ToolTip = v);
+
+        // Логическое дерево видит свёрнутые панели и элементы, ещё не прошедшие шаблон.
+        foreach (var child in LogicalTreeHelper.GetChildren(node))
+            if (child is DependencyObject d) Visit(d, seen);
+
+        if (node is Visual or System.Windows.Media.Media3D.Visual3D)
+        {
+            var count = VisualTreeHelper.GetChildrenCount(node);
+            for (var i = 0; i < count; i++) Visit(VisualTreeHelper.GetChild(node, i), seen);
+        }
+    }
+
+    private static void Swap(DependencyObject d, DependencyProperty store, Func<string?> get, Action<string> set)
+    {
+        var current = get();
+        if (string.IsNullOrEmpty(current)) return;
+        var source = (string?)d.GetValue(store);
+
+        // Текст не менялся кодом с прошлого перевода, если он равен русскому оригиналу или его переводу.
+        var untouched = source != null && (current == source || (En.TryGetValue(source, out var en) && current == en));
+        if (!untouched)
+        {
+            // Код поставил новую строку (или первый проход): берём её как оригинал, только если она из словаря.
+            if (!En.ContainsKey(current)) return;
+            source = current;
+            d.SetValue(store, source);
+        }
+
+        var target = T(source);
+        if (current != target) set(target);
+    }
+
+    // ─────────── словарь RU → EN ───────────
+
+    private static readonly Dictionary<string, string> En = new(StringComparer.Ordinal)
+    {
+        // окно и навигация
+        ["Эта утка держит твою музыку потише"] = "This duck keeps your music down",
+        ["Свернуть"] = "Minimize",
+        ["В трей"] = "To tray",
+        ["Лента"] = "Tape",
+        ["Приложения"] = "Apps",
+        ["Настройки"] = "Settings",
+        ["Включить или выключить DuckTape"] = "Turn DuckTape on or off",
+        ["Работает"] = "Running",
+        ["Выключен"] = "Off",
+        ["нажми, чтобы выключить"] = "click to turn off",
+        ["нажми, чтобы включить"] = "click to turn on",
+
+        // маскот
+        ["Утка слушает"] = "Duck is listening",
+        ["Утка нырнула"] = "Duck dived",
+        ["Утка спит"] = "Duck is asleep",
+        ["Утка отдыхает"] = "Duck is resting",
+        ["Утка растеряна"] = "Duck is confused",
+        ["Утка ждёт"] = "Duck is waiting",
+        ["Discord найден · тихо"] = "Discord found · quiet",
+        ["пауза"] = "paused",
+        ["DuckTape выключен"] = "DuckTape is off",
+        ["нет устройства вывода"] = "no output device",
+        [" не найдены"] = " not found",
+        [" не найден"] = " not found",
+        ["музыка тише"] = "music is lower",
+        [" · тихо"] = " · quiet",
+
+        // лента
+        ["Звуковая лента"] = "Sound tape",
+        ["Голос слева, музыка справа. Между ними работает DuckTape."] = "Voice on the left, music on the right. DuckTape works in between.",
+        ["источник голоса"] = "voice source",
+        [" источника голоса"] = " voice sources",
+        ["Источник"] = "Source",
+        ["Не выбран"] = "Not selected",
+        ["любой из них включает приглушение"] = "any of them triggers ducking",
+        ["Выбрать"] = "Choose",
+        ["Сигнал"] = "Signal",
+        ["порог 4%"] = "threshold 4%",
+        ["порог "] = "threshold ",
+        ["громкость музыки во время разговора"] = "music volume while someone talks",
+        ["Музыка"] = "Music",
+        ["приложения-цели"] = "target apps",
+        ["Вернуть звук"] = "Restore sound",
+        ["Немедленно восстановить исходную громкость всех приложений"] = "Restore the original volume of all apps right now",
+        ["громкость возвращена"] = "volume restored",
+        ["Список"] = "List",
+        ["Громкость"] = "Volume",
+        ["цель 20%"] = "target 20%",
+        ["цель "] = "target ",
+        ["целей не слышно"] = "no targets playing",
+        [" приложения в эфире"] = " apps playing",
+        ["Главное в одном месте. Точные числа — в настройках."] = "The essentials in one place. Exact numbers are in Settings.",
+        ["Чувствительность к голосу"] = "Voice sensitivity",
+        ["Очень чувствительно"] = "Very sensitive",
+        ["Обычная"] = "Normal",
+        ["Спокойная"] = "Relaxed",
+        ["Только громкий голос"] = "Loud voice only",
+        ["Как быстро"] = "How fast",
+        ["Быстро"] = "Fast",
+        ["Обычно"] = "Normal",
+        ["Мягко"] = "Soft",
+        ["Вернуть музыку через"] = "Bring music back after",
+        ["Сразу"] = "At once",
+        ["0,5 с"] = "0.5 s",
+        ["1 с"] = "1 s",
+        ["2 с"] = "2 s",
+        ["Автозапуск вместе с Windows"] = "Start with Windows",
+        ["Закрывать в трей"] = "Close to tray",
+        ["Автодобавлять приложения со звуком"] = "Auto-add apps that play sound",
+        ["Точные параметры"] = "Exact settings",
+        ["Что становится тише"] = "What gets quieter",
+        ["Включённые приложения приглушаются до duck level."] = "Enabled apps are lowered to the duck level.",
+        ["Добавить приложение"] = "Add app",
+        ["до "] = "to ",
+
+        // приложения
+        ["Кого слушаем и кого делаем тише."] = "Who we listen to and who we make quieter.",
+        ["Источники голоса"] = "Voice sources",
+        ["Когда звук идёт из любого выбранного приложения, утка ныряет."] = "When any selected app plays sound, the duck dives.",
+        ["Discord.exe · источник"] = "Discord.exe · source",
+        [".exe · источник"] = ".exe · source",
+        ["Выбрать источники"] = "Choose sources",
+        ["Можно задать свой уровень для приложения. По умолчанию — общий duck level."] = "You can set a custom level per app. By default the shared duck level is used.",
+        ["Имя без * совпадает точно. * заменяет любой кусок: opera* поймает opera_gx, *browser* — любой Browser."] = "A name without * matches exactly. * stands for any part: opera* catches opera_gx, *browser* catches any Browser.",
+        ["Указать имя процесса…"] = "Enter process name…",
+        ["Автоматически добавлять новые приложения со звуком"] = "Automatically add new apps that play sound",
+        ["Игры и системные звуки не добавляются"] = "Games and system sounds are not added",
+        ["Сейчас звучат"] = "Playing now",
+        ["Аудиосессии, которые Windows видит прямо сейчас. Под каждой указано совпавшее правило; кликните свободную сессию, чтобы добавить."] = "Audio sessions Windows sees right now. Each shows the matching rule; click a free session to add it.",
+        ["Пока ничего не выбрано."] = "Nothing selected yet.",
+        ["не играет"] = "not playing",
+        ["совпало: {0}.exe · играет · {1:0}%"] = "matched: {0}.exe · playing · {1:0}%",
+        ["совпало: {0}.exe + ещё {1} · {2:0}%"] = "matched: {0}.exe + {1} more · {2:0}%",
+        ["шаблон · сейчас совпадений нет"] = "pattern · no matches right now",
+        [".exe · не запущено"] = ".exe · not running",
+        ["Свой уровень громкости, %"] = "Custom volume level, %",
+        ["Убрать из списка"] = "Remove from list",
+        ["Сейчас никто не играет."] = "Nothing is playing right now.",
+        ["источник"] = "source",
+        ["в целях ("] = "in targets (",
+        ["в целях"] = "in targets",
+        ["+ в цели"] = "+ to targets",
+
+        // настройки
+        ["Три простых регулятора. Всё остальное — в «Для продвинутых»."] = "Three simple controls. Everything else is under Advanced.",
+        ["Приглушение"] = "Ducking",
+        ["Насколько тише"] = "How much quieter",
+        ["до 20%"] = "to 20%",
+        ["Громкость музыки во время разговора. 20% — слышно, что играет, но не мешает."] = "Music volume during a conversation. At 20% you can hear it, but it doesn't get in the way.",
+        ["Быстро: музыка уходит за 70 мс, возвращается за 220 мс."] = "Fast: music fades out in 70 ms and comes back in 220 ms.",
+        ["Обычно: музыка уходит за 120 мс, возвращается за 450 мс."] = "Normal: music fades out in 120 ms and comes back in 450 ms.",
+        ["Мягко: музыка уходит за 220 мс, возвращается за 1100 мс."] = "Soft: music fades out in 220 ms and comes back in 1100 ms.",
+        ["Режим работы"] = "Mode",
+        ["Приглушать, когда говорю я"] = "Duck when I speak",
+        ["Сигнал берётся с микрофона, а не из приложений голосового чата"] = "The signal comes from your microphone instead of voice chat apps",
+        ["Инверсный режим"] = "Inverse mode",
+        ["Тише становится игра из отдельного списка, а не музыка"] = "Games from a separate list get quieter instead of music",
+        ["Микрофонный режим"] = "Microphone mode",
+        ["Горячие клавиши"] = "Hotkeys",
+        ["Работают глобально. Нажмите поле и введите, например Ctrl+Alt+D."] = "They work system-wide. Click a field and press a combo, e.g. Ctrl+Alt+D.",
+        ["+ Добавить горячую клавишу"] = "+ Add hotkey",
+        ["Пауза / продолжить"] = "Pause / resume",
+        ["Приглушить на 10 секунд"] = "Duck for 10 seconds",
+        ["Вернуть громкость"] = "Restore volume",
+        ["Открыть DuckTape"] = "Open DuckTape",
+        ["Нажмите нужную комбинацию, например Ctrl+Alt+D"] = "Press the combo you want, e.g. Ctrl+Alt+D",
+        ["Удалить"] = "Delete",
+        ["Комбинация должна содержать Ctrl, Alt, Shift или Win."] = "The combo must include Ctrl, Alt, Shift or Win.",
+        [": нужна комбинация с Ctrl, Alt, Shift или Win"] = ": needs Ctrl, Alt, Shift or Win",
+        [": комбинация уже используется"] = ": combo is already used",
+        [": занята другой программой"] = ": taken by another program",
+        ["Запуск"] = "Startup",
+        ["Стартовать свёрнутым в трей"] = "Start minimized to tray",
+        ["Закрывать в трей вместо выхода"] = "Close to tray instead of exiting",
+        ["Язык"] = "Language",
+        ["Язык интерфейса"] = "Interface language",
+        ["Как в Windows"] = "Same as Windows",
+        ["Для продвинутых"] = "Advanced",
+        ["Порог срабатывания"] = "Trigger threshold",
+        ["Атака"] = "Attack",
+        ["Релиз"] = "Release",
+        ["120 мс"] = "120 ms",
+        ["450 мс"] = "450 ms",
+        ["60 мс"] = "60 ms",
+        [" мс"] = " ms",
+        ["выкл"] = "off",
+        ["Мин. длит. сигнала"] = "Min. signal length",
+        ["Фильтр щелчков: звуки короче этого времени не считаются голосом."] = "Click filter: sounds shorter than this are not treated as voice.",
+        ["Плотность голоса"] = "Voice density",
+        ["Доля времени выше порога за 0,7 с. Отсекает редкие всплески Discord в пустом войсе. 0 — выключено."] = "Share of time above the threshold over 0.7 s. Filters out rare Discord blips in an empty voice channel. 0 turns it off.",
+        ["Диагностика"] = "Diagnostics",
+        ["Устройство: —"] = "Device: —",
+        ["Устройство: "] = "Device: ",
+        ["Открыть папку настроек"] = "Open settings folder",
+        ["Открыть duck.log с ошибками и событиями DuckTape"] = "Open duck.log with DuckTape errors and events",
+        ["Открыть лог"] = "Open log",
+        ["Сбросить настройки"] = "Reset settings",
+        ["Вернуть все настройки к значениям по умолчанию?"] = "Reset all settings to their defaults?",
+        ["Не удалось изменить автозапуск. Подробности записаны в duck.log в папке настроек."] = "Couldn't change autostart. Details are in duck.log in the settings folder.",
+        ["Не удалось вернуть громкость. Подробности записаны в duck.log."] = "Couldn't restore the volume. Details are in duck.log.",
+        ["Не удалось открыть папку настроек. Подробности записаны в duck.log."] = "Couldn't open the settings folder. Details are in duck.log.",
+        ["Не удалось открыть duck.log: "] = "Couldn't open duck.log: ",
+
+        // quick panel
+        ["Главные параметры без лишних чисел"] = "Key settings without extra numbers",
+        ["Закрыть"] = "Close",
+        ["Ниже порог — чувствительнее реакция."] = "Lower threshold means a more sensitive response.",
+        ["Автозапуск с Windows"] = "Start with Windows",
+        ["Автодобавление целей"] = "Auto-add targets",
+        ["Открыть точные настройки"] = "Open exact settings",
+
+        // окно выбора
+        ["Выбор приложения"] = "Choose an app",
+        ["Откуда слушать голос?"] = "Where should we listen for voice?",
+        ["Когда отсюда идёт звук, DuckTape приглушает музыку."] = "When sound comes from here, DuckTape lowers the music.",
+        ["Отметьте одно или несколько приложений. Любое из них приглушит музыку."] = "Select one or more apps. Any of them will lower the music.",
+        ["Клик по приложению включает или выключает его как источник."] = "Click an app to toggle it as a source.",
+        ["Что делать тише?"] = "What should get quieter?",
+        ["Выбранное приложение будет приглушаться во время разговора."] = "The selected app will be lowered during conversations.",
+        ["Совет: выбирайте из «Сейчас звучат», тогда имя процесса совпадёт точно."] = "Tip: pick from Playing now so the process name matches exactly.",
+        ["Сейчас Windows не видит ни одной аудиосессии. Запустите приложение, и оно появится здесь."] = "Windows doesn't see any audio sessions right now. Start an app and it will show up here.",
+        ["{0}.exe · сигнал {1:0}%"] = "{0}.exe · signal {1:0}%",
+        [".exe · добавлено вручную"] = ".exe · added manually",
+        ["Убрать источник"] = "Remove source",
+        ["Добавить источник"] = "Add source",
+        ["Выберите хотя бы один источник голоса."] = "Select at least one voice source.",
+        ["Популярные"] = "Popular",
+        ["Другое приложение"] = "Other app",
+        ["Имя без * — точное совпадение. * заменяет любой кусок имени, например opera*"] = "A name without * is an exact match. * stands for any part of the name, e.g. opera*",
+        ["Например: Discord, Telegram, chrome, YandexMusic. .exe писать не нужно."] = "For example: Discord, Telegram, chrome, YandexMusic. No need to type .exe.",
+        ["Можно отметить несколько приложений. Изменения сохраняются после кнопки «Готово»."] = "You can select several apps. Changes are saved when you click Done.",
+        ["Совет: выбирайте приложение из списка. В ручном имени * заменяет любой кусок: opera* поймает opera_gx."] = "Tip: pick an app from the list. In a typed name * stands for any part: opera* catches opera_gx.",
+        ["Отмена"] = "Cancel",
+        ["Готово"] = "Done",
+        ["голосовые каналы и звонки"] = "voice channels and calls",
+        ["звонки и видеочаты"] = "calls and video chats",
+        ["конференции"] = "meetings",
+        ["звонки"] = "calls",
+        ["музыка"] = "music",
+        ["Яндекс Музыка"] = "Yandex Music",
+        ["Яндекс Браузер"] = "Yandex Browser",
+        ["плеер"] = "player",
+
+        // трей и запуск
+        ["Приостановить"] = "Pause",
+        ["Продолжить"] = "Resume",
+        ["Профиль"] = "Profile",
+        ["Игры"] = "Gaming",
+        ["Работа"] = "Work",
+        ["Ночь"] = "Night",
+        ["Приглушить сейчас (10 с)"] = "Duck now (10 s)",
+        ["Восстановить громкость"] = "Restore volume",
+        ["Выход"] = "Exit",
+        ["DuckTape не смог запуститься: "] = "DuckTape failed to start: ",
+        ["DuckTape уже запущен. Он работает в трее."] = "DuckTape is already running. It's in the tray.",
+    };
+
+    /// <summary>Для smoke-теста: все ли ключи из списка имеют английский перевод.</summary>
+    public static IEnumerable<string> MissingTranslations(IEnumerable<string> keys)
+    {
+        foreach (var k in keys) if (!En.ContainsKey(k)) yield return k;
+    }
+}

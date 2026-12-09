@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <RootNamespace>DuckTape.SmokeTest</RootNamespace>
+    <UseWPF>true</UseWPF>
   </PropertyGroup>
 
   <ItemGroup>
@@ -13,6 +14,8 @@
     <Compile Include="..\..\src\DuckTape\Settings\AppSettings.cs" LinkBase="Settings" />
     <Compile Include="..\..\src\DuckTape\Settings\SettingsStore.cs" LinkBase="Settings" />
     <Compile Include="..\..\src\DuckTape\Diagnostics\Log.cs" LinkBase="Diagnostics" />
+    <Compile Include="..\..\src\DuckTape\Ui\Loc.cs" LinkBase="Ui" />
+    <Compile Include="..\..\src\DuckTape\Tray\GlobalHotkeys.cs" LinkBase="Tray" />
   </ItemGroup>
 
   <ItemGroup>
