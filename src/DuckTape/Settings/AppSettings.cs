@@ -54,16 +54,18 @@ public sealed class AppSettings
     public string Profile { get; set; } = "Игры";
     public List<TargetRule> Targets { get; set; } = DefaultTargets();
 
+    // Шаблоны: без * — точное имя процесса, с * — любой кусок (см. AudioDuckingEngine.IsProcessMatch).
+    // Широкие правила (*yandex*, *browser*) заданы явно, чтобы ловить семейства, но не хватать лишнего.
     public static List<TargetRule> DefaultTargets() => new List<TargetRule>
     {
         new TargetRule { Process = "Spotify" },
-        new TargetRule { Process = "YandexMusic" },
+        new TargetRule { Process = "*yandexmusic*" },
         new TargetRule { Process = "Яндекс Музыка" },
         new TargetRule { Process = "chrome" },
         new TargetRule { Process = "msedge" },
         new TargetRule { Process = "firefox" },
-        new TargetRule { Process = "opera" },
-        new TargetRule { Process = "browser" },
+        new TargetRule { Process = "opera*" },
+        new TargetRule { Process = "*browser" },
         new TargetRule { Process = "AIMP" },
         new TargetRule { Process = "foobar2000" },
         new TargetRule { Process = "vlc" },

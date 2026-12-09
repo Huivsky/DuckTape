@@ -152,6 +152,8 @@ internal static class Program
         }
 
         failures += RunVoiceGateTests();
+        failures += RunTalkHoldTests();
+        failures += RunProcessMatchTests();
 
         Console.WriteLine(failures == 0 ? "RESULT: OK" : "RESULT: FAILED (" + failures + ")");
         return failures == 0 ? 0 : 1;
@@ -215,6 +217,77 @@ internal static class Program
             failures += Check("13. VoiceGate: при duty=0 фильтр выключен", fired >= 4, "срабатываний " + fired);
         }
 
+        return failures;
+    }
+
+    private static int RunTalkHoldTests()
+    {
+        var failures = 0;
+        const int tick = 50;
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        // После 3 с разговора пауза 1,5 с не должна поднимать музыку.
+        {
+            var hold = new TalkHold();
+            var t = start;
+            for (var i = 0; i < 60; i++, t = t.AddMilliseconds(tick)) hold.Update(true, t, 900);
+            var released = false;
+            for (var i = 0; i < 30; i++, t = t.AddMilliseconds(tick))
+                if (!hold.Update(false, t, 900)) released = true;
+            failures += Check("14. TalkHold: пауза 1,5 с внутри разговора не возвращает музыку", !released,
+                "активность " + Math.Round(hold.Activity * 100) + "%, hold " + Math.Round(hold.EffectiveHoldMs) + " мс");
+        }
+
+        // После окончания разговора музыка обязана вернуться, а не залипнуть приглушённой.
+        {
+            var hold = new TalkHold();
+            var t = start;
+            for (var i = 0; i < 60; i++, t = t.AddMilliseconds(tick)) hold.Update(true, t, 900);
+            var releasedAt = -1;
+            for (var i = 1; i <= 100; i++, t = t.AddMilliseconds(tick))
+            {
+                if (!hold.Update(false, t, 900)) { releasedAt = i * tick; break; }
+            }
+            failures += Check("15. TalkHold: после настоящей тишины музыка возвращается", releasedAt is >= 1500 and <= 3500,
+                "через " + releasedAt + " мс");
+        }
+
+        // Одиночный короткий сигнал не должен давать длинный разговорный хвост.
+        {
+            var hold = new TalkHold();
+            var t = start;
+            hold.Update(true, t, 900);
+            t = t.AddMilliseconds(tick);
+            hold.Update(true, t, 900);
+            var releasedAt = -1;
+            for (var i = 1; i <= 50; i++, t = t.AddMilliseconds(tick))
+            {
+                if (!hold.Update(false, t, 900)) { releasedAt = i * tick; break; }
+            }
+            failures += Check("16. TalkHold: короткий сигнал не создаёт длинный хвост", releasedAt is >= 850 and <= 1200,
+                "через " + releasedAt + " мс");
+        }
+
+        return failures;
+    }
+
+    private static int RunProcessMatchTests()
+    {
+        var failures = 0;
+        failures += Check("17. ProcessMatch: точное имя без учёта .exe/регистра",
+            AudioDuckingEngine.IsProcessMatch("Spotify.exe", "spotify"), "Spotify.exe ↔ spotify");
+        failures += Check("18. ProcessMatch: точное правило не ловит похожий процесс",
+            !AudioDuckingEngine.IsProcessMatch("vlc-helper", "vlc") &&
+            !AudioDuckingEngine.IsProcessMatch("browser_broker", "browser") &&
+            !AudioDuckingEngine.IsProcessMatch("chromedriver", "chrome"), "ложных совпадений нет");
+        failures += Check("19. ProcessMatch: явный wildcard работает в любой позиции",
+            AudioDuckingEngine.IsProcessMatch("YandexMusic", "*music") &&
+            AudioDuckingEngine.IsProcessMatch("opera_gx", "opera*") &&
+            AudioDuckingEngine.IsProcessMatch("some-browser-helper", "*browser*"), "3 шаблона");
+        failures += Check("20. ProcessMatch: пустое правило и wildcard без совпадения безопасны",
+            !AudioDuckingEngine.IsProcessMatch("chrome", "") &&
+            !AudioDuckingEngine.IsProcessMatch("chrome", "edge*") &&
+            !AudioDuckingEngine.IsProcessMatch("", "*"), "ложных совпадений нет");
         return failures;
     }
 

@@ -41,7 +41,7 @@ public sealed class AudioDuckingEngine : IDisposable
 
     private DateTime _lastTick = DateTime.UtcNow;
     private readonly VoiceGate _voiceGate = new VoiceGate();
-    private DateTime _lastQualifiedSignalAt = DateTime.MinValue;
+    private readonly TalkHold _talkHold = new TalkHold();
     private DateTime _forceDuckUntil = DateTime.MinValue;
     private bool _disposed;
     private bool _paused;
@@ -142,7 +142,6 @@ public sealed class AudioDuckingEngine : IDisposable
         lock (_gate)
         {
             ResetSignalGateLocked();
-            _lastQualifiedSignalAt = DateTime.MinValue;
             // Роли кэшируются, поэтому при смене источника или целей пересчитываем их сразу.
             foreach (var s in _sessions) AssignRole(s, settings);
             _lastSnapshotSentAt = DateTime.MinValue;
@@ -289,10 +288,10 @@ public sealed class AudioDuckingEngine : IDisposable
                 var rawAbove = sourceFound && sourcePeak * 100.0 >= settings.ThresholdPercent;
                 // VoiceGate: MinSignalMs (непрерывность) + VoiceDutyPercent (доля за 0,7 с).
                 // Отсекает редкие короткие всплески Discord в пустом войсе.
-                if (_voiceGate.Update(rawAbove, now, settings.MinSignalMs, settings.VoiceDutyPercent))
-                    _lastQualifiedSignalAt = now;
-
-                var held = (now - _lastQualifiedSignalAt).TotalMilliseconds <= settings.HoldMs;
+                var voiceNow = _voiceGate.Update(rawAbove, now, settings.MinSignalMs, settings.VoiceDutyPercent);
+                // TalkHold: растягивает удержание, пока идёт разговор,
+                // чтобы короткие паузы между фразами не вызывали скачки громкости.
+                var held = _talkHold.Update(voiceNow, now, settings.HoldMs);
                 var forced = now <= _forceDuckUntil;
                 var shouldDuck = settings.Enabled && !_paused && activeTargets.Count > 0 && ((sourceFound && held) || forced);
 
@@ -386,7 +385,11 @@ public sealed class AudioDuckingEngine : IDisposable
             .ToList();
     }
 
-    private void ResetSignalGateLocked() => _voiceGate.Reset();
+    private void ResetSignalGateLocked()
+    {
+        _voiceGate.Reset();
+        _talkHold.Reset();
+    }
 
     private void AdvanceDuckAmountLocked(bool shouldDuck, double dtMs, AppSettings settings)
     {
@@ -573,14 +576,48 @@ public sealed class AudioDuckingEngine : IDisposable
         return settings.Targets.FirstOrDefault(r => r.Enabled && IsProcessMatch(processName, r.Process));
     }
 
+    /// <summary>
+    /// Сопоставление имени процесса с правилом из настроек. Расширение <c>.exe</c> и регистр игнорируются.
+    /// Правило без <c>*</c> — точное совпадение (например <c>chrome</c> не совпадёт с <c>chromedriver</c>).
+    /// <c>*</c> в правиле заменяет любой кусок (например <c>yandex*</c> ловит <c>YandexMusic</c> и <c>YandexBrowser</c>).
+    /// </summary>
     public static bool IsProcessMatch(string processName, string pattern)
     {
         if (string.IsNullOrWhiteSpace(processName) || string.IsNullOrWhiteSpace(pattern)) return false;
         var p = Norm(processName);
         var q = Norm(pattern);
-        return p.Equals(q, StringComparison.OrdinalIgnoreCase)
-               || p.Contains(q, StringComparison.OrdinalIgnoreCase)
-               || q.Contains(p, StringComparison.OrdinalIgnoreCase);
+        if (q.Length == 0) return false;
+        if (q.IndexOf('*') < 0) return p.Equals(q, StringComparison.OrdinalIgnoreCase);
+        return MatchesGlob(p, q);
+    }
+
+    private static bool MatchesGlob(string value, string pattern)
+    {
+        // Канонический алгоритм с двумя указателями: поддерживается любое число `*` без рекурсии.
+        int vi = 0, pi = 0, star = -1, match = 0;
+        while (vi < value.Length)
+        {
+            if (pi < pattern.Length && pattern[pi] == '*')
+            {
+                star = pi++;
+                match = vi;
+            }
+            else if (pi < pattern.Length && char.ToLowerInvariant(pattern[pi]) == char.ToLowerInvariant(value[vi]))
+            {
+                pi++; vi++;
+            }
+            else if (star >= 0)
+            {
+                pi = star + 1;
+                vi = ++match;
+            }
+            else
+            {
+                return false;
+            }
+        }
+        while (pi < pattern.Length && pattern[pi] == '*') pi++;
+        return pi == pattern.Length;
     }
 
     private static string Norm(string v)
