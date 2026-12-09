@@ -18,11 +18,14 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using DuckTape.Audio;
 
 namespace DuckTape.Ui;
 
@@ -65,6 +68,13 @@ public static class AppVisuals
     {
         if (string.IsNullOrWhiteSpace(process)) return "—";
         if (Known.TryGetValue(process, out var k)) return k.Title;
+
+        // Шаблон вроде *yandexmusic* или opera* должен показываться человеческим именем, если оно известно.
+        if (process.IndexOf('*') >= 0)
+        {
+            var core = process.Trim('*', ' ');
+            if (core.Length > 0 && Known.TryGetValue(core, out var byCore)) return byCore.Title;
+        }
         return process;
     }
 
@@ -93,11 +103,15 @@ public static class AppVisuals
     private static string LetterFor(string process)
     {
         if (Known.TryGetValue(process ?? "", out var k)) return k.Letter;
-        var name = (process ?? "").Trim();
+        var name = (process ?? "").Trim().Trim('*', ' ');
+        if (name.Length > 0 && Known.TryGetValue(name, out var byCore)) return byCore.Letter;
         return name.Length == 0 ? "?" : name.Substring(0, 1).ToUpperInvariant();
     }
 
-    /// <summary>Настоящая иконка .exe запущенного процесса, если её удалось достать.</summary>
+    /// <summary>
+    /// Настоящая иконка .exe запущенного процесса, если её удалось достать.
+    /// Правило с <c>*</c> (например <c>opera*</c>) разрешается в первый реально запущенный подходящий процесс.
+    /// </summary>
     public static ImageSource? TryGetProcessIcon(string processName)
     {
         if (string.IsNullOrWhiteSpace(processName)) return null;
@@ -110,22 +124,10 @@ public static class AppVisuals
         ImageSource? result = null;
         try
         {
-            foreach (var p in Process.GetProcessesByName(processName))
+            foreach (var path in ResolveExecutablePaths(processName))
             {
-                try
-                {
-                    var path = p.MainModule?.FileName;
-                    if (string.IsNullOrEmpty(path)) continue;
-                    using var ico = System.Drawing.Icon.ExtractAssociatedIcon(path);
-                    if (ico == null) continue;
-                    var src = Imaging.CreateBitmapSourceFromHIcon(ico.Handle, Int32Rect.Empty,
-                        BitmapSizeOptions.FromEmptyOptions());
-                    src.Freeze();
-                    result = src;
-                    break;
-                }
-                catch { }
-                finally { p.Dispose(); }
+                result = LoadIconFromFile(path);
+                if (result != null) break;
             }
         }
         catch { }
@@ -145,12 +147,169 @@ public static class AppVisuals
         return result;
     }
 
+    /// <summary>Пути к .exe запущенных процессов, подходящих под имя или шаблон.</summary>
+    private static IEnumerable<string> ResolveExecutablePaths(string nameOrPattern)
+    {
+        var isPattern = nameOrPattern.IndexOf('*') >= 0;
+        Process[] processes;
+        try
+        {
+            processes = isPattern
+                ? Process.GetProcesses()
+                : Process.GetProcessesByName(Trim(nameOrPattern));
+        }
+        catch { yield break; }
+
+        var paths = new List<string>();
+        foreach (var p in processes)
+        {
+            try
+            {
+                if (isPattern && !AudioDuckingEngine.IsProcessMatch(p.ProcessName, nameOrPattern)) continue;
+                var path = p.MainModule?.FileName;
+                if (!string.IsNullOrEmpty(path)) paths.Add(path!);
+            }
+            catch { }
+            finally { try { p.Dispose(); } catch { } }
+        }
+
+        foreach (var path in paths.Distinct(StringComparer.OrdinalIgnoreCase)) yield return path;
+    }
+
+    private static string Trim(string v)
+    {
+        v = v.Trim();
+        return v.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? v[..^4] : v;
+    }
+
+    /// <summary>Крупная иконка файла: сначала jumbo из shell (до 256 px), иначе обычные 32 px.</summary>
+    private static ImageSource? LoadIconFromFile(string path)
+    {
+        var jumbo = TryShellIcon(path);
+        if (jumbo != null) return jumbo;
+
+        try
+        {
+            using var ico = System.Drawing.Icon.ExtractAssociatedIcon(path);
+            if (ico == null) return null;
+            var src = Imaging.CreateBitmapSourceFromHIcon(ico.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            src.Freeze();
+            return src;
+        }
+        catch { return null; }
+    }
+
+    // ─── Shell: крупная иконка из системного списка ──────────────────────────
+
+    private const uint ShgfiSysIconIndex = 0x4000;
+    private const int ShilJumbo = 0x4;   // 256 px
+    private const int ShilExtraLarge = 0x2; // 48 px
+    private static readonly Guid IidImageList = new("46EB5926-582E-4017-9FDF-E8998DAA0950");
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct ShFileInfo
+    {
+        public IntPtr hIcon;
+        public int iIcon;
+        public uint dwAttributes;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szDisplayName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)] public string szTypeName;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SHGetFileInfo(string pszPath, uint attrs, ref ShFileInfo psfi, uint cbSizeFileInfo, uint uFlags);
+
+    [DllImport("shell32.dll")]
+    private static extern int SHGetImageList(int iImageList, ref Guid riid, out IImageList ppv);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyIcon(IntPtr hIcon);
+
+    [ComImport, Guid("46EB5926-582E-4017-9FDF-E8998DAA0950"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IImageList
+    {
+        [PreserveSig] int Add(IntPtr hbmImage, IntPtr hbmMask, ref int pi);
+        [PreserveSig] int ReplaceIcon(int i, IntPtr hicon, ref int pi);
+        [PreserveSig] int SetOverlayImage(int iImage, int iOverlay);
+        [PreserveSig] int Replace(int i, IntPtr hbmImage, IntPtr hbmMask);
+        [PreserveSig] int AddMasked(IntPtr hbmImage, int crMask, ref int pi);
+        [PreserveSig] int Draw(IntPtr pimldp);
+        [PreserveSig] int Remove(int i);
+        [PreserveSig] int GetIcon(int i, int flags, ref IntPtr picon);
+    }
+
+    private static ImageSource? TryShellIcon(string path)
+    {
+        foreach (var size in new[] { ShilJumbo, ShilExtraLarge })
+        {
+            var icon = TryShellIcon(path, size);
+            if (icon != null) return icon;
+        }
+        return null;
+    }
+
+    private static ImageSource? TryShellIcon(string path, int shil)
+    {
+        var hIcon = IntPtr.Zero;
+        try
+        {
+            var info = new ShFileInfo();
+            if (SHGetFileInfo(path, 0, ref info, (uint)Marshal.SizeOf<ShFileInfo>(), ShgfiSysIconIndex) == IntPtr.Zero)
+                return null;
+
+            var iid = IidImageList;
+            if (SHGetImageList(shil, ref iid, out var list) != 0 || list == null) return null;
+            if (list.GetIcon(info.iIcon, 0, ref hIcon) != 0 || hIcon == IntPtr.Zero) return null;
+
+            var src = Imaging.CreateBitmapSourceFromHIcon(hIcon, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            src.Freeze();
+            // Jumbo-слот часто отдаёт мелкую иконку, дорисованную в прозрачный холст 256×256:
+            // такую лучше не брать, иначе в интерфейсе она окажется крошечной.
+            if (shil == ShilJumbo && !HasContentBeyond(src, 0.45)) return null;
+            return src;
+        }
+        catch { return null; }
+        finally { if (hIcon != IntPtr.Zero) DestroyIcon(hIcon); }
+    }
+
+    /// <summary>Есть ли непрозрачные пиксели за пределами центральной доли кадра.</summary>
+    private static bool HasContentBeyond(BitmapSource src, double innerFraction)
+    {
+        try
+        {
+            var w = src.PixelWidth;
+            var h = src.PixelHeight;
+            if (w < 64 || h < 64) return true;
+
+            var converted = new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
+            var stride = w * 4;
+            var pixels = new byte[stride * h];
+            converted.CopyPixels(pixels, stride, 0);
+
+            var edge = (int)(w * (1 - innerFraction) / 2);
+            for (var y = 0; y < h; y++)
+            {
+                var inVerticalBand = y >= edge && y < h - edge;
+                for (var x = 0; x < w; x++)
+                {
+                    if (inVerticalBand && x >= edge && x < w - edge) continue;
+                    if (pixels[y * stride + x * 4 + 3] > 16) return true;
+                }
+            }
+            return false;
+        }
+        catch { return true; }
+    }
+
     /// <summary>Квадратная иконка приложения: настоящая или цветная плитка с буквой.</summary>
     public static FrameworkElement CreateIcon(string process, double size = 36, double radius = 10)
     {
         var icon = TryGetProcessIcon(process);
         if (icon != null)
         {
+            var image = new Image { Source = icon, Stretch = Stretch.Uniform };
+            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
             return new Border
             {
                 Width = size,
@@ -158,10 +317,11 @@ public static class AppVisuals
                 CornerRadius = new CornerRadius(radius),
                 Background = new SolidColorBrush(Color.FromRgb(0x1A, 0x24, 0x2E)),
                 Padding = new Thickness(size * 0.12),
-                Child = new Image { Source = icon, Stretch = Stretch.Uniform }
+                Child = image
             };
         }
 
+        var label = LetterFor(process);
         var brush = BrushFor(process);
         var dark = brush is SolidColorBrush sb && (sb.Color.R * 0.299 + sb.Color.G * 0.587 + sb.Color.B * 0.114) > 160;
         return new Border
@@ -172,9 +332,9 @@ public static class AppVisuals
             Background = brush,
             Child = new TextBlock
             {
-                Text = LetterFor(process),
+                Text = label,
                 FontWeight = FontWeights.Bold,
-                FontSize = size * 0.38,
+                FontSize = size * (label.Length > 1 ? 0.3 : 0.38),
                 Foreground = dark ? Brushes.Black : Brushes.White,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
