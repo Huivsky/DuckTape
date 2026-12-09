@@ -103,7 +103,9 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="B" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" SnapsToDevicePixels="True">
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" SnapsToDevicePixels="True"
+                                RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform><ScaleTransform x:Name="BS" ScaleX="1" ScaleY="1" /></Border.RenderTransform>
                             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                               Margin="{TemplateBinding Padding}" RecognizesAccessKey="True">
@@ -111,9 +113,17 @@
                             </ContentPresenter>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#2A3C49" /><Setter TargetName="B" Property="BorderBrush" Value="#465B69" /></Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="#2A3C49" /><Setter TargetName="B" Property="BorderBrush" Value="#465B69" />
+                                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="BS" Storyboard.TargetProperty="ScaleX" To="1.025" Duration="0:0:0.12" /><DoubleAnimation Storyboard.TargetName="BS" Storyboard.TargetProperty="ScaleY" To="1.025" Duration="0:0:0.12" /></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="BS" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.14" /><DoubleAnimation Storyboard.TargetName="BS" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.14" /></Storyboard></BeginStoryboard></Trigger.ExitActions>
+                            </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="{StaticResource Amber}" /></Trigger>
-                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="B" Property="Background" Value="#192630" /><Setter TargetName="B" Property="RenderTransform"><Setter.Value><ScaleTransform ScaleX="0.98" ScaleY="0.98" /></Setter.Value></Setter></Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="#192630" />
+                                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="BS" Storyboard.TargetProperty="ScaleX" To="0.97" Duration="0:0:0.07" /><DoubleAnimation Storyboard.TargetName="BS" Storyboard.TargetProperty="ScaleY" To="0.97" Duration="0:0:0.07" /></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="BS" Storyboard.TargetProperty="ScaleX" To="1.025" Duration="0:0:0.1" /><DoubleAnimation Storyboard.TargetName="BS" Storyboard.TargetProperty="ScaleY" To="1.025" Duration="0:0:0.1" /></Storyboard></BeginStoryboard></Trigger.ExitActions>
+                            </Trigger>
                             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="B" Property="Opacity" Value=".42" /></Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -172,12 +182,16 @@
             <Setter Property="Template">
                 <Setter.Value><ControlTemplate TargetType="RadioButton">
                     <Border x:Name="B" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="9" Padding="12,10">
-                        <Grid><Border x:Name="Accent" Width="3" Height="17" CornerRadius="2" Background="{StaticResource Amber}" HorizontalAlignment="Left" Margin="-12,0,0,0" Opacity="0" />
+                        <Grid><Border x:Name="Accent" Width="3" Height="17" CornerRadius="2" Background="{StaticResource Amber}" HorizontalAlignment="Left" Margin="-12,0,0,0" Opacity="0" RenderTransformOrigin="0.5,0.5"><Border.RenderTransform><ScaleTransform x:Name="AS" ScaleY="0.3" /></Border.RenderTransform></Border>
                             <ContentPresenter VerticalAlignment="Center" /></Grid>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#192632" /><Setter Property="Foreground" Value="{StaticResource TextSoft}" /></Trigger>
-                        <Trigger Property="IsChecked" Value="True"><Setter TargetName="B" Property="Background" Value="#21303B" /><Setter TargetName="B" Property="BorderBrush" Value="#2C3D49" /><Setter TargetName="Accent" Property="Opacity" Value="1" /><Setter Property="Foreground" Value="{StaticResource Text}" /></Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="B" Property="Background" Value="#21303B" /><Setter TargetName="B" Property="BorderBrush" Value="#2C3D49" /><Setter Property="Foreground" Value="{StaticResource Text}" />
+                            <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Accent" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.18" /><DoubleAnimation Storyboard.TargetName="AS" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.22" /></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                            <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Accent" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.12" /><DoubleAnimation Storyboard.TargetName="AS" Storyboard.TargetProperty="ScaleY" To="0.3" Duration="0:0:0.12" /></Storyboard></BeginStoryboard></Trigger.ExitActions>
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate></Setter.Value>
             </Setter>
@@ -227,11 +241,14 @@
                 <Setter.Value><ControlTemplate TargetType="CheckBox">
                     <Grid Width="44" Height="24">
                         <Border x:Name="Track" Background="#2B3944" BorderBrush="#3A4A56" BorderThickness="1" CornerRadius="12" />
-                        <Ellipse x:Name="Thumb" Width="18" Height="18" Fill="#DCE3E7" HorizontalAlignment="Left" Margin="3,0,0,0"><Ellipse.Effect><DropShadowEffect BlurRadius="3" ShadowDepth="1" Opacity=".28" /></Ellipse.Effect></Ellipse>
+                        <Ellipse x:Name="Thumb" Width="18" Height="18" Fill="#DCE3E7" HorizontalAlignment="Left" Margin="3,0,0,0"><Ellipse.RenderTransform><TranslateTransform x:Name="ThumbT" X="0" /></Ellipse.RenderTransform><Ellipse.Effect><DropShadowEffect BlurRadius="3" ShadowDepth="1" Opacity=".28" /></Ellipse.Effect></Ellipse>
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Track" Property="BorderBrush" Value="#60717E" /></Trigger>
-                        <Trigger Property="IsChecked" Value="True"><Setter TargetName="Track" Property="Background" Value="{StaticResource Amber}" /><Setter TargetName="Track" Property="BorderBrush" Value="{StaticResource AmberBright}" /><Setter TargetName="Thumb" Property="Fill" Value="#15202A" /><Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right" /><Setter TargetName="Thumb" Property="Margin" Value="0,0,3,0" /></Trigger>
+                        <Trigger Property="IsChecked" Value="True"><Setter TargetName="Track" Property="Background" Value="{StaticResource Amber}" /><Setter TargetName="Track" Property="BorderBrush" Value="{StaticResource AmberBright}" /><Setter TargetName="Thumb" Property="Fill" Value="#15202A" />
+                            <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="ThumbT" Storyboard.TargetProperty="X" To="20" Duration="0:0:0.16"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                            <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="ThumbT" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.16"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.ExitActions>
+                        </Trigger>
                         <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45" /></Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate></Setter.Value>

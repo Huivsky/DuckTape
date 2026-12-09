@@ -235,6 +235,8 @@ public partial class MainWindow : Window
         Show();
         WindowState = WindowState.Normal;
         Activate();
+        var fade = new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromSeconds(0.16));
+        BeginAnimation(OpacityProperty, fade);
     }
 
     private static string HotkeyActionName(HotkeyAction action) => action switch
@@ -1407,9 +1409,33 @@ public partial class MainWindow : Window
     private void SwitchPane(UIElement pane)
     {
         if (PaneTape == null || PaneApps == null || PaneSettings == null) return;
-        PaneTape.Visibility = pane == PaneTape ? Visibility.Visible : Visibility.Collapsed;
-        PaneApps.Visibility = pane == PaneApps ? Visibility.Visible : Visibility.Collapsed;
-        PaneSettings.Visibility = pane == PaneSettings ? Visibility.Visible : Visibility.Collapsed;
+
+        // Анимация появления активной панели: слайд снизу + fade in.
+        static void FadeIn(UIElement el)
+        {
+            el.Visibility = Visibility.Visible;
+            el.Opacity = 0;
+            var tt = new TranslateTransform(0, 14);
+            el.RenderTransform = tt;
+            el.RenderTransformOrigin = new Point(0.5, 0.5);
+            var da = new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromSeconds(0.18));
+            var dt = new System.Windows.Media.Animation.DoubleAnimation(14, 0, TimeSpan.FromSeconds(0.18));
+            dt.EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
+            el.BeginAnimation(UIElement.OpacityProperty, da);
+            tt.BeginAnimation(TranslateTransform.YProperty, dt);
+        }
+
+        static void Hide(UIElement el)
+        {
+            el.Visibility = Visibility.Collapsed;
+            el.BeginAnimation(UIElement.OpacityProperty, null);
+            el.RenderTransform = null;
+        }
+
+        if (pane != PaneTape) Hide(PaneTape);
+        if (pane != PaneApps) Hide(PaneApps);
+        if (pane != PaneSettings) Hide(PaneSettings);
+        FadeIn(pane);
 
         if (pane == PaneApps)
         {
