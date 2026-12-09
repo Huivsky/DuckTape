@@ -400,7 +400,7 @@ public sealed class AudioDuckingEngine : IDisposable
     // а не на каждом тике.
     private void AssignRole(CachedSession s, AppSettings settings)
     {
-        s.IsSource = settings.TriggerMode == TriggerMode.VoiceApps && settings.EffectiveSources.Any(source => IsProcessMatch(s.ProcessName, source));
+        s.IsSource = IsVoiceAppSource(settings, s.ProcessName);
         s.Rule = FindTargetRule(settings, s.ProcessName);
         s.IsTarget = s.Rule != null && s.Rule.Enabled && !s.IsSource && s.Pid != _ownPid;
     }
@@ -666,9 +666,15 @@ public sealed class AudioDuckingEngine : IDisposable
         try { return session.SimpleAudioVolume.Volume; } catch { return 0f; }
     }
 
-    private static TargetRule? FindTargetRule(AppSettings settings, string processName)
+    public static TargetRule? FindTargetRule(AppSettings settings, string processName)
     {
         return settings.ActiveTargets.FirstOrDefault(r => r.Enabled && IsProcessMatch(processName, r.Process));
+    }
+
+    public static bool IsVoiceAppSource(AppSettings settings, string processName)
+    {
+        return settings.TriggerMode == TriggerMode.VoiceApps &&
+               settings.EffectiveSources.Any(source => IsProcessMatch(processName, source));
     }
 
     /// <summary>

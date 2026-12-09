@@ -194,6 +194,7 @@ internal static class Program
         failures += RunUserVolumeTests();
         failures += RunSettingsMigrationTests();
         failures += RunReleaseCurveTests();
+        failures += RunModeTests();
 
         Console.WriteLine(failures == 0 ? "RESULT: OK" : "RESULT: FAILED (" + failures + ")");
         return failures == 0 ? 0 : 1;
@@ -389,6 +390,35 @@ internal static class Program
         failures += Check("31. Release: после долгого разговора возврат мягче, но ограничен",
             Math.Abs(AudioDuckingEngine.EffectiveReleaseMs(450, 1) - 1125) < 0.01 &&
             Math.Abs(AudioDuckingEngine.EffectiveReleaseMs(450, 2) - 1125) < 0.01, "1125 мс");
+        return failures;
+    }
+
+    private static int RunModeTests()
+    {
+        var failures = 0;
+        var s = new AppSettings();
+        s.SetSources(new[] { "Discord" });
+        s.Targets = new List<TargetRule> { new() { Process = "Spotify" } };
+        s.GameTargets = new List<TargetRule> { new() { Process = "cs2" } };
+
+        s.TriggerMode = TriggerMode.VoiceApps;
+        failures += Check("32. Mode: в обычном режиме Discord — источник",
+            AudioDuckingEngine.IsVoiceAppSource(s, "Discord"), "Discord.exe");
+        s.TriggerMode = TriggerMode.Microphone;
+        failures += Check("33. Mode: в микрофонном режиме приложения не источники",
+            !AudioDuckingEngine.IsVoiceAppSource(s, "Discord"), "Discord не считается голосом");
+
+        s.InverseMode = false;
+        var normal = AudioDuckingEngine.FindTargetRule(s, "Spotify") != null && AudioDuckingEngine.FindTargetRule(s, "cs2") == null;
+        s.InverseMode = true;
+        var inverse = AudioDuckingEngine.FindTargetRule(s, "cs2") != null && AudioDuckingEngine.FindTargetRule(s, "Spotify") == null;
+        failures += Check("34. Mode: инверсный режим переключает список целей", normal && inverse,
+            "музыка " + normal + ", игры " + inverse);
+
+        var clone = s.Clone();
+        failures += Check("35. Mode: Clone сохраняет режимы и список игр",
+            clone.TriggerMode == TriggerMode.Microphone && clone.InverseMode && clone.GameTargets.Count == 1 &&
+            !ReferenceEquals(clone.GameTargets, s.GameTargets), "копия независима");
         return failures;
     }
 

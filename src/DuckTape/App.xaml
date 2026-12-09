@@ -296,6 +296,16 @@
             </ControlTemplate></Setter.Value></Setter>
         </Style>
         <Style TargetType="CheckBox"><Setter Property="Foreground" Value="{StaticResource Text}" /><Setter Property="FontSize" Value="12" /></Style>
+        <Style TargetType="ComboBox">
+            <Setter Property="Background" Value="{StaticResource PanelDeep}" /><Setter Property="Foreground" Value="{StaticResource Text}" />
+            <Setter Property="BorderBrush" Value="{StaticResource LineStrong}" /><Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="8,5" /><Setter Property="MinHeight" Value="32" />
+        </Style>
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="Background" Value="{StaticResource Panel}" /><Setter Property="Foreground" Value="{StaticResource Text}" />
+            <Setter Property="Padding" Value="9,6" />
+            <Style.Triggers><Trigger Property="IsHighlighted" Value="True"><Setter Property="Background" Value="{StaticResource PanelHover}" /><Setter Property="Foreground" Value="{StaticResource AmberBright}" /></Trigger></Style.Triggers>
+        </Style>
         <Style TargetType="ListBox"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /></Style>
         <Style TargetType="ListBoxItem"><Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="0" /><Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="FocusVisualStyle" Value="{x:Null}" /></Style>
 

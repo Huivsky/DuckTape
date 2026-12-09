@@ -34,6 +34,23 @@ public enum TriggerMode
     Microphone
 }
 
+public enum HotkeyAction
+{
+    TogglePause,
+    ForceDuck,
+    RestoreVolume,
+    OpenWindow,
+    ToggleMicrophoneMode,
+    ToggleInverseMode
+}
+
+public sealed class HotkeyBinding
+{
+    public string Gesture { get; set; } = "Ctrl+Alt+D";
+    public HotkeyAction Action { get; set; } = HotkeyAction.TogglePause;
+    public bool Enabled { get; set; } = true;
+}
+
 public sealed class AppSettings
 {
     /// <summary>Текущая версия схемы настроек. Повышается, когда нужна миграция старых файлов.</summary>
@@ -66,6 +83,9 @@ public sealed class AppSettings
     /// <summary>Инверсный режим использует отдельный список игр вместо музыкальных целей.</summary>
     public bool InverseMode { get; set; }
     public List<TargetRule> GameTargets { get; set; } = new List<TargetRule>();
+
+    /// <summary>Глобальные горячие клавиши. Пустой список — клавиш нет.</summary>
+    public List<HotkeyBinding> Hotkeys { get; set; } = new List<HotkeyBinding>();
 
     public bool StartMinimized { get; set; }
     public bool AutoStart { get; set; }
@@ -184,6 +204,7 @@ public sealed class AppSettings
         TriggerMode = TriggerMode,
         InverseMode = InverseMode,
         GameTargets = (GameTargets ?? new List<TargetRule>()).Select(t => new TargetRule { Process = t.Process, Enabled = t.Enabled, LevelPercent = t.LevelPercent }).ToList(),
+        Hotkeys = (Hotkeys ?? new List<HotkeyBinding>()).Select(h => new HotkeyBinding { Gesture = h.Gesture, Action = h.Action, Enabled = h.Enabled }).ToList(),
         StartMinimized = StartMinimized,
         AutoStart = AutoStart,
         CloseToTray = CloseToTray,

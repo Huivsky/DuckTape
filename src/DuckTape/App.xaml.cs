@@ -30,10 +30,15 @@ public partial class App : Application
 {
     private Mutex? _singleInstance;
     private TrayIconHost? _tray;
+    private GlobalHotkeys? _hotkeys;
 
     public static SettingsStore Store { get; private set; } = new SettingsStore();
     public static AudioDuckingEngine? Engine { get; private set; }
     public static bool IsExiting { get; private set; }
+
+    /// <summary>Ошибки последней регистрации горячих клавиш — их показывает вкладка «Настройки».</summary>
+    public static System.Collections.Generic.IReadOnlyList<string> LastHotkeyErrors { get; private set; } =
+        System.Array.Empty<string>();
 
     public static void RequestExit()
     {
@@ -96,6 +101,9 @@ public partial class App : Application
         MainWindow = window;
 
         _tray = new TrayIconHost(window, Engine, Store);
+        _hotkeys = new GlobalHotkeys(action => Dispatcher.Invoke(() => ExecuteHotkey(action, window)));
+        ApplyHotkeys();
+        Store.Changed += OnSettingsChanged;
 
         var silentStart = Store.Current.StartMinimized || e.Args.Any(a => string.Equals(a, "--tray", StringComparison.OrdinalIgnoreCase));
         if (!silentStart)
@@ -108,10 +116,41 @@ public partial class App : Application
         };
     }
 
+    private void OnSettingsChanged(AppSettings _) => ApplyHotkeys();
+
+    private void ApplyHotkeys()
+    {
+        if (_hotkeys == null) return;
+        var errors = _hotkeys.Apply(Store.Current.Hotkeys);
+        LastHotkeyErrors = errors;
+        foreach (var error in errors)
+            Log.Warn("hotkey.register", error);
+    }
+
+    private static void ExecuteHotkey(HotkeyAction action, MainWindow window)
+    {
+        if (Engine == null) return;
+        switch (action)
+        {
+            case HotkeyAction.TogglePause: Engine.TogglePaused(); break;
+            case HotkeyAction.ForceDuck: Engine.ForceDuck(TimeSpan.FromSeconds(10)); break;
+            case HotkeyAction.RestoreVolume: Engine.RestoreNow(); break;
+            case HotkeyAction.OpenWindow: window.ShowFromExternal(); break;
+            case HotkeyAction.ToggleMicrophoneMode:
+                Store.Current.TriggerMode = Store.Current.TriggerMode == TriggerMode.Microphone ? TriggerMode.VoiceApps : TriggerMode.Microphone;
+                Store.NotifyChanged(); window.ReloadFromSettings(); break;
+            case HotkeyAction.ToggleInverseMode:
+                Store.Current.InverseMode = !Store.Current.InverseMode;
+                Store.NotifyChanged(); window.ReloadFromSettings(); break;
+        }
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
         try
         {
+            Store.Changed -= OnSettingsChanged;
+            _hotkeys?.Dispose();
             Engine?.Dispose();
             _tray?.Dispose();
             Store.Save();

@@ -189,6 +189,7 @@ public partial class MainWindow : Window
             StStartMin.IsChecked = s.StartMinimized;
             StMicrophoneMode.IsChecked = s.TriggerMode == TriggerMode.Microphone;
             StInverseMode.IsChecked = s.InverseMode;
+            RenderHotkeys();
 
             AdvThreshold.Value = s.ThresholdPercent;
             AdvAttack.Value = s.AttackMs;
@@ -224,6 +225,150 @@ public partial class MainWindow : Window
     {
         NavSettings.IsChecked = true;
         SwitchPane(PaneSettings);
+    }
+
+    // ──────────────────── горячие клавиши ────────────────────
+
+    /// <summary>Показать окно по глобальной горячей клавише, даже если оно скрыто в трее.</summary>
+    public void ShowFromExternal()
+    {
+        Show();
+        WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    private static string HotkeyActionName(HotkeyAction action) => action switch
+    {
+        HotkeyAction.TogglePause => "Пауза / продолжить",
+        HotkeyAction.ForceDuck => "Приглушить на 10 секунд",
+        HotkeyAction.RestoreVolume => "Вернуть громкость",
+        HotkeyAction.OpenWindow => "Открыть DuckTape",
+        HotkeyAction.ToggleMicrophoneMode => "Микрофонный режим",
+        HotkeyAction.ToggleInverseMode => "Инверсный режим",
+        _ => action.ToString()
+    };
+
+    private void RenderHotkeys()
+    {
+        if (HotkeysPanel == null) return;
+        HotkeysPanel.Children.Clear();
+        var list = _settingsStore.Current.Hotkeys ??= new List<HotkeyBinding>();
+
+        foreach (var binding in list.ToArray())
+        {
+            var row = new Grid { Margin = new Thickness(0, 3, 0, 3) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(140) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var gesture = new TextBox
+            {
+                Text = binding.Gesture,
+                Tag = binding,
+                Margin = new Thickness(0, 0, 8, 0),
+                IsReadOnly = true,
+                ToolTip = "Нажмите нужную комбинацию, например Ctrl+Alt+D"
+            };
+            gesture.PreviewKeyDown += HotkeyGesture_KeyDown;
+
+            var action = new ComboBox { Tag = binding, Margin = new Thickness(0, 0, 8, 0) };
+            foreach (var value in Enum.GetValues<HotkeyAction>())
+            {
+                var item = new ComboBoxItem { Content = HotkeyActionName(value), Tag = value };
+                action.Items.Add(item);
+                if (value == binding.Action) action.SelectedItem = item;
+            }
+            action.SelectionChanged += HotkeyAction_Changed;
+
+            var remove = new Button { Content = "✕", Tag = binding, Width = 32, ToolTip = "Удалить", Style = (Style)FindResource("DangerIconButton") };
+            remove.Click += RemoveHotkey_Click;
+
+            Grid.SetColumn(gesture, 0);
+            Grid.SetColumn(action, 1);
+            Grid.SetColumn(remove, 2);
+            row.Children.Add(gesture);
+            row.Children.Add(action);
+            row.Children.Add(remove);
+            HotkeysPanel.Children.Add(row);
+        }
+
+        if (HotkeyErrorText != null) HotkeyErrorText.Text = list.Count == 0 ? "" : HotkeyErrorText.Text;
+    }
+
+    private void AddHotkey_Click(object sender, RoutedEventArgs e)
+    {
+        var list = _settingsStore.Current.Hotkeys ??= new List<HotkeyBinding>();
+        list.Add(new HotkeyBinding { Gesture = SuggestGesture(list), Action = HotkeyAction.TogglePause });
+        _settingsStore.NotifyChanged();
+        RenderHotkeys();
+    }
+
+    /// <summary>Подбирает свободную комбинацию, чтобы новая строка не дублировала существующую.</summary>
+    private static string SuggestGesture(List<HotkeyBinding> list)
+    {
+        foreach (var key in new[] { "D", "M", "R", "P", "K", "L" })
+        {
+            var candidate = "Ctrl+Alt+" + key;
+            if (!list.Any(h => string.Equals(h.Gesture, candidate, StringComparison.OrdinalIgnoreCase)))
+                return candidate;
+        }
+        return "Ctrl+Alt+D";
+    }
+
+    private void RemoveHotkey_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: HotkeyBinding binding }) return;
+        _settingsStore.Current.Hotkeys?.Remove(binding);
+        _settingsStore.NotifyChanged();
+        RenderHotkeys();
+    }
+
+    private void HotkeyAction_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        if (sender is not ComboBox { Tag: HotkeyBinding binding } box) return;
+        if (box.SelectedItem is not ComboBoxItem { Tag: HotkeyAction action }) return;
+        binding.Action = action;
+        _settingsStore.NotifyChanged();
+    }
+
+    private void HotkeyGesture_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (sender is not TextBox { Tag: HotkeyBinding binding } box) return;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        e.Handled = true;
+
+        if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt
+            or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return;
+
+        var parts = new List<string>();
+        var mods = Keyboard.Modifiers;
+        if (mods.HasFlag(ModifierKeys.Control)) parts.Add("Ctrl");
+        if (mods.HasFlag(ModifierKeys.Alt)) parts.Add("Alt");
+        if (mods.HasFlag(ModifierKeys.Shift)) parts.Add("Shift");
+        if (mods.HasFlag(ModifierKeys.Windows)) parts.Add("Win");
+        parts.Add(key.ToString());
+
+        if (!Tray.GlobalHotkeys.TryParse(string.Join("+", parts), out _, out _, out var normalized))
+        {
+            if (HotkeyErrorText != null)
+                HotkeyErrorText.Text = "Комбинация должна содержать Ctrl, Alt, Shift или Win.";
+            return;
+        }
+
+        binding.Gesture = normalized;
+        box.Text = normalized;
+        if (HotkeyErrorText != null) HotkeyErrorText.Text = "";
+        _settingsStore.NotifyChanged();
+        ShowHotkeyErrors();
+    }
+
+    /// <summary>Показывает, если какая-то комбинация не зарегистрировалась (занята другой программой).</summary>
+    private void ShowHotkeyErrors()
+    {
+        if (HotkeyErrorText == null) return;
+        var errors = App.LastHotkeyErrors;
+        HotkeyErrorText.Text = errors.Count == 0 ? "" : string.Join("; ", errors);
     }
 
     private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)

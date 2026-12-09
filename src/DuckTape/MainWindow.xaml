@@ -429,6 +429,16 @@
 
                             <Border Style="{StaticResource Card}" Margin="0,0,0,14">
                                 <StackPanel>
+                                    <TextBlock Text="Горячие клавиши" Style="{StaticResource SectionTitle}" />
+                                    <TextBlock Text="Работают глобально. Нажмите поле и введите, например Ctrl+Alt+D." Style="{StaticResource Caption}" Margin="0,4,0,10" />
+                                    <StackPanel x:Name="HotkeysPanel" />
+                                    <Button Content="+ Добавить горячую клавишу" HorizontalAlignment="Left" Margin="0,8,0,0" Click="AddHotkey_Click" />
+                                    <TextBlock x:Name="HotkeyErrorText" Foreground="{StaticResource Danger}" Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                                <StackPanel>
                                     <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconPower}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Запуск" Style="{StaticResource SectionTitle}" /></StackPanel>
                                     <Grid Margin="0,10,0,0"><TextBlock Text="Автозапуск вместе с Windows" FontSize="12" VerticalAlignment="Center" /><CheckBox x:Name="StAutostart" Style="{StaticResource Switch}" HorizontalAlignment="Right" Checked="Autostart_Changed" Unchecked="Autostart_Changed" /></Grid>
                                     <Border Height="1" Background="{StaticResource Line}" Margin="0,8" />
