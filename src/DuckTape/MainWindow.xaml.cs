@@ -637,7 +637,9 @@ public partial class MainWindow : Window
         var rows = new List<UIElement>();
         foreach (var rule in settings.Targets.OrderByDescending(t => t.Enabled).ThenBy(t => t.Process))
         {
-            var live = active.FirstOrDefault(s => AudioDuckingEngine.IsProcessMatch(s.Process, rule.Process));
+            var matches = active.Where(s => AudioDuckingEngine.IsProcessMatch(s.Process, rule.Process)).ToList();
+            var live = matches.FirstOrDefault();
+            var showsWildcard = rule.Process.IndexOf('*') >= 0;
 
             var grid = new Grid { Margin = new Thickness(0, 3, 0, 3) };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -652,13 +654,16 @@ public partial class MainWindow : Window
 
             var names = new StackPanel { Margin = new Thickness(11, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
             names.Children.Add(new TextBlock { Text = AppVisuals.DisplayName(rule.Process), FontSize = 12, FontWeight = FontWeights.SemiBold });
+            var matchText = live != null
+                ? (matches.Count == 1
+                    ? string.Format(CultureInfo.InvariantCulture, "совпало: {0}.exe · играет · {1:0}%", live.Process, live.Volume * 100)
+                    : string.Format(CultureInfo.InvariantCulture, "совпало: {0}.exe + ещё {1} · {2:0}%", live.Process, matches.Count - 1, live.Volume * 100))
+                : showsWildcard ? "шаблон · сейчас совпадений нет" : rule.Process + ".exe · не запущено";
             names.Children.Add(new TextBlock
             {
-                Text = live != null
-                    ? string.Format(CultureInfo.InvariantCulture, "{0}.exe · играет · {1:0}%", rule.Process, live.Volume * 100)
-                    : rule.Process + ".exe · не запущено",
+                Text = matchText,
                 FontSize = 11,
-                Foreground = (Brush)FindResource(live != null ? "Good" : "TextDim")
+                Foreground = (Brush)FindResource(live != null ? "Good" : showsWildcard ? "Amber" : "TextDim")
             });
             Grid.SetColumn(names, 1);
             grid.Children.Add(names);
@@ -762,7 +767,8 @@ public partial class MainWindow : Window
         foreach (var session in active)
         {
             var isSource = session.IsSource;
-            var isTarget = settings.Targets.Any(t => AudioDuckingEngine.IsProcessMatch(session.Process, t.Process));
+            var matchedRule = settings.Targets.FirstOrDefault(t => AudioDuckingEngine.IsProcessMatch(session.Process, t.Process));
+            var isTarget = matchedRule != null;
 
             var content = new StackPanel { Orientation = Orientation.Horizontal };
             var icon = AppVisuals.CreateIcon(session.Process, 24, 7);
@@ -775,9 +781,16 @@ public partial class MainWindow : Window
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(8, 0, 6, 0)
             });
+            var badgeText = isSource
+                ? "источник"
+                : isTarget
+                    ? (matchedRule!.Process.IndexOf('*') >= 0
+                        ? "в целях (" + matchedRule.Process + ")"
+                        : "в целях")
+                    : "+ в цели";
             content.Children.Add(new TextBlock
             {
-                Text = isSource ? "источник" : isTarget ? "в целях" : "+ в цели",
+                Text = badgeText,
                 FontSize = 10,
                 VerticalAlignment = VerticalAlignment.Center,
                 Foreground = (Brush)FindResource(isSource ? "Amber" : isTarget ? "Good" : "TextDim")

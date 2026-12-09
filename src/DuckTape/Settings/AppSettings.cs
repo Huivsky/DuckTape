@@ -30,6 +30,12 @@ public sealed class TargetRule
 
 public sealed class AppSettings
 {
+    /// <summary>Текущая версия схемы настроек. Повышается, когда нужна миграция старых файлов.</summary>
+    public const int CurrentVersion = 2;
+
+    /// <summary>Версия схемы в файле. 0 или 1 — до перехода на точное сопоставление процессов.</summary>
+    public int SettingsVersion { get; set; }
+
     public bool Enabled { get; set; } = true;
 
     /// <summary>Оставлено для совместимости со старыми settings.json. Актуальный список — <see cref="Sources"/>.</summary>
@@ -94,8 +100,52 @@ public sealed class AppSettings
         SourceProcess = Sources.Count > 0 ? Sources[0] : "";
     }
 
+    /// <summary>
+    /// Правила целей, записанные до перехода на точное сопоставление (версия &lt; 2).
+    /// Раньше имя сравнивалось двусторонним Contains, поэтому <c>opera</c> ловил <c>opera_gx</c>,
+    /// а <c>browser</c> — <c>YandexBrowser</c>. После ужесточения такие правила перестали работать,
+    /// поэтому при загрузке старого файла они заменяются эквивалентными шаблонами.
+    /// </summary>
+    private static readonly Dictionary<string, string> LegacyTargetUpgrades = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase)
+    {
+        ["opera"] = "opera*",
+        ["browser"] = "*browser*",
+        ["yandexmusic"] = "*yandexmusic*",
+        ["yandex"] = "*yandex*",
+        ["music"] = "*music*",
+        ["chrome"] = "chrome",      // точное имя и раньше было корректным — оставляем как есть
+        ["msedge"] = "msedge",
+        ["firefox"] = "firefox",
+        ["vlc"] = "vlc",
+    };
+
+    /// <summary>
+    /// Приводит правила целей из старого файла к шаблонам нового сопоставления.
+    /// Возвращает число изменённых правил. Чистая функция — проверяется тестом.
+    /// </summary>
+    public static int UpgradeLegacyTargets(List<TargetRule> targets)
+    {
+        if (targets == null || targets.Count == 0) return 0;
+        var changed = 0;
+        var seen = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+        foreach (var rule in targets)
+        {
+            var name = (rule.Process ?? "").Trim();
+            if (name.Length == 0 || name.IndexOf('*') >= 0) { seen.Add(name); continue; }
+            if (name.EndsWith(".exe", System.StringComparison.OrdinalIgnoreCase)) name = name[..^4];
+            if (!LegacyTargetUpgrades.TryGetValue(name, out var upgraded)) { seen.Add(name); continue; }
+            if (string.Equals(upgraded, rule.Process, System.StringComparison.OrdinalIgnoreCase)) { seen.Add(name); continue; }
+            // Не плодим дубликат, если нужный шаблон уже есть в списке.
+            if (targets.Any(t => string.Equals(t.Process, upgraded, System.StringComparison.OrdinalIgnoreCase)) || !seen.Add(upgraded)) continue;
+            rule.Process = upgraded;
+            changed++;
+        }
+        return changed;
+    }
+
     public AppSettings Clone() => new AppSettings
     {
+        SettingsVersion = SettingsVersion,
         Enabled = Enabled,
         SourceProcess = SourceProcess,
         Sources = new List<string>(Sources ?? new List<string>()),

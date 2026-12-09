@@ -16,6 +16,7 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
@@ -191,6 +192,8 @@ internal static class Program
         failures += RunTalkHoldTests();
         failures += RunProcessMatchTests();
         failures += RunUserVolumeTests();
+        failures += RunSettingsMigrationTests();
+        failures += RunReleaseCurveTests();
 
         Console.WriteLine(failures == 0 ? "RESULT: OK" : "RESULT: FAILED (" + failures + ")");
         return failures == 0 ? 0 : 1;
@@ -254,6 +257,22 @@ internal static class Program
             failures += Check("15. VoiceGate: при duty=0 фильтр выключен", fired >= 4, "срабатываний " + fired);
         }
 
+        // Холодный старт: одиночный системный звук Discord до 1,1 с после тишины не проходит.
+        {
+            var gate = new VoiceGate();
+            var t = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            var fired = Simulate(gate, ref t, tick, minSignal, duty, new string('0', 40) + new string('1', 22) + new string('0', 10));
+            failures += Check("16. VoiceGate: одиночный звук Discord 1,1 с после тишины отсекается", fired == 0, "срабатываний " + fired);
+        }
+
+        // Настоящая фраза после тишины длиннее 1,2 с всё равно открывает ворота.
+        {
+            var gate = new VoiceGate();
+            var t = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            var fired = Simulate(gate, ref t, tick, minSignal, duty, new string('0', 20) + new string('1', 40));
+            failures += Check("17. VoiceGate: фраза 2 с после тишины проходит", fired >= 15, "срабатываний " + fired);
+        }
+
         return failures;
     }
 
@@ -271,7 +290,7 @@ internal static class Program
             var released = false;
             for (var i = 0; i < 30; i++, t = t.AddMilliseconds(tick))
                 if (!hold.Update(false, t, 900)) released = true;
-            failures += Check("16. TalkHold: пауза 1,5 с внутри разговора не возвращает музыку", !released,
+            failures += Check("18. TalkHold: пауза 1,5 с внутри разговора не возвращает музыку", !released,
                 "активность " + Math.Round(hold.Activity * 100) + "%, hold " + Math.Round(hold.EffectiveHoldMs) + " мс");
         }
 
@@ -285,7 +304,7 @@ internal static class Program
             {
                 if (!hold.Update(false, t, 900)) { releasedAt = i * tick; break; }
             }
-            failures += Check("17. TalkHold: после настоящей тишины музыка возвращается", releasedAt is >= 1500 and <= 3500,
+            failures += Check("19. TalkHold: после настоящей тишины музыка возвращается", releasedAt is >= 1500 and <= 3500,
                 "через " + releasedAt + " мс");
         }
 
@@ -301,7 +320,7 @@ internal static class Program
             {
                 if (!hold.Update(false, t, 900)) { releasedAt = i * tick; break; }
             }
-            failures += Check("18. TalkHold: короткий сигнал не создаёт длинный хвост", releasedAt is >= 850 and <= 1200,
+            failures += Check("20. TalkHold: короткий сигнал не создаёт длинный хвост", releasedAt is >= 850 and <= 1200,
                 "через " + releasedAt + " мс");
         }
 
@@ -311,17 +330,17 @@ internal static class Program
     private static int RunProcessMatchTests()
     {
         var failures = 0;
-        failures += Check("19. ProcessMatch: точное имя без учёта .exe/регистра",
+        failures += Check("21. ProcessMatch: точное имя без учёта .exe/регистра",
             AudioDuckingEngine.IsProcessMatch("Spotify.exe", "spotify"), "Spotify.exe ↔ spotify");
-        failures += Check("20. ProcessMatch: точное правило не ловит похожий процесс",
+        failures += Check("22. ProcessMatch: точное правило не ловит похожий процесс",
             !AudioDuckingEngine.IsProcessMatch("vlc-helper", "vlc") &&
             !AudioDuckingEngine.IsProcessMatch("browser_broker", "browser") &&
             !AudioDuckingEngine.IsProcessMatch("chromedriver", "chrome"), "ложных совпадений нет");
-        failures += Check("21. ProcessMatch: явный wildcard работает в любой позиции",
+        failures += Check("23. ProcessMatch: явный wildcard работает в любой позиции",
             AudioDuckingEngine.IsProcessMatch("YandexMusic", "*music") &&
             AudioDuckingEngine.IsProcessMatch("opera_gx", "opera*") &&
             AudioDuckingEngine.IsProcessMatch("some-browser-helper", "*browser*"), "3 шаблона");
-        failures += Check("22. ProcessMatch: пустое правило и wildcard без совпадения безопасны",
+        failures += Check("24. ProcessMatch: пустое правило и wildcard без совпадения безопасны",
             !AudioDuckingEngine.IsProcessMatch("chrome", "") &&
             !AudioDuckingEngine.IsProcessMatch("chrome", "edge*") &&
             !AudioDuckingEngine.IsProcessMatch("", "*"), "ложных совпадений нет");
@@ -331,16 +350,45 @@ internal static class Program
     private static int RunUserVolumeTests()
     {
         var failures = 0;
-        failures += Check("23. UserVolume: собственная запись и дрожание не считаются ручными",
+        failures += Check("25. UserVolume: собственная запись и дрожание не считаются ручными",
             !AudioDuckingEngine.IsUserVolumeChange(0.20f, 0.20f) &&
             !AudioDuckingEngine.IsUserVolumeChange(0.20f, 0.219f) &&
             !AudioDuckingEngine.IsUserVolumeChange(0.20f, 0.181f), "допуск 3 п.п.");
-        failures += Check("24. UserVolume: сдвиг пользователя распознаётся в обе стороны",
+        failures += Check("26. UserVolume: сдвиг пользователя распознаётся в обе стороны",
             AudioDuckingEngine.IsUserVolumeChange(0.20f, 0.55f) &&
             AudioDuckingEngine.IsUserVolumeChange(0.80f, 0.40f), "±35 и −40 п.п.");
-        failures += Check("25. UserVolume: без собственной записи (NaN) ручного изменения нет",
+        failures += Check("27. UserVolume: без собственной записи (NaN) ручного изменения нет",
             !AudioDuckingEngine.IsUserVolumeChange(float.NaN, 0.55f) &&
             !AudioDuckingEngine.IsUserVolumeChange(0.20f, float.NaN), "NaN безопасен");
+        return failures;
+    }
+
+    private static int RunSettingsMigrationTests()
+    {
+        var failures = 0;
+        var targets = new List<TargetRule>
+        {
+            new() { Process = "opera" },
+            new() { Process = "browser.exe" },
+            new() { Process = "Spotify" },
+            new() { Process = "custom*" }
+        };
+        var changed = AppSettings.UpgradeLegacyTargets(targets);
+        failures += Check("28. Settings: старые широкие правила мигрируют в wildcard",
+            changed == 2 && targets[0].Process == "opera*" && targets[1].Process == "*browser*", "изменено " + changed);
+        failures += Check("29. Settings: точные и пользовательские шаблоны не меняются",
+            targets[2].Process == "Spotify" && targets[3].Process == "custom*", "Spotify/custom* целы");
+        return failures;
+    }
+
+    private static int RunReleaseCurveTests()
+    {
+        var failures = 0;
+        failures += Check("30. Release: короткий звук использует обычный возврат",
+            Math.Abs(AudioDuckingEngine.EffectiveReleaseMs(450, 0) - 450) < 0.01, "450 мс");
+        failures += Check("31. Release: после долгого разговора возврат мягче, но ограничен",
+            Math.Abs(AudioDuckingEngine.EffectiveReleaseMs(450, 1) - 1125) < 0.01 &&
+            Math.Abs(AudioDuckingEngine.EffectiveReleaseMs(450, 2) - 1125) < 0.01, "1125 мс");
         return failures;
     }
 

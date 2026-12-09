@@ -42,8 +42,19 @@ public sealed class VoiceGate
     /// </summary>
     public const double ReArmMs = 400;
 
+    /// <summary>
+    /// После долгой тишины первый сигнал должен прожить дольше обычного. Реальный замер Discord
+    /// показал одиночные звуки входа/выхода до 1,14 с; 1,2 с отсекают их. После подтверждённой
+    /// речи ворота остаются тёплыми, поэтому следующие фразы начинаются без этой задержки.
+    /// </summary>
+    public const double ColdStartMs = 1200;
+
+    /// <summary>Сколько после подтверждённого голоса разговор считается продолжающимся.</summary>
+    public const double ConversationWarmMs = 5000;
+
     private readonly Queue<Slice> _window = new Queue<Slice>();
-    private DateTime? _aboveSince;
+    private DateTime? _runSince;
+    private DateTime? _lastAboveAt;
     private DateTime? _lastVoiceAt;
     private DateTime? _lastSampleAt;
     private bool _lastSampleAbove;
@@ -68,7 +79,8 @@ public sealed class VoiceGate
     public void Reset()
     {
         _window.Clear();
-        _aboveSince = null;
+        _runSince = null;
+        _lastAboveAt = null;
         _lastVoiceAt = null;
         _lastSampleAt = null;
         _lastSampleAbove = false;
@@ -106,13 +118,27 @@ public sealed class VoiceGate
 
         if (!above)
         {
-            _aboveSince = null;
+            // Короткая пауза между словами (<= ReArmMs) не рвёт прогон активности; долгая — рвёт.
+            if (_lastAboveAt.HasValue && (now - _lastAboveAt.Value).TotalMilliseconds > ReArmMs)
+                _runSince = null;
             return false;
         }
 
-        _aboveSince ??= now;
-        var warm = _lastVoiceAt.HasValue && (now - _lastVoiceAt.Value).TotalMilliseconds <= ReArmMs;
-        if (!warm && (now - _aboveSince.Value).TotalMilliseconds < minSignalMs)
+        // Прогон активности: начинается при первом сигнале и продолжается через паузы короче ReArmMs.
+        // Так один непрерывный звук Discord и бугристая речь меряются одинаково — по возрасту прогона,
+        // а не по длине одного непрерывного куска, которого у настоящей речи почти не бывает.
+        if (!_runSince.HasValue ||
+            (_lastAboveAt.HasValue && (now - _lastAboveAt.Value).TotalMilliseconds > ReArmMs))
+            _runSince = now;
+        _lastAboveAt = now;
+
+        var sinceVoiceMs = _lastVoiceAt.HasValue ? (now - _lastVoiceAt.Value).TotalMilliseconds : double.PositiveInfinity;
+        var conversationWarm = sinceVoiceMs <= ConversationWarmMs;
+        // Холодный старт работает только вместе с фильтром плотности: duty=0 означает «без фильтров».
+        var requiredSignalMs = conversationWarm || dutyPercent <= 0
+            ? Math.Max(0, minSignalMs)
+            : Math.Max(ColdStartMs, minSignalMs);
+        if ((now - _runSince.Value).TotalMilliseconds < requiredSignalMs)
             return false;
 
         // Задержка начала приглушения при речи после тишины = WindowMs * dutyPercent / 100

@@ -39,7 +39,7 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBox x:Name="ManualBox" Text="" ToolTip="Имя процесса без .exe" />
+                        <TextBox x:Name="ManualBox" Text="" ToolTip="Имя без * — точное совпадение. * заменяет любой кусок имени, например opera*" />
                         <Button Grid.Column="1" Style="{StaticResource PrimaryButton}" Margin="10,0,0,0" Click="ManualChoose_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconPlus}" Fill="{StaticResource Bg}" Stretch="Uniform" Width="12" Height="12" Margin="0,0,7,0" /><TextBlock Text="Выбрать" Foreground="{StaticResource Bg}" FontWeight="Bold" FontSize="12" /></StackPanel></Button>
                     </Grid>
                     <TextBlock Text="Например: Discord, Telegram, chrome, YandexMusic. .exe писать не нужно." Style="{StaticResource Caption}" Margin="0,6,0,0" />
@@ -49,7 +49,7 @@
 
             <Border Grid.Row="2" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="20,14">
                 <Grid>
-                    <TextBlock x:Name="HintText" Text="Совет: лучше выбирать приложение из «Сейчас звучат», тогда имя процесса точно совпадёт." Style="{StaticResource Caption}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,150,0" />
+                    <TextBlock x:Name="HintText" Text="Совет: выбирайте приложение из списка. В ручном имени * заменяет любой кусок: opera* поймает opera_gx." Style="{StaticResource Caption}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,150,0" />
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button Content="Отмена" Style="{StaticResource GhostButton}" Click="Cancel_Click" />
                         <Button x:Name="ApplySourcesButton" Content="Готово" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Click="ApplySources_Click" Visibility="Collapsed" />

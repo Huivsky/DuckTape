@@ -48,6 +48,7 @@ public sealed class AudioDuckingEngine : IDisposable
     private bool _paused;
     private bool _isDucked;
     private double _duckAmount;
+    private double _conversationPeakActivity;
     private bool _pendingRestoreLoaded;
     private string _lastRestoreSignature = "";
     private DateTime _lastSnapshotSentAt = DateTime.MinValue;
@@ -139,6 +140,7 @@ public sealed class AudioDuckingEngine : IDisposable
             _lastRestoreSignature = "";
             SettingsStore.ClearRestorePoint();
             _duckAmount = 0;
+            _conversationPeakActivity = 0;
             _isDucked = false;
             _forceDuckUntil = DateTime.MinValue;
             ResetSignalGateLocked();
@@ -310,6 +312,8 @@ public sealed class AudioDuckingEngine : IDisposable
                 // TalkHold: растягивает удержание, пока идёт разговор,
                 // чтобы короткие паузы между фразами не вызывали скачки громкости.
                 var held = _talkHold.Update(voiceNow, now, settings.HoldMs);
+                if (voiceNow && _talkHold.Activity > _conversationPeakActivity)
+                    _conversationPeakActivity = _talkHold.Activity;
                 var forced = now <= _forceDuckUntil;
                 var shouldDuck = settings.Enabled && !_paused && activeTargets.Count > 0 && ((sourceFound && held) || forced);
 
@@ -419,7 +423,9 @@ public sealed class AudioDuckingEngine : IDisposable
         }
         else
         {
-            var release = Math.Max(20, settings.ReleaseMs);
+            // После полноценного разговора возвращаем музыку мягче. Одиночный звук почти не
+            // поднимает activity, поэтому для него остаётся обычный ReleaseMs.
+            var release = EffectiveReleaseMs(settings.ReleaseMs, _conversationPeakActivity);
             _duckAmount = Math.Max(0.0, _duckAmount - dtMs / release);
         }
 
@@ -431,6 +437,7 @@ public sealed class AudioDuckingEngine : IDisposable
         else if (_isDucked && before > 0 && _duckAmount <= 0.001)
         {
             _isDucked = false;
+            _conversationPeakActivity = 0;
             AddEventLocked("Музыка восстановлена");
         }
     }
@@ -506,6 +513,12 @@ public sealed class AudioDuckingEngine : IDisposable
     /// Отличается ли текущая громкость от того, что в последний раз записал DuckTape,
     /// настолько, что это точно ручное изменение. <c>NaN</c> означает «мы ещё ничего не писали».
     /// </summary>
+    /// <summary>Фактическое время возврата с учётом продолжительности разговора.</summary>
+    public static double EffectiveReleaseMs(int releaseMs, double conversationActivity)
+    {
+        return Math.Max(20, releaseMs) * (1.0 + Math.Clamp(conversationActivity, 0, 1) * 1.5);
+    }
+
     public static bool IsUserVolumeChange(float lastApplied, float current, float tolerance = UserChangeTolerance)
     {
         if (float.IsNaN(lastApplied) || float.IsNaN(current)) return false;

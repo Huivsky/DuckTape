@@ -63,6 +63,14 @@ public sealed class SettingsStore
                     else
                         loaded.SetSources(loaded.Sources);
 
+                    // Миграция правил целей: точное совпадение вместо двустороннего Contains (версия < 2).
+                    if (loaded.SettingsVersion < AppSettings.CurrentVersion)
+                    {
+                        AppSettings.UpgradeLegacyTargets(loaded.Targets);
+                        loaded.SettingsVersion = AppSettings.CurrentVersion;
+                        Log.Info("settings.migrate", "Правила целей обновлены до версии " + AppSettings.CurrentVersion);
+                    }
+
                     Current = loaded;
                 }
             }
@@ -81,6 +89,7 @@ public sealed class SettingsStore
             try
             {
                 Directory.CreateDirectory(Folder);
+                Current.SettingsVersion = AppSettings.CurrentVersion;
                 var tmp = SettingsPath + ".tmp";
                 File.WriteAllText(tmp, JsonSerializer.Serialize(Current, JsonOpts));
                 File.Copy(tmp, SettingsPath, true);
