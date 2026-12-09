@@ -12,6 +12,7 @@
     <Compile Include="..\..\src\DuckTape\Audio\*.cs" LinkBase="Audio" />
     <Compile Include="..\..\src\DuckTape\Settings\AppSettings.cs" LinkBase="Settings" />
     <Compile Include="..\..\src\DuckTape\Settings\SettingsStore.cs" LinkBase="Settings" />
+    <Compile Include="..\..\src\DuckTape\Diagnostics\Log.cs" LinkBase="Diagnostics" />
   </ItemGroup>
 
   <ItemGroup>

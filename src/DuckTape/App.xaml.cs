@@ -20,6 +20,7 @@ using System.Linq;
 using System.Threading;
 using System.Windows;
 using DuckTape.Audio;
+using DuckTape.Diagnostics;
 using DuckTape.Settings;
 using DuckTape.Tray;
 
@@ -42,6 +43,7 @@ public partial class App : Application
 
     private static void LogFatal(string stage, Exception ex)
     {
+        Log.Warn("fatal." + stage, ex);
         try
         {
             var dir = SettingsStore.Folder;
@@ -49,7 +51,7 @@ public partial class App : Application
             System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "crash.log"),
                 DateTime.Now.ToString("s") + " [" + stage + "] " + ex + Environment.NewLine);
         }
-        catch { }
+        catch { /* crash.log — последний рубеж, писать ошибку логирования уже некуда */ }
     }
 
     protected override void OnStartup(StartupEventArgs e)
@@ -114,7 +116,7 @@ public partial class App : Application
             _tray?.Dispose();
             Store.Save();
         }
-        catch { }
+        catch (Exception ex) { Log.Warn("app.exit", ex); }
         finally
         {
             _singleInstance?.Dispose();

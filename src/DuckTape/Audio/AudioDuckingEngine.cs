@@ -21,6 +21,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
+using DuckTape.Diagnostics;
 using DuckTape.Settings;
 using NAudio.CoreAudioApi;
 
@@ -57,6 +58,13 @@ public sealed class AudioDuckingEngine : IDisposable
     private const int ActivePeriodMs = 50;       // идёт приглушение или ручной duck
     private const int SourceIdlePeriodMs = 100;  // источник найден, но тишина
     private const int MissingPeriodMs = 500;     // источника нет
+
+    /// <summary>
+    /// Насколько громкость должна разойтись с последним значением, которое записал DuckTape,
+    /// чтобы считать это ручным вмешательством пользователя (3 процентных пункта).
+    /// Наши собственные записи квантуются с шагом 0,002, так что ложных срабатываний нет.
+    /// </summary>
+    public const float UserChangeTolerance = 0.03f;
 
     // Кэш сессий — обновляется раз в 2 с
     private List<CachedSession> _sessions = new List<CachedSession>();
@@ -126,6 +134,7 @@ public sealed class AudioDuckingEngine : IDisposable
         lock (_gate)
         {
             ApplyOriginalVolumesLocked();
+            ClearUserOverridesLocked();
             _originalVolumes.Clear();
             _lastRestoreSignature = "";
             SettingsStore.ClearRestorePoint();
@@ -144,6 +153,8 @@ public sealed class AudioDuckingEngine : IDisposable
             ResetSignalGateLocked();
             // Роли кэшируются, поэтому при смене источника или целей пересчитываем их сразу.
             foreach (var s in _sessions) AssignRole(s, settings);
+            // Пользователь поменял правила: прошлые «ручные» пометки больше ничего не значат.
+            ClearUserOverridesLocked();
             _lastSnapshotSentAt = DateTime.MinValue;
         }
     }
@@ -152,7 +163,8 @@ public sealed class AudioDuckingEngine : IDisposable
 
     private void SessionRefreshSafe()
     {
-        try { SessionRefresh(); } catch { }
+        try { SessionRefresh(); }
+        catch (Exception ex) { Log.Warn("audio.sessions", ex); }
     }
 
     private void SessionRefresh()
@@ -167,8 +179,9 @@ public sealed class AudioDuckingEngine : IDisposable
             device.AudioSessionManager.RefreshSessions();
             sc = device.AudioSessionManager.Sessions;
         }
-        catch
+        catch (Exception ex)
         {
+            Log.Warn("audio.device", ex);
             _cachedDevice = null; // устройство сменилось или пропало — переспросим на следующем тике
             _knownSessions.Clear();
             lock (_gate)
@@ -209,7 +222,7 @@ public sealed class AudioDuckingEngine : IDisposable
                     seen.Add(instanceId);
                 }
             }
-            catch { }
+            catch (Exception ex) { Log.Warn("audio.session-scan", ex); }
         }
 
         if (_knownSessions.Count != seen.Count)
@@ -237,7 +250,12 @@ public sealed class AudioDuckingEngine : IDisposable
 
     private void PeakTickSafe()
     {
-        try { PeakTick(); } catch (Exception ex) { lock (_gate) AddEventLocked("Ошибка: " + ex.GetType().Name); }
+        try { PeakTick(); }
+        catch (Exception ex)
+        {
+            Log.Warn("audio.tick", ex);
+            lock (_gate) AddEventLocked("Ошибка: " + ex.GetType().Name);
+        }
     }
 
     private void PeakTick()
@@ -428,6 +446,9 @@ public sealed class AudioDuckingEngine : IDisposable
                 _lastRestoreSignature = "";
                 SettingsStore.ClearRestorePoint();
             }
+            // Приглушение закончилось: снова можно управлять теми сессиями,
+            // громкость которых пользователь менял руками во время разговора.
+            ClearUserOverridesLocked();
             return;
         }
 
@@ -435,7 +456,22 @@ public sealed class AudioDuckingEngine : IDisposable
         {
             try
             {
+                if (s.UserOverride) continue;
+
                 var current = s.Control.SimpleAudioVolume.Volume;
+
+                // Пользователь (или сам плеер) подвинул ползунок, пока музыка приглушена.
+                // Его значение важнее нашего: перестаём трогать эту сессию до конца приглушения
+                // и не восстанавливаем поверх неё старый уровень.
+                if (IsUserVolumeChange(s.LastAppliedVolume, current))
+                {
+                    s.UserOverride = true;
+                    s.LastAppliedVolume = float.NaN;
+                    _originalVolumes.Remove(s.Key);
+                    AddEventLocked("Громкость " + s.ProcessName + " изменена вручную — не трогаю до конца приглушения");
+                    continue;
+                }
+
                 if (!_originalVolumes.TryGetValue(s.Key, out var original))
                 {
                     original = current;
@@ -452,7 +488,7 @@ public sealed class AudioDuckingEngine : IDisposable
                     s.LastAppliedVolume = newVolume;
                 }
             }
-            catch { }
+            catch (Exception ex) { Log.Warn("audio.apply-volume", ex); }
         }
 
         var stale = _originalVolumes.Keys.Where(k => !activeKeys.Contains(k)).ToList();
@@ -466,16 +502,33 @@ public sealed class AudioDuckingEngine : IDisposable
         }
     }
 
+    /// <summary>
+    /// Отличается ли текущая громкость от того, что в последний раз записал DuckTape,
+    /// настолько, что это точно ручное изменение. <c>NaN</c> означает «мы ещё ничего не писали».
+    /// </summary>
+    public static bool IsUserVolumeChange(float lastApplied, float current, float tolerance = UserChangeTolerance)
+    {
+        if (float.IsNaN(lastApplied) || float.IsNaN(current)) return false;
+        return Math.Abs(current - lastApplied) >= tolerance;
+    }
+
+    private void ClearUserOverridesLocked()
+    {
+        foreach (var s in _sessions) s.UserOverride = false;
+    }
+
     private void ApplyOriginalVolumesLocked()
     {
         foreach (var s in _sessions)
         {
             try
             {
-                if (_originalVolumes.TryGetValue(s.Key, out var vol))
+                // Сессию, которую пользователь подкрутил сам, восстанавливать нельзя:
+                // его значение затёрло бы наше «исходное».
+                if (!s.UserOverride && _originalVolumes.TryGetValue(s.Key, out var vol))
                     s.Control.SimpleAudioVolume.Volume = Math.Clamp(vol, 0f, 1f);
             }
-            catch { }
+            catch (Exception ex) { Log.Warn("audio.restore-volume", ex); }
             // Громкость вернули: следующее приглушение обязано записать значение заново.
             s.LastAppliedVolume = float.NaN;
         }
@@ -492,7 +545,7 @@ public sealed class AudioDuckingEngine : IDisposable
                 if (pending.TryGetValue(s.Key, out var vol))
                     s.Control.SimpleAudioVolume.Volume = Math.Clamp(vol, 0f, 1f);
             }
-            catch { }
+            catch (Exception ex) { Log.Warn("audio.pending-restore", ex); }
         }
         SettingsStore.ClearRestorePoint();
         AddEventLocked("Восстановлены уровни после прошлого запуска");
@@ -667,6 +720,9 @@ public sealed class AudioDuckingEngine : IDisposable
         public bool IsTarget { get; set; }
         public TargetRule? Rule { get; set; }
         public float LastAppliedVolume { get; set; } = float.NaN;
+
+        /// <summary>Пользователь сам менял громкость во время приглушения — не трогаем до отпускания.</summary>
+        public bool UserOverride { get; set; }
 
         public CachedSession(AudioSessionControl control, uint pid, string processName)
         {

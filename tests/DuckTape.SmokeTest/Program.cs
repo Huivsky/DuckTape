@@ -127,6 +127,42 @@ internal static class Program
             Thread.Sleep(1500);
             var afterCrash = childSession.SimpleAudioVolume.Volume;
             failures += Check("8. Восстановление после сбоя к 80%", Math.Abs(afterCrash - 0.80f) < 0.02f, Pct(afterCrash));
+
+            engine.Dispose();
+            engine = null;
+            Thread.Sleep(300);
+
+            // Ручное изменение громкости посреди приглушения: DuckTape обязан отступиться.
+            childSession.SimpleAudioVolume.Volume = 0.80f;
+            var store3 = new SettingsStore();
+            store3.Current.SourceProcess = self;
+            store3.Current.ThresholdPercent = 0;
+            store3.Current.MinSignalMs = 0;
+            store3.Current.VoiceDutyPercent = 0;
+            store3.Current.DuckLevelPercent = 20;
+            store3.Current.AttackMs = 120;
+            store3.Current.ReleaseMs = 300;
+            store3.Current.HoldMs = 300;
+            store3.Current.Targets.Clear();
+            store3.Current.Targets.Add(new TargetRule { Process = "powershell", Enabled = true });
+
+            engine = new AudioDuckingEngine(store3);
+            engine.Start();
+            Thread.Sleep(2500);
+            var beforeUser = childSession.SimpleAudioVolume.Volume;
+
+            childSession.SimpleAudioVolume.Volume = 0.55f; // пользователь подкрутил микшер
+            Thread.Sleep(1500);
+            var keptByUser = childSession.SimpleAudioVolume.Volume;
+            failures += Check("9. Ручная громкость не перезаписывается во время приглушения",
+                Math.Abs(keptByUser - 0.55f) < 0.03f, "было " + Pct(beforeUser) + ", стало " + Pct(keptByUser));
+
+            engine.Dispose();
+            engine = null;
+            Thread.Sleep(400);
+            var afterUserExit = childSession.SimpleAudioVolume.Volume;
+            failures += Check("10. При выходе ручное значение не затирается старым",
+                Math.Abs(afterUserExit - 0.55f) < 0.03f, Pct(afterUserExit));
         }
         catch (Exception ex)
         {
@@ -154,6 +190,7 @@ internal static class Program
         failures += RunVoiceGateTests();
         failures += RunTalkHoldTests();
         failures += RunProcessMatchTests();
+        failures += RunUserVolumeTests();
 
         Console.WriteLine(failures == 0 ? "RESULT: OK" : "RESULT: FAILED (" + failures + ")");
         return failures == 0 ? 0 : 1;
@@ -174,7 +211,7 @@ internal static class Program
             var gate = new VoiceGate();
             var t = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
             var fired = Simulate(gate, ref t, tick, minSignal, duty, "0000000000110000000000");
-            failures += Check("9. VoiceGate: щелчок 100 мс не считается голосом", fired == 0, "срабатываний " + fired);
+            failures += Check("11. VoiceGate: щелчок 100 мс не считается голосом", fired == 0, "срабатываний " + fired);
         }
 
         // Сценарий B: всплеск 300 мс после 1,5 с тишины (уведомление Discord) → не голос
@@ -185,7 +222,7 @@ internal static class Program
             var gate = new VoiceGate();
             var t = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
             var fired = Simulate(gate, ref t, tick, minSignal, duty, "000000000000000000000000000000111111000000000000");
-            failures += Check("10. VoiceGate: одиночный всплеск 300 мс даёт не более 1 тика", fired <= 1, "срабатываний " + fired);
+            failures += Check("12. VoiceGate: одиночный всплеск 300 мс даёт не более 1 тика", fired <= 1, "срабатываний " + fired);
         }
 
         // Сценарий C: редкие всплески 150 мс раз в секунду (пустой войс) → ноль срабатываний.
@@ -195,7 +232,7 @@ internal static class Program
             var pattern = "";
             for (var i = 0; i < 10; i++) pattern += "11100000000000000000"; // 150 мс сигнал + 850 мс тишина
             var fired = Simulate(gate, ref t, tick, minSignal, duty, pattern);
-            failures += Check("11. VoiceGate: редкие всплески 150 мс/с не глушат музыку", fired == 0, "срабатываний " + fired);
+            failures += Check("13. VoiceGate: редкие всплески 150 мс/с не глушат музыку", fired == 0, "срабатываний " + fired);
         }
 
         // Сценарий D: речь — 2 с почти непрерывного сигнала с паузами по 100 мс → срабатывает устойчиво.
@@ -206,7 +243,7 @@ internal static class Program
             for (var i = 0; i < 5; i++) pattern += "1111110011111111001111"; // паузы 100 мс внутри речи
             var fired = Simulate(gate, ref t, tick, minSignal, duty, pattern);
             var total = pattern.Length;
-            failures += Check("12. VoiceGate: речь с паузами проходит (>60% тиков)", fired > total * 0.6, "срабатываний " + fired + " из " + total);
+            failures += Check("14. VoiceGate: речь с паузами проходит (>60% тиков)", fired > total * 0.6, "срабатываний " + fired + " из " + total);
         }
 
         // Сценарий E: VoiceDutyPercent = 0 → поведение как раньше, одиночный всплеск 300 мс проходит.
@@ -214,7 +251,7 @@ internal static class Program
             var gate = new VoiceGate();
             var t = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
             var fired = Simulate(gate, ref t, tick, minSignal, 0, "0000000000111111000000");
-            failures += Check("13. VoiceGate: при duty=0 фильтр выключен", fired >= 4, "срабатываний " + fired);
+            failures += Check("15. VoiceGate: при duty=0 фильтр выключен", fired >= 4, "срабатываний " + fired);
         }
 
         return failures;
@@ -234,7 +271,7 @@ internal static class Program
             var released = false;
             for (var i = 0; i < 30; i++, t = t.AddMilliseconds(tick))
                 if (!hold.Update(false, t, 900)) released = true;
-            failures += Check("14. TalkHold: пауза 1,5 с внутри разговора не возвращает музыку", !released,
+            failures += Check("16. TalkHold: пауза 1,5 с внутри разговора не возвращает музыку", !released,
                 "активность " + Math.Round(hold.Activity * 100) + "%, hold " + Math.Round(hold.EffectiveHoldMs) + " мс");
         }
 
@@ -248,7 +285,7 @@ internal static class Program
             {
                 if (!hold.Update(false, t, 900)) { releasedAt = i * tick; break; }
             }
-            failures += Check("15. TalkHold: после настоящей тишины музыка возвращается", releasedAt is >= 1500 and <= 3500,
+            failures += Check("17. TalkHold: после настоящей тишины музыка возвращается", releasedAt is >= 1500 and <= 3500,
                 "через " + releasedAt + " мс");
         }
 
@@ -264,7 +301,7 @@ internal static class Program
             {
                 if (!hold.Update(false, t, 900)) { releasedAt = i * tick; break; }
             }
-            failures += Check("16. TalkHold: короткий сигнал не создаёт длинный хвост", releasedAt is >= 850 and <= 1200,
+            failures += Check("18. TalkHold: короткий сигнал не создаёт длинный хвост", releasedAt is >= 850 and <= 1200,
                 "через " + releasedAt + " мс");
         }
 
@@ -274,20 +311,36 @@ internal static class Program
     private static int RunProcessMatchTests()
     {
         var failures = 0;
-        failures += Check("17. ProcessMatch: точное имя без учёта .exe/регистра",
+        failures += Check("19. ProcessMatch: точное имя без учёта .exe/регистра",
             AudioDuckingEngine.IsProcessMatch("Spotify.exe", "spotify"), "Spotify.exe ↔ spotify");
-        failures += Check("18. ProcessMatch: точное правило не ловит похожий процесс",
+        failures += Check("20. ProcessMatch: точное правило не ловит похожий процесс",
             !AudioDuckingEngine.IsProcessMatch("vlc-helper", "vlc") &&
             !AudioDuckingEngine.IsProcessMatch("browser_broker", "browser") &&
             !AudioDuckingEngine.IsProcessMatch("chromedriver", "chrome"), "ложных совпадений нет");
-        failures += Check("19. ProcessMatch: явный wildcard работает в любой позиции",
+        failures += Check("21. ProcessMatch: явный wildcard работает в любой позиции",
             AudioDuckingEngine.IsProcessMatch("YandexMusic", "*music") &&
             AudioDuckingEngine.IsProcessMatch("opera_gx", "opera*") &&
             AudioDuckingEngine.IsProcessMatch("some-browser-helper", "*browser*"), "3 шаблона");
-        failures += Check("20. ProcessMatch: пустое правило и wildcard без совпадения безопасны",
+        failures += Check("22. ProcessMatch: пустое правило и wildcard без совпадения безопасны",
             !AudioDuckingEngine.IsProcessMatch("chrome", "") &&
             !AudioDuckingEngine.IsProcessMatch("chrome", "edge*") &&
             !AudioDuckingEngine.IsProcessMatch("", "*"), "ложных совпадений нет");
+        return failures;
+    }
+
+    private static int RunUserVolumeTests()
+    {
+        var failures = 0;
+        failures += Check("23. UserVolume: собственная запись и дрожание не считаются ручными",
+            !AudioDuckingEngine.IsUserVolumeChange(0.20f, 0.20f) &&
+            !AudioDuckingEngine.IsUserVolumeChange(0.20f, 0.219f) &&
+            !AudioDuckingEngine.IsUserVolumeChange(0.20f, 0.181f), "допуск 3 п.п.");
+        failures += Check("24. UserVolume: сдвиг пользователя распознаётся в обе стороны",
+            AudioDuckingEngine.IsUserVolumeChange(0.20f, 0.55f) &&
+            AudioDuckingEngine.IsUserVolumeChange(0.80f, 0.40f), "±35 и −40 п.п.");
+        failures += Check("25. UserVolume: без собственной записи (NaN) ручного изменения нет",
+            !AudioDuckingEngine.IsUserVolumeChange(float.NaN, 0.55f) &&
+            !AudioDuckingEngine.IsUserVolumeChange(0.20f, float.NaN), "NaN безопасен");
         return failures;
     }
 

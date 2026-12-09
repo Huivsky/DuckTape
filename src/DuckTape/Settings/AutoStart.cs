@@ -16,6 +16,7 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 using System;
+using DuckTape.Diagnostics;
 using Microsoft.Win32;
 
 namespace DuckTape.Settings;
@@ -32,26 +33,44 @@ public static class AutoStart
             using var key = Registry.CurrentUser.OpenSubKey(RunKey, false);
             return key?.GetValue(ValueName) != null;
         }
-        catch { return false; }
+        catch (Exception ex)
+        {
+            Log.Warn("autostart.read", ex);
+            return false;
+        }
     }
 
-    public static void Set(bool enabled)
+    /// <summary>Возвращает false, если запись в реестр не удалась — интерфейс обязан сказать об этом пользователю.</summary>
+    public static bool Set(bool enabled)
     {
         try
         {
             using var key = Registry.CurrentUser.CreateSubKey(RunKey, true);
-            if (key == null) return;
+            if (key == null)
+            {
+                Log.Warn("autostart.write", "ключ автозапуска недоступен");
+                return false;
+            }
             if (enabled)
             {
                 var exe = Environment.ProcessPath;
-                if (string.IsNullOrEmpty(exe)) return;
+                if (string.IsNullOrEmpty(exe))
+                {
+                    Log.Warn("autostart.write", "не удалось определить путь к exe");
+                    return false;
+                }
                 key.SetValue(ValueName, "\"" + exe + "\" --tray");
             }
             else if (key.GetValue(ValueName) != null)
             {
                 key.DeleteValue(ValueName, false);
             }
+            return true;
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Log.Warn("autostart.write", ex);
+            return false;
+        }
     }
 }

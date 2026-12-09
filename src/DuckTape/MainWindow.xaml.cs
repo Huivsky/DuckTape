@@ -25,6 +25,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using DuckTape.Audio;
+using DuckTape.Diagnostics;
 using DuckTape.Settings;
 using DuckTape.Ui;
 
@@ -930,7 +931,21 @@ public partial class MainWindow : Window
         }
         finally { _loading = false; }
 
-        SaveSetting(s => { s.AutoStart = on; AutoStart.Set(on); });
+        if (!AutoStart.Set(on))
+        {
+            MessageBox.Show("Не удалось изменить автозапуск. Подробности записаны в duck.log в папке настроек.",
+                "DuckTape", MessageBoxButton.OK, MessageBoxImage.Warning);
+            on = AutoStart.IsEnabled();
+            _loading = true;
+            try
+            {
+                if (QsAutostart != null) QsAutostart.IsChecked = on;
+                if (StAutostart != null) StAutostart.IsChecked = on;
+                if (PanelAutostart != null) PanelAutostart.IsChecked = on;
+            }
+            finally { _loading = false; }
+        }
+        SaveSetting(s => s.AutoStart = on);
     }
 
     private void Tray_Changed(object sender, RoutedEventArgs e)
@@ -1128,7 +1143,12 @@ public partial class MainWindow : Window
                 UseShellExecute = true
             });
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Log.Warn("ui.open-settings-folder", ex);
+            MessageBox.Show("Не удалось открыть папку настроек. Подробности записаны в duck.log.",
+                "DuckTape", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void ResetSettings_Click(object sender, RoutedEventArgs e)

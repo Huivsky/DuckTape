@@ -20,6 +20,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using DuckTape.Diagnostics;
 
 namespace DuckTape.Settings;
 
@@ -66,8 +67,9 @@ public sealed class SettingsStore
                 }
             }
         }
-        catch
+        catch (Exception ex)
         {
+            Log.Warn("settings.load", ex);
             Current = new AppSettings();
         }
     }
@@ -84,9 +86,9 @@ public sealed class SettingsStore
                 File.Copy(tmp, SettingsPath, true);
                 File.Delete(tmp);
             }
-            catch
+            catch (Exception ex)
             {
-                // настройки не критичны: молча продолжаем
+                Log.Warn("settings.save", ex);
             }
         }
     }
@@ -111,7 +113,7 @@ public sealed class SettingsStore
                 }
                 File.WriteAllText(RestorePath, JsonSerializer.Serialize(volumes, JsonOpts));
             }
-            catch { }
+            catch (Exception ex) { Log.Warn("settings.restore-write", ex); }
         }
     }
 
@@ -123,11 +125,16 @@ public sealed class SettingsStore
             var json = File.ReadAllText(RestorePath);
             return JsonSerializer.Deserialize<Dictionary<string, float>>(json, JsonOpts) ?? new Dictionary<string, float>();
         }
-        catch { return new Dictionary<string, float>(); }
+        catch (Exception ex)
+        {
+            Log.Warn("settings.restore-read", ex);
+            return new Dictionary<string, float>();
+        }
     }
 
     public static void ClearRestorePoint()
     {
-        try { if (File.Exists(RestorePath)) File.Delete(RestorePath); } catch { }
+        try { if (File.Exists(RestorePath)) File.Delete(RestorePath); }
+        catch (Exception ex) { Log.Warn("settings.restore-clear", ex); }
     }
 }

@@ -21,6 +21,7 @@ using System.Drawing.Drawing2D;
 using System.Windows;
 using System.Windows.Forms;
 using DuckTape.Audio;
+using DuckTape.Diagnostics;
 using DuckTape.Settings;
 using Application = System.Windows.Application;
 
@@ -157,7 +158,7 @@ public sealed class TrayIconHost : IDisposable
 
             _icon.Text = "DuckTape";
         }
-        catch { }
+        catch (Exception ex) { Log.Warn("tray.icon", ex); }
     }
 
     private static void StyleItem(ToolStripMenuItem item)
@@ -215,7 +216,7 @@ public sealed class TrayIconHost : IDisposable
             _window.Left = topLeft.X + Math.Max(0, (bottomRight.X - topLeft.X - width) / 2);
             _window.Top = topLeft.Y + Math.Max(0, (bottomRight.Y - topLeft.Y - height) / 2);
         }
-        catch { }
+        catch (Exception ex) { Log.Warn("tray.center-window", ex); }
     }
 
     private void ToggleWindow()
@@ -244,7 +245,7 @@ public sealed class TrayIconHost : IDisposable
                 return icon.ToBitmap();
             }
         }
-        catch { }
+        catch (Exception ex) { Log.Warn("tray.load-icon", ex); }
 
         // Запасной вариант, если ресурс не прочитался: янтарный круг.
         var fallback = new Bitmap(32, 32);
@@ -415,6 +416,6 @@ public sealed class TrayIconHost : IDisposable
             _errorIcon?.Dispose();
             _offIcon?.Dispose();
         }
-        catch { }
+        catch (Exception ex) { Log.Warn("tray.dispose", ex); }
     }
 }
