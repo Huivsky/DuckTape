@@ -114,6 +114,7 @@ public sealed class TrayIconHost : IDisposable
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Открыть DuckTape", null, (_, _) => RunOnUi(ShowWindow)));
         menu.Items.Add(new ToolStripMenuItem("Настройки", null, (_, _) => RunOnUi(() => { ShowWindow(); _window.OpenSettingsTab(); })));
+        menu.Items.Add(new ToolStripMenuItem("Открыть лог", null, (_, _) => Diagnostics.Log.TryOpen(out _)));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Выход", null, (_, _) => RunOnUi(App.RequestExit)));
 

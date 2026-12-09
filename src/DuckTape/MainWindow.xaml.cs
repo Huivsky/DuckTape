@@ -50,6 +50,7 @@ public partial class MainWindow : Window
     private DateTime _lastListRender = DateTime.MinValue;
     private DateTime _lastTargetsRender = DateTime.MinValue;
     private bool _mascotDucked;
+    private DateTime _musicSubFlashUntil = DateTime.MinValue;
 
     public MainWindow()
     {
@@ -278,12 +279,16 @@ public partial class MainWindow : Window
         SetMascot(snapshot);
 
         var targetCount = snapshot.Sessions.Count(s => s.IsTarget);
-        MusicSubText.Text = targetCount switch
+        // Не перезаписывать подпись, если показываем флэш от восстановления.
+        if (DateTime.UtcNow >= _musicSubFlashUntil)
         {
-            0 => "целей не слышно",
-            1 => AppVisuals.DisplayName(snapshot.Sessions.First(s => s.IsTarget).Process),
-            _ => targetCount + " приложения в эфире"
-        };
+            MusicSubText.Text = targetCount switch
+            {
+                0 => "целей не слышно",
+                1 => AppVisuals.DisplayName(snapshot.Sessions.First(s => s.IsTarget).Process),
+                _ => targetCount + " приложения в эфире"
+            };
+        }
 
         DeviceLabel.Text = string.IsNullOrWhiteSpace(snapshot.DeviceName)
             ? "Устройство: —"
@@ -1119,6 +1124,40 @@ public partial class MainWindow : Window
         SwitchPane(PaneApps);
     }
 
+    /// <summary>
+    /// «Вернуть звук» на карточке музыки: снимает приглушение прямо сейчас и возвращает
+    /// исходные уровни всем целям, не дожидаясь тишины в войсе.
+    /// </summary>
+    private void RestoreVolume_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _engine.RestoreNow();
+            FlashMusicSub("громкость возвращена");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("ui.restore-volume", ex);
+            MessageBox.Show("Не удалось вернуть громкость. Подробности записаны в duck.log.",
+                "DuckTape", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    /// <summary>Короткая подсветка подписи под «Музыкой», чтобы действие было заметно.</summary>
+    private void FlashMusicSub(string text)
+    {
+        _musicSubFlashUntil = DateTime.UtcNow.AddSeconds(2);
+        MusicSubText.Text = text;
+        MusicSubText.BeginAnimation(OpacityProperty, null);
+        MusicSubText.Opacity = 1;
+        var fade = new DoubleAnimation(0.35, 1, TimeSpan.FromMilliseconds(260))
+        {
+            AutoReverse = false,
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        MusicSubText.BeginAnimation(OpacityProperty, fade);
+    }
+
     private void OpenAdvanced_Click(object sender, RoutedEventArgs e)
     {
         if (_quickOpen) SetQuickPanel(false);
@@ -1161,6 +1200,15 @@ public partial class MainWindow : Window
             Log.Warn("ui.open-settings-folder", ex);
             MessageBox.Show("Не удалось открыть папку настроек. Подробности записаны в duck.log.",
                 "DuckTape", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void OpenLog_Click(object sender, RoutedEventArgs e)
+    {
+        if (!Log.TryOpen(out var error))
+        {
+            MessageBox.Show("Не удалось открыть duck.log: " + error, "DuckTape",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

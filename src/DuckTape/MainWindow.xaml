@@ -228,7 +228,10 @@
                                                     <TextBlock Text="Музыка" FontSize="13" FontWeight="SemiBold" />
                                                     <TextBlock x:Name="MusicSubText" Text="приложения-цели" Style="{StaticResource Caption}" />
                                                 </StackPanel>
-                                                <Button Content="Список" Style="{StaticResource GhostButton}" HorizontalAlignment="Right" Padding="8,5" Click="GotoApps_Click" Margin="8,0,0,0" />
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                    <Button Content="Вернуть звук" Style="{StaticResource GhostButton}" Padding="8,5" Click="RestoreVolume_Click" ToolTip="Немедленно восстановить исходную громкость всех приложений" />
+                                                    <Button Content="Список" Style="{StaticResource GhostButton}" Padding="8,5" Click="GotoApps_Click" Margin="8,0,0,0" />
+                                                </StackPanel>
                                             </StackPanel>
                                             <StackPanel x:Name="MusicVuPanel" Orientation="Horizontal" Height="96" Margin="0,16,0,6" HorizontalAlignment="Center" VerticalAlignment="Bottom" />
                                             <Border Height="1" Background="{StaticResource Line}" Margin="0,0,0,8" />
@@ -456,6 +459,7 @@
                                         </Border>
                                         <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                             <Button Style="{StaticResource GhostButton}" Click="OpenSettingsFolder_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconFolder}" Stroke="{StaticResource TextSoft}" StrokeThickness="1.7" StrokeLineJoin="Round" Stretch="Uniform" Width="13" Height="13" Margin="0,0,7,0" /><TextBlock Text="Открыть папку настроек" Foreground="{StaticResource TextSoft}" FontSize="12" FontWeight="SemiBold" /></StackPanel></Button>
+                                            <Button Style="{StaticResource GhostButton}" Click="OpenLog_Click" Margin="10,0,0,0" ToolTip="Открыть duck.log с ошибками и событиями DuckTape"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconActivity}" Stroke="{StaticResource TextSoft}" StrokeThickness="1.7" StrokeLineJoin="Round" Stretch="Uniform" Width="13" Height="13" Margin="0,0,7,0" /><TextBlock Text="Открыть лог" Foreground="{StaticResource TextSoft}" FontSize="12" FontWeight="SemiBold" /></StackPanel></Button>
                                             <Button Content="Сбросить настройки" Style="{StaticResource GhostButton}" Foreground="{StaticResource Danger}" BorderBrush="{StaticResource DangerSoft}" Margin="10,0,0,0" Click="ResetSettings_Click" />
                                         </StackPanel>
                                     </StackPanel>

@@ -81,6 +81,49 @@ public static class Log
         }
     }
 
+    /// <summary>
+    /// Открывает duck.log в программе по умолчанию для .log/.txt. Если файла ещё нет
+    /// (ошибок не было), создаёт его с одной строкой, чтобы пользователь не увидел «файл не найден».
+    /// </summary>
+    public static bool TryOpen(out string error)
+    {
+        error = "";
+        try
+        {
+            Directory.CreateDirectory(SettingsStore.Folder);
+            if (!File.Exists(FilePath))
+            {
+                File.AppendAllText(FilePath, DateTime.Now.ToString("s") + " [INFO] log: журнал создан, ошибок пока не было" + Environment.NewLine);
+            }
+
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = FilePath,
+                    UseShellExecute = true
+                });
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                // У .log нет ассоциации — открываем Блокнотом.
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "notepad.exe",
+                    Arguments = "\"" + FilePath + "\"",
+                    UseShellExecute = true
+                });
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            Warn("log.open", ex);
+            return false;
+        }
+    }
+
     private static string Describe(Exception ex)
     {
         var inner = ex.InnerException == null ? "" : " | inner: " + ex.InnerException.GetType().Name + ": " + ex.InnerException.Message;
