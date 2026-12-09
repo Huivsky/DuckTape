@@ -37,6 +37,7 @@ public sealed class AudioDuckingEngine : IDisposable
 
     private MMDeviceEnumerator? _enumerator;
     private MMDevice? _device;
+    private MMDevice? _captureDevice;
     private Timer? _peakTimer;    // 50 ms — только пики
     private Timer? _sessionTimer; // 2 s  — обновление списка сессий
 
@@ -72,6 +73,7 @@ public sealed class AudioDuckingEngine : IDisposable
     private readonly Dictionary<string, CachedSession> _knownSessions = new Dictionary<string, CachedSession>(StringComparer.OrdinalIgnoreCase);
     private MMDevice? _cachedDevice;
     private DateTime _deviceResolvedAt = DateTime.MinValue;
+    private DateTime _captureDeviceResolvedAt = DateTime.MinValue;
     private DateTime _sessionsRefreshedAt = DateTime.MinValue;
     private string _deviceName = "";
 
@@ -284,6 +286,21 @@ public sealed class AudioDuckingEngine : IDisposable
             {
                 var sourcePeak = 0f;
                 var sourceFound = false;
+                var microphoneMode = settings.TriggerMode == TriggerMode.Microphone;
+                if (microphoneMode)
+                {
+                    try
+                    {
+                        var microphone = GetCaptureDevice();
+                        sourceFound = true;
+                        sourcePeak = microphone.AudioMeterInformation.MasterPeakValue;
+                    }
+                    catch (Exception ex)
+                    {
+                        _captureDevice = null;
+                        Log.Warn("audio.microphone", ex);
+                    }
+                }
                 var activeTargets = new List<CachedSession>();
                 var activeTargetKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -291,7 +308,7 @@ public sealed class AudioDuckingEngine : IDisposable
                 // громкости читаются лишь для редкого UI-снапшота.
                 foreach (var s in _sessions)
                 {
-                    if (s.IsSource)
+                    if (!microphoneMode && s.IsSource)
                     {
                         sourceFound = true;
                         var peak = SafePeak(s.Control);
@@ -383,7 +400,7 @@ public sealed class AudioDuckingEngine : IDisposable
     // а не на каждом тике.
     private void AssignRole(CachedSession s, AppSettings settings)
     {
-        s.IsSource = settings.EffectiveSources.Any(source => IsProcessMatch(s.ProcessName, source));
+        s.IsSource = settings.TriggerMode == TriggerMode.VoiceApps && settings.EffectiveSources.Any(source => IsProcessMatch(s.ProcessName, source));
         s.Rule = FindTargetRule(settings, s.ProcessName);
         s.IsTarget = s.Rule != null && s.Rule.Enabled && !s.IsSource && s.Pid != _ownPid;
     }
@@ -580,6 +597,18 @@ public sealed class AudioDuckingEngine : IDisposable
     }
 
     // Устройство вывода кэшируется: переспрашиваем раз в 10 с или после ошибки.
+    private MMDevice GetCaptureDevice()
+    {
+        var now = DateTime.UtcNow;
+        if (_captureDevice != null && (now - _captureDeviceResolvedAt).TotalSeconds < 10)
+            return _captureDevice;
+
+        _enumerator ??= new MMDeviceEnumerator();
+        _captureDevice = _enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications);
+        _captureDeviceResolvedAt = now;
+        return _captureDevice;
+    }
+
     private MMDevice GetDevice()
     {
         var now = DateTime.UtcNow;
@@ -639,7 +668,7 @@ public sealed class AudioDuckingEngine : IDisposable
 
     private static TargetRule? FindTargetRule(AppSettings settings, string processName)
     {
-        return settings.Targets.FirstOrDefault(r => r.Enabled && IsProcessMatch(processName, r.Process));
+        return settings.ActiveTargets.FirstOrDefault(r => r.Enabled && IsProcessMatch(processName, r.Process));
     }
 
     /// <summary>

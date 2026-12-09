@@ -187,6 +187,8 @@ public partial class MainWindow : Window
             QsTray.IsChecked = StTray.IsChecked = PanelTray.IsChecked = s.CloseToTray;
             QsAutoAdd.IsChecked = AppsAutoAdd.IsChecked = PanelAutoAdd.IsChecked = s.AutoAddNewTargets;
             StStartMin.IsChecked = s.StartMinimized;
+            StMicrophoneMode.IsChecked = s.TriggerMode == TriggerMode.Microphone;
+            StInverseMode.IsChecked = s.InverseMode;
 
             AdvThreshold.Value = s.ThresholdPercent;
             AdvAttack.Value = s.AttackMs;
@@ -577,7 +579,7 @@ public partial class MainWindow : Window
         var active = snapshot?.Sessions ?? _lastSnapshot?.Sessions ?? new List<SessionInfo>();
         TapeTargetsPanel.Children.Clear();
 
-        var rules = settings.Targets.Where(t => t.Enabled)
+        var rules = settings.ActiveTargets.Where(t => t.Enabled)
             .OrderByDescending(t => active.Any(s => AudioDuckingEngine.IsProcessMatch(s.Process, t.Process)))
             .ThenBy(t => t.Process).Take(5).ToList();
 
@@ -640,7 +642,7 @@ public partial class MainWindow : Window
         MaybeAutoAddTargets(active);
 
         var rows = new List<UIElement>();
-        foreach (var rule in settings.Targets.OrderByDescending(t => t.Enabled).ThenBy(t => t.Process))
+        foreach (var rule in settings.ActiveTargets.OrderByDescending(t => t.Enabled).ThenBy(t => t.Process))
         {
             var matches = active.Where(s => AudioDuckingEngine.IsProcessMatch(s.Process, rule.Process)).ToList();
             var live = matches.FirstOrDefault();
@@ -772,7 +774,7 @@ public partial class MainWindow : Window
         foreach (var session in active)
         {
             var isSource = session.IsSource;
-            var matchedRule = settings.Targets.FirstOrDefault(t => AudioDuckingEngine.IsProcessMatch(session.Process, t.Process));
+            var matchedRule = settings.ActiveTargets.FirstOrDefault(t => AudioDuckingEngine.IsProcessMatch(session.Process, t.Process));
             var isTarget = matchedRule != null;
 
             var content = new StackPanel { Orientation = Orientation.Horizontal };
@@ -818,7 +820,7 @@ public partial class MainWindow : Window
     private void NowPlayingChip_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button b || b.Tag is not string process) return;
-        _settingsStore.Current.Targets.Add(new TargetRule { Process = process, Enabled = true });
+        _settingsStore.Current.ActiveTargets.Add(new TargetRule { Process = process, Enabled = true });
         _settingsStore.NotifyChanged();
         _lastTargetsRender = DateTime.MinValue;
         RenderTargets();
@@ -828,7 +830,8 @@ public partial class MainWindow : Window
     private void MaybeAutoAddTargets(IReadOnlyList<SessionInfo> sessions)
     {
         var settings = _settingsStore.Current;
-        if (!settings.AutoAddNewTargets || sessions.Count == 0) return;
+        // В инверсном режиме список игр собирается только вручную: белый список ниже про музыку и браузеры.
+        if (!settings.AutoAddNewTargets || settings.InverseMode || sessions.Count == 0) return;
 
         var candidates = new[] { "spotify", "yandex", "music", "chrome", "msedge", "firefox", "opera", "browser", "vlc", "aimp", "foobar" };
         var changed = false;
@@ -998,6 +1001,20 @@ public partial class MainWindow : Window
         SaveSetting(s => s.AutoAddNewTargets = on);
     }
 
+    private void Mode_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var microphone = StMicrophoneMode.IsChecked == true;
+        var inverse = StInverseMode.IsChecked == true;
+        SaveSetting(s =>
+        {
+            s.TriggerMode = microphone ? TriggerMode.Microphone : TriggerMode.VoiceApps;
+            s.InverseMode = inverse;
+        });
+        _lastTargetsRender = DateTime.MinValue;
+        ReloadFromSettings();
+    }
+
     private void StartMin_Changed(object sender, RoutedEventArgs e) =>
         SaveSetting(s => s.StartMinimized = StStartMin.IsChecked == true);
 
@@ -1087,9 +1104,9 @@ public partial class MainWindow : Window
         if (picker.ShowDialog() != true || string.IsNullOrWhiteSpace(picker.SelectedProcess)) return;
 
         var process = picker.SelectedProcess!;
-        if (!_settingsStore.Current.Targets.Any(t => AudioDuckingEngine.IsProcessMatch(process, t.Process)))
+        if (!_settingsStore.Current.ActiveTargets.Any(t => AudioDuckingEngine.IsProcessMatch(process, t.Process)))
         {
-            _settingsStore.Current.Targets.Add(new TargetRule { Process = process, Enabled = true });
+            _settingsStore.Current.ActiveTargets.Add(new TargetRule { Process = process, Enabled = true });
             _settingsStore.NotifyChanged();
         }
         _lastTargetsRender = DateTime.MinValue;
@@ -1101,7 +1118,7 @@ public partial class MainWindow : Window
     private void RemoveTarget_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button b || b.Tag is not TargetRule rule) return;
-        _settingsStore.Current.Targets.Remove(rule);
+        _settingsStore.Current.ActiveTargets.Remove(rule);
         _settingsStore.NotifyChanged();
         _lastTargetsRender = DateTime.MinValue;
         RenderTargets();
@@ -1229,6 +1246,8 @@ public partial class MainWindow : Window
         current.HoldMs = fresh.HoldMs;
         current.MinSignalMs = fresh.MinSignalMs;
         current.VoiceDutyPercent = fresh.VoiceDutyPercent;
+        current.TriggerMode = fresh.TriggerMode;
+        current.InverseMode = fresh.InverseMode;
         current.StartMinimized = fresh.StartMinimized;
         current.CloseToTray = fresh.CloseToTray;
         current.AutoAddNewTargets = fresh.AutoAddNewTargets;

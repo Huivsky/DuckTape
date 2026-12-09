@@ -28,6 +28,12 @@ public sealed class TargetRule
     public int? LevelPercent { get; set; }
 }
 
+public enum TriggerMode
+{
+    VoiceApps,
+    Microphone
+}
+
 public sealed class AppSettings
 {
     /// <summary>Текущая версия схемы настроек. Повышается, когда нужна миграция старых файлов.</summary>
@@ -53,6 +59,14 @@ public sealed class AppSettings
     /// <summary>Доля времени выше порога за последние 700 мс, нужная чтобы счесть сигнал голосом.
     /// Отсекает короткие звуки Discord (уведомления, вход/выход, клики) при пустом войсе. 0 — выключено.</summary>
     public int VoiceDutyPercent { get; set; } = 35;
+
+    /// <summary>Откуда брать сигнал: из приложений голосового чата или с микрофона.</summary>
+    public TriggerMode TriggerMode { get; set; } = TriggerMode.VoiceApps;
+
+    /// <summary>Инверсный режим использует отдельный список игр вместо музыкальных целей.</summary>
+    public bool InverseMode { get; set; }
+    public List<TargetRule> GameTargets { get; set; } = new List<TargetRule>();
+
     public bool StartMinimized { get; set; }
     public bool AutoStart { get; set; }
     public bool CloseToTray { get; set; } = true;
@@ -76,6 +90,17 @@ public sealed class AppSettings
         new TargetRule { Process = "foobar2000" },
         new TargetRule { Process = "vlc" },
     };
+
+    /// <summary>Список, который сейчас приглушается: игры в инверсном режиме, иначе музыка.</summary>
+    [JsonIgnore]
+    public List<TargetRule> ActiveTargets
+    {
+        get
+        {
+            if (!InverseMode) return Targets ??= DefaultTargets();
+            return GameTargets ??= new List<TargetRule>();
+        }
+    }
 
     /// <summary>Источники с учётом миграции со старого одиночного поля.</summary>
     [JsonIgnore]
@@ -156,6 +181,9 @@ public sealed class AppSettings
         HoldMs = HoldMs,
         MinSignalMs = MinSignalMs,
         VoiceDutyPercent = VoiceDutyPercent,
+        TriggerMode = TriggerMode,
+        InverseMode = InverseMode,
+        GameTargets = (GameTargets ?? new List<TargetRule>()).Select(t => new TargetRule { Process = t.Process, Enabled = t.Enabled, LevelPercent = t.LevelPercent }).ToList(),
         StartMinimized = StartMinimized,
         AutoStart = AutoStart,
         CloseToTray = CloseToTray,
