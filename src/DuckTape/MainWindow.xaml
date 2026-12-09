@@ -3,6 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="DuckTape" Height="660" Width="1180"
         MinHeight="580" MinWidth="980"
+        Icon="pack://application:,,,/Assets/DuckTape.ico"
+        ShowInTaskbar="True"
         Background="{StaticResource Bg}"
         WindowStyle="None" AllowsTransparency="True"
         WindowStartupLocation="CenterScreen"
