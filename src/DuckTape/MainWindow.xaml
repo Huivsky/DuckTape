@@ -432,11 +432,12 @@
 
                             <Border Style="{StaticResource Card}" Margin="0,0,0,14">
                                 <StackPanel>
-                                    <TextBlock Text="Горячие клавиши" Style="{StaticResource SectionTitle}" />
-                                    <TextBlock Text="Работают глобально. Нажмите поле и введите, например Ctrl+Alt+D." Style="{StaticResource Caption}" Margin="0,4,0,10" />
+                                    <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconKeyboard}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Горячие клавиши" Style="{StaticResource SectionTitle}" /></StackPanel>
+                                    <TextBlock Text="Работают во всей системе, даже когда окно спрятано в трей. Одна клавиша может выполнять несколько действий по порядку." Style="{StaticResource Caption}" Margin="0,3,0,10" TextWrapping="Wrap" />
                                     <StackPanel x:Name="HotkeysPanel" />
-                                    <Button Content="+ Добавить горячую клавишу" HorizontalAlignment="Left" Margin="0,8,0,0" Click="AddHotkey_Click" />
-                                    <TextBlock x:Name="HotkeyErrorText" Foreground="{StaticResource Danger}" Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" />
+                                    <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Margin="0,4,0,0" Click="AddHotkey_Click">
+                                        <StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconPlus}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="11" Height="11" Margin="0,0,7,0" /><TextBlock Text="Добавить горячую клавишу" /></StackPanel>
+                                    </Button>
                                 </StackPanel>
                             </Border>
 

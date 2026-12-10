@@ -199,6 +199,7 @@ internal static class Program
         failures += RunModeTests();
         failures += RunHotkeyAndLocTests();
         failures += RunIconTests();
+        failures += RunHotkeyModelTests();
 
         Console.WriteLine(failures == 0 ? "RESULT: OK" : "RESULT: FAILED (" + failures + ")");
         return failures == 0 ? 0 : 1;
@@ -510,6 +511,41 @@ internal static class Program
             catch (Exception ex) { where = "ошибка: " + ex.GetType().Name; }
             Console.WriteLine("INFO icon " + app + " -> " + where);
         }
+        return failures;
+    }
+
+    private static int RunHotkeyModelTests()
+    {
+        var failures = 0;
+
+        // Старый settings.json: одно поле Action. После загрузки — список Actions, а Action не пишется.
+        const string legacy = "{\"SettingsVersion\":2,\"Hotkeys\":[{\"Gesture\":\"Ctrl+Alt+D\",\"Action\":1,\"Enabled\":true},{\"Gesture\":\"Ctrl+Alt+M\",\"Actions\":[0,3]}]}";
+        var loaded = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(legacy)!;
+        var migrated = AppSettings.MigrateHotkeys(loaded.Hotkeys);
+        var json = System.Text.Json.JsonSerializer.Serialize(loaded);
+        var ok = migrated == 1
+                 && loaded.Hotkeys[0].Actions.Count == 1 && loaded.Hotkeys[0].Actions[0] == HotkeyAction.ForceDuck
+                 && loaded.Hotkeys[0].Action == null
+                 && loaded.Hotkeys[1].Actions.Count == 2
+                 && !json.Contains("\"Action\":", StringComparison.Ordinal);
+        failures += Check("44. Hotkey: миграция Action → Actions и запись без старого поля", ok, "перенесено " + migrated);
+
+        var done = new List<HotkeyAction>();
+        var executed = GlobalHotkeys.Execute(
+            new[] { HotkeyAction.TogglePause, HotkeyAction.OpenWindow, HotkeyAction.RestoreVolume },
+            a => { if (a == HotkeyAction.OpenWindow) throw new InvalidOperationException("сбой"); done.Add(a); });
+        failures += Check("45. Hotkey: несколько действий выполняются по порядку, сбой одного не мешает",
+            executed == 2 && done.Count == 2 && done[0] == HotkeyAction.TogglePause && done[1] == HotkeyAction.RestoreVolume,
+            string.Join(", ", done));
+
+        var a1 = new HotkeyBinding { Gesture = "Ctrl+Alt+D" };
+        var a2 = new HotkeyBinding { Gesture = "alt+ctrl+d" };
+        var a3 = new HotkeyBinding { Gesture = "D" };
+        var a4 = new HotkeyBinding { Gesture = "Ctrl+Alt+D", Enabled = false };
+        var errors = GlobalHotkeys.Validate(new[] { a1, a2, a3, a4 });
+        failures += Check("46. Hotkey: дубликат и клавиша без модификатора помечаются на своей привязке",
+            !errors.ContainsKey(a1) && errors.ContainsKey(a2) && errors.ContainsKey(a3) && !errors.ContainsKey(a4),
+            "ошибок " + errors.Count);
         return failures;
     }
 

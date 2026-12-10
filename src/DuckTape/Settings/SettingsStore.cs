@@ -64,12 +64,20 @@ public sealed class SettingsStore
                         loaded.SetSources(loaded.Sources);
 
                     // Миграция правил целей: точное совпадение вместо двустороннего Contains (версия < 2).
-                    if (loaded.SettingsVersion < AppSettings.CurrentVersion)
+                    if (loaded.SettingsVersion < 2)
                     {
                         AppSettings.UpgradeLegacyTargets(loaded.Targets);
-                        loaded.SettingsVersion = AppSettings.CurrentVersion;
-                        Log.Info("settings.migrate", "Правила целей обновлены до версии " + AppSettings.CurrentVersion);
+                        Log.Info("settings.migrate", "Правила целей обновлены до версии 2");
                     }
+
+                    // Горячая клавиша с одним действием → список действий (версия < 3). Поле Action
+                    // переносится при любой версии: файл мог быть отредактирован руками.
+                    loaded.Hotkeys ??= new List<HotkeyBinding>();
+                    var hotkeysMigrated = AppSettings.MigrateHotkeys(loaded.Hotkeys);
+                    if (hotkeysMigrated > 0)
+                        Log.Info("settings.migrate", "Горячие клавиши переведены на список действий: " + hotkeysMigrated);
+
+                    loaded.SettingsVersion = AppSettings.CurrentVersion;
 
                     Current = loaded;
                 }

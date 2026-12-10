@@ -47,16 +47,31 @@ public enum HotkeyAction
 public sealed class HotkeyBinding
 {
     public string Gesture { get; set; } = "Ctrl+Alt+D";
-    public HotkeyAction Action { get; set; } = HotkeyAction.TogglePause;
+
+    /// <summary>Действия, которые выполняются по порядку при нажатии. Пустой список — клавиша ничего не делает.</summary>
+    public List<HotkeyAction> Actions { get; set; } = new List<HotkeyAction>();
+
+    /// <summary>Одиночное действие из settings.json до версии 3. Читается только для миграции в <see cref="Actions"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HotkeyAction? Action { get; set; }
+
     public bool Enabled { get; set; } = true;
+
+    public HotkeyBinding Clone() => new HotkeyBinding
+    {
+        Gesture = Gesture,
+        Actions = new List<HotkeyAction>(Actions ?? new List<HotkeyAction>()),
+        Enabled = Enabled
+    };
 }
 
 public sealed class AppSettings
 {
     /// <summary>Текущая версия схемы настроек. Повышается, когда нужна миграция старых файлов.</summary>
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
-    /// <summary>Версия схемы в файле. 0 или 1 — до перехода на точное сопоставление процессов.</summary>
+    /// <summary>Версия схемы в файле. 0 или 1 — до перехода на точное сопоставление процессов,
+    /// 2 — горячая клавиша с одним действием (<see cref="HotkeyBinding.Action"/>).</summary>
     public int SettingsVersion { get; set; }
 
     public bool Enabled { get; set; } = true;
@@ -191,6 +206,29 @@ public sealed class AppSettings
         return changed;
     }
 
+    /// <summary>
+    /// Переносит старое одиночное <see cref="HotkeyBinding.Action"/> в список <see cref="HotkeyBinding.Actions"/>.
+    /// Возвращает число перенесённых привязок. Чистая функция — проверяется тестом.
+    /// </summary>
+    public static int MigrateHotkeys(List<HotkeyBinding>? hotkeys)
+    {
+        if (hotkeys == null) return 0;
+        var migrated = 0;
+        foreach (var h in hotkeys)
+        {
+            if (h == null) continue;
+            h.Actions ??= new List<HotkeyAction>();
+            if (h.Action.HasValue)
+            {
+                if (!h.Actions.Contains(h.Action.Value)) h.Actions.Insert(0, h.Action.Value);
+                h.Action = null;
+                migrated++;
+            }
+        }
+        hotkeys.RemoveAll(h => h == null);
+        return migrated;
+    }
+
     public AppSettings Clone() => new AppSettings
     {
         SettingsVersion = SettingsVersion,
@@ -207,7 +245,7 @@ public sealed class AppSettings
         TriggerMode = TriggerMode,
         InverseMode = InverseMode,
         GameTargets = (GameTargets ?? new List<TargetRule>()).Select(t => new TargetRule { Process = t.Process, Enabled = t.Enabled, LevelPercent = t.LevelPercent }).ToList(),
-        Hotkeys = (Hotkeys ?? new List<HotkeyBinding>()).Select(h => new HotkeyBinding { Gesture = h.Gesture, Action = h.Action, Enabled = h.Enabled }).ToList(),
+        Hotkeys = (Hotkeys ?? new List<HotkeyBinding>()).Select(h => h.Clone()).ToList(),
         StartMinimized = StartMinimized,
         AutoStart = AutoStart,
         CloseToTray = CloseToTray,

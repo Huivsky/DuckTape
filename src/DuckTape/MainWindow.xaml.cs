@@ -28,6 +28,7 @@ using DuckTape.Audio;
 using DuckTape.Diagnostics;
 using DuckTape.Settings;
 using DuckTape.Ui;
+using Path = System.Windows.Shapes.Path;
 
 namespace DuckTape;
 
@@ -62,6 +63,8 @@ public partial class MainWindow : Window
         InitializeComponent();
         _loading = false;
         WindowIcons.Attach(this);
+        // Окно ушло в фон или в трей посреди записи сочетания — запись отменяется, клавиши возвращаются.
+        Deactivated += (_, _) => StopHotkeyRecording(save: false);
 
         Loc.TranslateTree(this);
         Loc.LanguageChanged += OnLanguageChanged;
@@ -261,65 +264,312 @@ public partial class MainWindow : Window
         _ => action.ToString()
     };
 
+    private static string HotkeyActionIcon(HotkeyAction action) => action switch
+    {
+        HotkeyAction.TogglePause => "IconPause",
+        HotkeyAction.ForceDuck => "IconVolumeDown",
+        HotkeyAction.RestoreVolume => "IconVolumeUp",
+        HotkeyAction.OpenWindow => "IconWindow",
+        HotkeyAction.ToggleMicrophoneMode => "IconMic",
+        HotkeyAction.ToggleInverseMode => "IconSwap",
+        _ => "IconActivity"
+    };
+
+    // Привязка, для которой сейчас записывается новое сочетание (карточка с янтарной рамкой).
+    private HotkeyBinding? _recordingHotkey;
+    private TextBlock? _recordingPreview;
+    // Ошибка записи, которую ещё не сохранили (например, нажата клавиша без модификатора).
+    private readonly Dictionary<HotkeyBinding, string> _hotkeyDraftErrors = new();
+
+    private Path MakeIcon(string key, double size, string brush = "TextSoft") => new Path
+    {
+        Data = (Geometry)FindResource(key),
+        Fill = (Brush)FindResource(brush),
+        Stretch = Stretch.Uniform,
+        Width = size,
+        Height = size,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+
     private void RenderHotkeys()
     {
         if (HotkeysPanel == null) return;
         HotkeysPanel.Children.Clear();
         var list = _settingsStore.Current.Hotkeys ??= new List<HotkeyBinding>();
 
-        foreach (var binding in list.ToArray())
+        if (list.Count == 0)
         {
-            var row = new Grid { Margin = new Thickness(0, 3, 0, 3) };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(140) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var gesture = new TextBox
+            HotkeysPanel.Children.Add(new TextBlock
             {
-                Text = binding.Gesture,
-                Tag = binding,
-                Margin = new Thickness(0, 0, 8, 0),
-                IsReadOnly = true,
-                ToolTip = Loc.T("Нажмите нужную комбинацию, например Ctrl+Alt+D")
-            };
-            gesture.PreviewKeyDown += HotkeyGesture_KeyDown;
-
-            var action = new ComboBox { Tag = binding, Margin = new Thickness(0, 0, 8, 0) };
-            foreach (var value in Enum.GetValues<HotkeyAction>())
-            {
-                var item = new ComboBoxItem { Content = HotkeyActionName(value), Tag = value };
-                action.Items.Add(item);
-                if (value == binding.Action) action.SelectedItem = item;
-            }
-            action.SelectionChanged += HotkeyAction_Changed;
-
-            var remove = new Button { Content = "✕", Tag = binding, Width = 32, ToolTip = Loc.T("Удалить"), Style = (Style)FindResource("DangerIconButton") };
-            remove.Click += RemoveHotkey_Click;
-
-            Grid.SetColumn(gesture, 0);
-            Grid.SetColumn(action, 1);
-            Grid.SetColumn(remove, 2);
-            row.Children.Add(gesture);
-            row.Children.Add(action);
-            row.Children.Add(remove);
-            HotkeysPanel.Children.Add(row);
+                Text = Loc.T("Пока нет ни одной горячей клавиши."),
+                Style = (Style)FindResource("Caption"),
+                Margin = new Thickness(0, 0, 0, 8)
+            });
+            return;
         }
 
-        if (HotkeyErrorText != null) HotkeyErrorText.Text = list.Count == 0 ? "" : HotkeyErrorText.Text;
+        foreach (var binding in list.ToArray())
+            HotkeysPanel.Children.Add(BuildHotkeyCard(binding));
+    }
+
+    private string? HotkeyErrorFor(HotkeyBinding binding)
+    {
+        if (_hotkeyDraftErrors.TryGetValue(binding, out var draft)) return draft;
+        return App.LastHotkeyErrors.TryGetValue(binding, out var error) ? error : null;
+    }
+
+    private Border BuildHotkeyCard(HotkeyBinding binding)
+    {
+        var recording = ReferenceEquals(binding, _recordingHotkey);
+        var error = recording ? null : HotkeyErrorFor(binding);
+
+        var root = new StackPanel();
+
+        // Верхняя строка: клавиши-капсулы | «Изменить» | тумблер | удалить.
+        var top = new Grid();
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        FrameworkElement keys;
+        if (recording)
+        {
+            _recordingPreview = new TextBlock
+            {
+                Text = Loc.T("Нажмите сочетание… Esc — отмена"),
+                Foreground = (Brush)FindResource("Amber"),
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextWrapping = TextWrapping.Wrap
+            };
+            keys = _recordingPreview;
+        }
+        else
+        {
+            keys = BuildKeycaps(binding.Gesture);
+        }
+        top.Children.Add(keys);
+
+        var edit = new Button
+        {
+            Style = (Style)FindResource("GhostButton"),
+            Padding = new Thickness(9, 5, 11, 5),
+            Margin = new Thickness(10, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Tag = binding,
+            ToolTip = recording ? Loc.T("Отменить запись") : Loc.T("Записать новое сочетание")
+        };
+        var editContent = new StackPanel { Orientation = Orientation.Horizontal };
+        editContent.Children.Add(MakeIcon(recording ? "IconClose" : "IconEdit", 11));
+        editContent.Children.Add(new TextBlock { Text = recording ? Loc.T("Отмена") : Loc.T("Изменить"), Margin = new Thickness(6, 0, 0, 0) });
+        edit.Content = editContent;
+        edit.Click += EditHotkey_Click;
+        Grid.SetColumn(edit, 1);
+        top.Children.Add(edit);
+
+        var toggle = new CheckBox
+        {
+            Style = (Style)FindResource("Switch"),
+            IsChecked = binding.Enabled,
+            Tag = binding,
+            Margin = new Thickness(12, 0, 4, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = Loc.T("Включено")
+        };
+        toggle.Checked += HotkeyEnabled_Changed;
+        toggle.Unchecked += HotkeyEnabled_Changed;
+        Grid.SetColumn(toggle, 2);
+        top.Children.Add(toggle);
+
+        var remove = new Button
+        {
+            Style = (Style)FindResource("DangerIconButton"),
+            Content = new Path { Data = (Geometry)FindResource("IconClose"), Fill = (Brush)FindResource("Danger"), Stretch = Stretch.Uniform, Width = 11, Height = 11 },
+            Tag = binding,
+            Margin = new Thickness(4, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = Loc.T("Удалить горячую клавишу")
+        };
+        remove.Click += RemoveHotkey_Click;
+        Grid.SetColumn(remove, 3);
+        top.Children.Add(remove);
+        root.Children.Add(top);
+
+        // Действия: чипы с иконками и крестиком + «Добавить действие».
+        var actions = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+        var actionList = binding.Actions ??= new List<HotkeyAction>();
+        for (var i = 0; i < actionList.Count; i++)
+            actions.Children.Add(BuildActionChip(binding, i));
+
+        var add = new Button
+        {
+            Style = (Style)FindResource("GhostButton"),
+            Padding = new Thickness(9, 5, 11, 5),
+            Margin = new Thickness(0, 0, 6, 6),
+            Tag = binding,
+            IsEnabled = actionList.Count < Enum.GetValues<HotkeyAction>().Length
+        };
+        var addContent = new StackPanel { Orientation = Orientation.Horizontal };
+        addContent.Children.Add(MakeIcon("IconPlus", 10));
+        addContent.Children.Add(new TextBlock { Text = Loc.T("Добавить действие"), Margin = new Thickness(6, 0, 0, 0) });
+        add.Content = addContent;
+        add.Click += AddHotkeyAction_Click;
+        actions.Children.Add(add);
+        root.Children.Add(actions);
+
+        if (actionList.Count == 0 && error == null && !recording)
+        {
+            root.Children.Add(new TextBlock
+            {
+                Text = Loc.T("Добавьте хотя бы одно действие, иначе клавиша ничего не делает."),
+                Style = (Style)FindResource("Caption"),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 2, 0, 0)
+            });
+        }
+
+        if (error != null)
+        {
+            var errorRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+            errorRow.Children.Add(MakeIcon("IconClose", 9, "Danger"));
+            errorRow.Children.Add(new TextBlock
+            {
+                Text = error,
+                Foreground = (Brush)FindResource("Danger"),
+                FontSize = 11,
+                Margin = new Thickness(6, 0, 0, 0),
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            root.Children.Add(errorRow);
+        }
+
+        return new Border
+        {
+            Background = (Brush)FindResource(recording ? "AmberSoft" : "PanelDeep"),
+            BorderBrush = (Brush)FindResource(recording ? "Amber" : error != null ? "Danger" : "Line"),
+            BorderThickness = new Thickness(recording || error != null ? 1.5 : 1),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(14, 11, 10, 8),
+            Margin = new Thickness(0, 0, 0, 8),
+            Opacity = binding.Enabled || recording ? 1 : 0.62,
+            Child = root
+        };
+    }
+
+    private static string KeyLabel(string part) => part switch
+    {
+        "Ctrl" or "Alt" or "Shift" or "Win" => part,
+        _ when part.Length == 2 && part[0] == 'D' && char.IsDigit(part[1]) => part[1..],
+        _ when part.StartsWith("NumPad", StringComparison.Ordinal) => "Num " + part[6..],
+        "OemPlus" => "=", "OemMinus" => "-", "OemComma" => ",", "OemPeriod" => ".",
+        "Oem3" or "OemTilde" => "`", "Oem2" or "OemQuestion" => "/", "Oem5" or "OemPipe" => "\\",
+        "Oem1" or "OemSemicolon" => ";", "Oem7" or "OemQuotes" => "'",
+        "Oem4" or "OemOpenBrackets" => "[", "Oem6" or "OemCloseBrackets" => "]",
+        "Return" => "Enter", "Next" => "PgDn", "Prior" => "PgUp", "Capital" => "Caps",
+        "Snapshot" => "PrtSc", "Back" => "Backspace",
+        _ => part
+    };
+
+    private WrapPanel BuildKeycaps(string? gesture)
+    {
+        var panel = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+        var parts = (gesture ?? "").Split('+', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) parts = new[] { "—" };
+        foreach (var raw in parts)
+        {
+            var label = KeyLabel(raw.Trim());
+            panel.Children.Add(new Border
+            {
+                Style = (Style)FindResource("Keycap"),
+                Margin = new Thickness(0, 2, 5, 2),
+                Child = new TextBlock
+                {
+                    Text = label,
+                    FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                    FontSize = 11.5,
+                    FontWeight = FontWeights.SemiBold,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Foreground = (Brush)FindResource("Text")
+                }
+            });
+        }
+        return panel;
+    }
+
+    private Border BuildActionChip(HotkeyBinding binding, int index)
+    {
+        var action = binding.Actions[index];
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        if (binding.Actions.Count > 1)
+        {
+            row.Children.Add(new TextBlock
+            {
+                Text = (index + 1).ToString(CultureInfo.InvariantCulture),
+                Style = (Style)FindResource("Mono"),
+                Foreground = (Brush)FindResource("TextDim"),
+                Margin = new Thickness(0, 0, 7, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+        }
+        row.Children.Add(MakeIcon(HotkeyActionIcon(action), 13, "Amber"));
+        row.Children.Add(new TextBlock
+        {
+            Text = HotkeyActionName(action),
+            FontSize = 12,
+            Foreground = (Brush)FindResource("TextSoft"),
+            Margin = new Thickness(7, 0, 2, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        var remove = new Button
+        {
+            Style = (Style)FindResource("DangerIconButton"),
+            Width = 22,
+            Height = 22,
+            Padding = new Thickness(5),
+            Content = new Path { Data = (Geometry)FindResource("IconClose"), Fill = (Brush)FindResource("TextDim"), Stretch = Stretch.Uniform },
+            Tag = (binding, index),
+            ToolTip = Loc.T("Убрать действие"),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        remove.MouseEnter += (_, _) => { if (remove.Content is Path p) p.Fill = (Brush)FindResource("Danger"); };
+        remove.MouseLeave += (_, _) => { if (remove.Content is Path p) p.Fill = (Brush)FindResource("TextDim"); };
+        remove.Click += RemoveHotkeyAction_Click;
+        row.Children.Add(remove);
+
+        return new Border
+        {
+            Background = (Brush)FindResource("PanelSoft"),
+            BorderBrush = (Brush)FindResource("Line"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(9, 3, 3, 3),
+            Margin = new Thickness(0, 0, 6, 6),
+            Child = row
+        };
+    }
+
+    private void SaveHotkeys()
+    {
+        _settingsStore.NotifyChanged(); // App.OnSettingsChanged перерегистрирует клавиши
+        RenderHotkeys();
     }
 
     private void AddHotkey_Click(object sender, RoutedEventArgs e)
     {
+        StopHotkeyRecording(save: false);
         var list = _settingsStore.Current.Hotkeys ??= new List<HotkeyBinding>();
-        list.Add(new HotkeyBinding { Gesture = SuggestGesture(list), Action = HotkeyAction.TogglePause });
-        _settingsStore.NotifyChanged();
-        RenderHotkeys();
+        var binding = new HotkeyBinding { Gesture = SuggestGesture(list), Actions = new List<HotkeyAction> { HotkeyAction.TogglePause } };
+        list.Add(binding);
+        SaveHotkeys();
     }
 
     /// <summary>Подбирает свободную комбинацию, чтобы новая строка не дублировала существующую.</summary>
     private static string SuggestGesture(List<HotkeyBinding> list)
     {
-        foreach (var key in new[] { "D", "M", "R", "P", "K", "L" })
+        foreach (var key in new[] { "D", "M", "R", "P", "K", "L", "J", "U" })
         {
             var candidate = "Ctrl+Alt+" + key;
             if (!list.Any(h => string.Equals(h.Gesture, candidate, StringComparison.OrdinalIgnoreCase)))
@@ -331,28 +581,91 @@ public partial class MainWindow : Window
     private void RemoveHotkey_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: HotkeyBinding binding }) return;
+        if (ReferenceEquals(binding, _recordingHotkey)) StopHotkeyRecording(save: false);
+        _hotkeyDraftErrors.Remove(binding);
         _settingsStore.Current.Hotkeys?.Remove(binding);
-        _settingsStore.NotifyChanged();
+        SaveHotkeys();
+    }
+
+    private void HotkeyEnabled_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        if (sender is not CheckBox { Tag: HotkeyBinding binding } box) return;
+        binding.Enabled = box.IsChecked == true;
+        SaveHotkeys();
+    }
+
+    private void AddHotkeyAction_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: HotkeyBinding binding } button) return;
+        var menu = new ContextMenu { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var action in Enum.GetValues<HotkeyAction>())
+        {
+            if (binding.Actions.Contains(action)) continue;
+            var item = new MenuItem
+            {
+                Header = HotkeyActionName(action),
+                Icon = MakeIcon(HotkeyActionIcon(action), 14, "Amber"),
+                Tag = (binding, action)
+            };
+            item.Click += (_, _) =>
+            {
+                if (!binding.Actions.Contains(action)) binding.Actions.Add(action);
+                SaveHotkeys();
+            };
+            menu.Items.Add(item);
+        }
+        if (menu.Items.Count == 0) return;
+        menu.IsOpen = true;
+    }
+
+    private void RemoveHotkeyAction_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: (HotkeyBinding binding, int index) }) return;
+        if (index >= 0 && index < binding.Actions.Count) binding.Actions.RemoveAt(index);
+        SaveHotkeys();
+    }
+
+    private void EditHotkey_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: HotkeyBinding binding }) return;
+        if (ReferenceEquals(binding, _recordingHotkey))
+        {
+            StopHotkeyRecording(save: false);
+            return;
+        }
+        StopHotkeyRecording(save: false);
+        _recordingHotkey = binding;
+        _hotkeyDraftErrors.Remove(binding);
+        App.SuspendHotkeys(true);
+        PreviewKeyDown += RecordHotkey_PreviewKeyDown;
+        RenderHotkeys();
+        Keyboard.Focus(this);
+    }
+
+    private void StopHotkeyRecording(bool save)
+    {
+        if (_recordingHotkey == null) return;
+        PreviewKeyDown -= RecordHotkey_PreviewKeyDown;
+        _recordingHotkey = null;
+        _recordingPreview = null;
+        if (save) _settingsStore.NotifyChanged();
+        else App.SuspendHotkeys(false);
         RenderHotkeys();
     }
 
-    private void HotkeyAction_Changed(object sender, SelectionChangedEventArgs e)
+    private void RecordHotkey_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (_loading) return;
-        if (sender is not ComboBox { Tag: HotkeyBinding binding } box) return;
-        if (box.SelectedItem is not ComboBoxItem { Tag: HotkeyAction action }) return;
-        binding.Action = action;
-        _settingsStore.NotifyChanged();
-    }
-
-    private void HotkeyGesture_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (sender is not TextBox { Tag: HotkeyBinding binding } box) return;
+        var binding = _recordingHotkey;
+        if (binding == null) return;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         e.Handled = true;
 
-        if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt
-            or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return;
+        if (key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            StopHotkeyRecording(save: false);
+            return;
+        }
 
         var parts = new List<string>();
         var mods = Keyboard.Modifiers;
@@ -360,29 +673,41 @@ public partial class MainWindow : Window
         if (mods.HasFlag(ModifierKeys.Alt)) parts.Add("Alt");
         if (mods.HasFlag(ModifierKeys.Shift)) parts.Add("Shift");
         if (mods.HasFlag(ModifierKeys.Windows)) parts.Add("Win");
-        parts.Add(key.ToString());
 
+        if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt
+            or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin)
+        {
+            // Пока зажаты только модификаторы — показываем, что уже набрано.
+            if (_recordingPreview != null && parts.Count > 0)
+                _recordingPreview.Text = string.Join(" + ", parts) + " + …";
+            return;
+        }
+
+        parts.Add(key.ToString());
         if (!Tray.GlobalHotkeys.TryParse(string.Join("+", parts), out _, out _, out var normalized))
         {
-            if (HotkeyErrorText != null)
-                HotkeyErrorText.Text = Loc.T("Комбинация должна содержать Ctrl, Alt, Shift или Win.");
+            if (_recordingPreview != null)
+                _recordingPreview.Text = Loc.T("Нужна клавиша с Ctrl, Alt, Shift или Win. Esc — отмена");
+            return;
+        }
+
+        var duplicate = (_settingsStore.Current.Hotkeys ?? new List<HotkeyBinding>())
+            .Any(h => !ReferenceEquals(h, binding) && h.Enabled &&
+                      Tray.GlobalHotkeys.TryParse(h.Gesture, out _, out _, out var other) &&
+                      string.Equals(other, normalized, StringComparison.OrdinalIgnoreCase));
+        if (duplicate)
+        {
+            if (_recordingPreview != null)
+                _recordingPreview.Text = normalized + Loc.T(" уже назначено другой клавише. Esc — отмена");
             return;
         }
 
         binding.Gesture = normalized;
-        box.Text = normalized;
-        if (HotkeyErrorText != null) HotkeyErrorText.Text = "";
-        _settingsStore.NotifyChanged();
-        ShowHotkeyErrors();
+        StopHotkeyRecording(save: true);
     }
 
-    /// <summary>Показывает, если какая-то комбинация не зарегистрировалась (занята другой программой).</summary>
-    private void ShowHotkeyErrors()
-    {
-        if (HotkeyErrorText == null) return;
-        var errors = App.LastHotkeyErrors;
-        HotkeyErrorText.Text = errors.Count == 0 ? "" : string.Join("; ", errors);
-    }
+    /// <summary>Показывает ошибки регистрации на карточках (например, сочетание занято другой программой).</summary>
+    private void ShowHotkeyErrors() => RenderHotkeys();
 
     private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {

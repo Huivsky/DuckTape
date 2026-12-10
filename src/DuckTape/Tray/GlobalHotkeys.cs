@@ -48,7 +48,7 @@ public sealed class GlobalHotkeys : IDisposable
 
     private readonly Action<HotkeyAction> _onTriggered;
     private readonly HwndSource _source;
-    private readonly Dictionary<int, HotkeyAction> _registered = new();
+    private readonly Dictionary<int, List<HotkeyAction>> _registered = new();
     private int _nextId = 0xD0C0;
     private bool _disposed;
 
@@ -65,45 +65,65 @@ public sealed class GlobalHotkeys : IDisposable
     }
 
     /// <summary>
-    /// Перерегистрирует все комбинации. Возвращает описания тех, которые Windows
-    /// не отдала (заняты другой программой) или которые записаны неверно.
+    /// Перерегистрирует все включённые комбинации. Возвращает ошибку для каждой привязки, которую
+    /// Windows не отдала (занята системой или другой программой) или которая записана неверно.
     /// </summary>
-    public IReadOnlyList<string> Apply(IEnumerable<HotkeyBinding>? bindings)
+    public IReadOnlyDictionary<HotkeyBinding, string> Apply(IEnumerable<HotkeyBinding>? bindings)
     {
         UnregisterAll();
-        var errors = new List<string>();
-        if (bindings == null) return errors;
+        var list = (bindings ?? Array.Empty<HotkeyBinding>()).Where(b => b != null).ToList();
+        var errors = new Dictionary<HotkeyBinding, string>(Validate(list));
 
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var binding in bindings)
+        foreach (var binding in list)
         {
-            if (binding == null || !binding.Enabled) continue;
-
-            if (!TryParse(binding.Gesture, out var mods, out var vk, out var normalized))
-            {
-                errors.Add((string.IsNullOrWhiteSpace(binding.Gesture) ? "—" : binding.Gesture) +
-                           Loc.T(": нужна комбинация с Ctrl, Alt, Shift или Win"));
-                continue;
-            }
-
-            if (!seen.Add(normalized))
-            {
-                errors.Add(normalized + Loc.T(": комбинация уже используется"));
-                continue;
-            }
+            if (!binding.Enabled || errors.ContainsKey(binding)) continue;
+            if (binding.Actions == null || binding.Actions.Count == 0) continue; // нечего выполнять — и регистрировать незачем
+            if (!TryParse(binding.Gesture, out var mods, out var vk, out _)) continue;
 
             var id = _nextId++;
             if (RegisterHotKey(_source.Handle, id, mods | ModNoRepeat, vk))
-            {
-                _registered[id] = binding.Action;
-            }
+                _registered[id] = new List<HotkeyAction>(binding.Actions);
             else
-            {
-                errors.Add(normalized + Loc.T(": занята другой программой"));
-            }
+                errors[binding] = Loc.T("Занята системой или другой программой");
         }
 
         return errors;
+    }
+
+    /// <summary>
+    /// Ошибки записи без обращения к Windows: нет модификатора или мусор, повтор той же комбинации
+    /// у другой включённой привязки. Чистая логика — проверяется smoke-тестом.
+    /// </summary>
+    public static Dictionary<HotkeyBinding, string> Validate(IReadOnlyList<HotkeyBinding> bindings)
+    {
+        var errors = new Dictionary<HotkeyBinding, string>();
+        var owners = new Dictionary<string, HotkeyBinding>(StringComparer.OrdinalIgnoreCase);
+        foreach (var binding in bindings)
+        {
+            if (binding == null || !binding.Enabled) continue;
+            if (!TryParse(binding.Gesture, out _, out _, out var normalized))
+            {
+                errors[binding] = Loc.T("Нужна клавиша с Ctrl, Alt, Shift или Win");
+                continue;
+            }
+            if (owners.ContainsKey(normalized))
+                errors[binding] = Loc.T("Такое сочетание уже есть выше");
+            else
+                owners[normalized] = binding;
+        }
+        return errors;
+    }
+
+    /// <summary>Выполняет действия по порядку; сбой одного не мешает остальным. Возвращает число выполненных.</summary>
+    public static int Execute(IEnumerable<HotkeyAction> actions, Action<HotkeyAction> run)
+    {
+        var done = 0;
+        foreach (var action in actions)
+        {
+            try { run(action); done++; }
+            catch (Exception ex) { Log.Warn("hotkey.invoke", ex); }
+        }
+        return done;
     }
 
     public void UnregisterAll()
@@ -119,11 +139,10 @@ public sealed class GlobalHotkeys : IDisposable
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (msg != WmHotkey) return IntPtr.Zero;
-        if (!_registered.TryGetValue(wParam.ToInt32(), out var action)) return IntPtr.Zero;
+        if (!_registered.TryGetValue(wParam.ToInt32(), out var actions)) return IntPtr.Zero;
 
         handled = true;
-        try { _onTriggered(action); }
-        catch (Exception ex) { Log.Warn("hotkey.invoke", ex); }
+        Execute(actions, _onTriggered);
         return IntPtr.Zero;
     }
 

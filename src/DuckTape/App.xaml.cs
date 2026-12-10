@@ -37,9 +37,23 @@ public partial class App : Application
     public static AudioDuckingEngine? Engine { get; private set; }
     public static bool IsExiting { get; private set; }
 
-    /// <summary>Ошибки последней регистрации горячих клавиш — их показывает вкладка «Настройки».</summary>
-    public static System.Collections.Generic.IReadOnlyList<string> LastHotkeyErrors { get; private set; } =
-        System.Array.Empty<string>();
+    /// <summary>Ошибки последней регистрации горячих клавиш по привязкам — их показывают карточки в «Настройках».</summary>
+    public static System.Collections.Generic.IReadOnlyDictionary<HotkeyBinding, string> LastHotkeyErrors { get; private set; } =
+        new System.Collections.Generic.Dictionary<HotkeyBinding, string>();
+
+    private static App? Instance => Current as App;
+
+    /// <summary>
+    /// Пока пользователь записывает новое сочетание, глобальные клавиши сняты: иначе нажатие уже
+    /// занятой DuckTape комбинации ушло бы в WM_HOTKEY и не дошло до окна.
+    /// </summary>
+    public static void SuspendHotkeys(bool suspend)
+    {
+        var app = Instance;
+        if (app?._hotkeys == null) return;
+        if (suspend) app._hotkeys.UnregisterAll();
+        else app.ApplyHotkeys();
+    }
 
     public static void RequestExit()
     {
@@ -137,8 +151,8 @@ public partial class App : Application
         if (_hotkeys == null) return;
         var errors = _hotkeys.Apply(Store.Current.Hotkeys);
         LastHotkeyErrors = errors;
-        foreach (var error in errors)
-            Log.Warn("hotkey.register", error);
+        foreach (var pair in errors)
+            Log.Warn("hotkey.register", pair.Key.Gesture + ": " + pair.Value);
     }
 
     private static void ExecuteHotkey(HotkeyAction action, MainWindow window)
