@@ -61,6 +61,7 @@ public partial class MainWindow : Window
         _engine = App.Engine ?? throw new InvalidOperationException("Audio engine is not started");
         InitializeComponent();
         _loading = false;
+        WindowIcons.Attach(this);
 
         Loc.TranslateTree(this);
         Loc.LanguageChanged += OnLanguageChanged;

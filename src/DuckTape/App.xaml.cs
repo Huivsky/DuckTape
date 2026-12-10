@@ -81,8 +81,17 @@ public partial class App : Application
         }
     }
 
+    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
+
+    /// <summary>Идентификатор приложения для панели задач и доков: окна DuckTape группируются под одной иконкой.</summary>
+    public const string AppUserModelId = "Hoovsky.DuckTape";
+
     private void StartupCore(StartupEventArgs e)
     {
+        // До создания любых окон, иначе Windows успеет привязать их к неявному ID процесса.
+        try { SetCurrentProcessExplicitAppUserModelID(AppUserModelId); }
+        catch (Exception ex) { Log.Warn("app.aumid", ex); }
 
         _singleInstance = new Mutex(true, "DuckTape.SingleInstance.v1", out var created);
         if (!created)
@@ -101,6 +110,9 @@ public partial class App : Application
 
         var window = new MainWindow();
         MainWindow = window;
+        // HWND создаётся сразу, даже при старте в трей: иконки окна и класса выставляются заранее,
+        // и док, который смотрит на окна процесса, видит DuckTape с первого показа.
+        new System.Windows.Interop.WindowInteropHelper(window).EnsureHandle();
 
         _tray = new TrayIconHost(window, Engine, Store);
         _hotkeys = new GlobalHotkeys(action => Dispatcher.Invoke(() => ExecuteHotkey(action, window)));
