@@ -218,13 +218,11 @@ DuckTape/
 ├─ design/concepts/              HTML-макеты интерфейса
 ├─ design/icons/                 исходники и сборка ICO
 ├─ design/shots/                 контрольные снимки UI
-├─ docs/                         продуктовые и дизайн-документы
+├─ docs/                         контекст, правила, цели и продуктовые документы
 ├─ tools/shot-ui.ps1             автоматизация UI-снимков
 ├─ README.md                     руководство пользователя и разработчика
 ├─ LICENSE                       текст GNU GPL версии 3
 ├─ THIRD-PARTY-NOTICES.md        лицензии сторонних компонентов
-├─ PROJECT_CONTEXT.md            полный контекст для продолжения работы
-├─ WORK_RULES.md                 обязательный процесс работы над проектом
 └─ DuckTape.slnx                 решение основного приложения
 ```
 
@@ -257,8 +255,9 @@ DuckTape/
 
 ## Документы проекта
 
-- [`PROJECT_CONTEXT.md`](PROJECT_CONTEXT.md) — технический контекст, решения и текущее состояние для следующего разработчика или модели.
-- [`WORK_RULES.md`](WORK_RULES.md) — обязательные правила внесения изменений и критерии готовности.
+- [`docs/PROJECT_CONTEXT.md`](docs/PROJECT_CONTEXT.md) — технический контекст, решения и текущее состояние для следующего разработчика или модели.
+- [`docs/WORK_RULES.md`](docs/WORK_RULES.md) — обязательные правила внесения изменений и критерии готовности.
+- [`docs/GOALS.md`](docs/GOALS.md) — цели и открытые пункты до релиза.
 - [`docs/PRODUCT-CONCEPT.md`](docs/PRODUCT-CONCEPT.md) — ранняя продуктовая концепция.
 - [`docs/REDESIGN-PLAN.md`](docs/REDESIGN-PLAN.md) — история редизайна; фактический код имеет приоритет при расхождениях.
 - [`docs/MONETIZATION.md`](docs/MONETIZATION.md) — план монетизации без закрытия кода и искусственных Pro-тарифов.
