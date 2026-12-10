@@ -16,10 +16,11 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -30,15 +31,14 @@ using DuckTape.Audio;
 namespace DuckTape.Ui;
 
 /// <summary>
-/// Иконки и цвета приложений: сначала пытаемся взять настоящую иконку .exe,
-/// иначе рисуем цветную плитку с буквой.
+/// Иконки и цвета приложений: настоящая иконка .exe (запущенного или установленного),
+/// иначе вшитый логотип, иначе цветная плитка с буквой.
 /// </summary>
 public static class AppVisuals
 {
     private static readonly Dictionary<string, ImageSource?> IconCache = new(StringComparer.OrdinalIgnoreCase);
-    // Когда процесс не запущен, иконки нет. Запоминаем это ненадолго, чтобы после запуска приложения иконка появилась.
+    // Exe не нашёлся: запоминаем на MissTtl, чтобы не искать на каждой перерисовке, но заметить запуск приложения.
     private static readonly Dictionary<string, DateTime> MissUntil = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly TimeSpan MissTtl = TimeSpan.FromSeconds(15);
 
     private static readonly Dictionary<string, (string Color, string Letter, string Title)> Known =
         new(StringComparer.OrdinalIgnoreCase)
@@ -52,7 +52,7 @@ public static class AppVisuals
             ["firefox"] = ("#E66000", "F", "Firefox"),
             ["opera"] = ("#FF1B2D", "O", "Opera"),
             ["browser"] = ("#FFCC00", "Я", "Яндекс Браузер"),
-            ["vlc"] = ("#FF8A19", "▶", "VLC"),
+            ["vlc"] = ("#FF8A19", "V", "VLC"),
             ["aimp"] = ("#2B3B55", "A", "AIMP"),
             ["foobar2000"] = ("#3A424D", "f", "foobar2000"),
             ["telegram"] = ("#269ED9", "T", "Telegram"),
@@ -61,6 +61,7 @@ public static class AppVisuals
             ["teams"] = ("#5B5FC7", "T", "Microsoft Teams"),
             ["skype"] = ("#00AFF0", "S", "Skype"),
             ["ts3client_win64"] = ("#2580C3", "TS", "TeamSpeak"),
+            ["teamspeak"] = ("#2580C3", "TS", "TeamSpeak"),
             ["steam"] = ("#3A424D", "S", "Steam"),
         };
 
@@ -108,78 +109,83 @@ public static class AppVisuals
         return name.Length == 0 ? "?" : name.Substring(0, 1).ToUpperInvariant();
     }
 
-    /// <summary>
-    /// Настоящая иконка .exe запущенного процесса, если её удалось достать.
-    /// Правило с <c>*</c> (например <c>opera*</c>) разрешается в первый реально запущенный подходящий процесс.
-    /// </summary>
-    public static ImageSource? TryGetProcessIcon(string processName)
+    // ─── Фоновый поиск иконок ─────────────────────────────────────────────
+    // Порядок: exe запущенного процесса → установленный exe → вшитый логотип → плитка с буквой.
+    // Поиск идёт на отдельном STA-потоке (ярлыки и shell-иконки — COM), UI сразу получает
+    // запасной вариант и обновляется, когда настоящая иконка найдена.
+
+    private static readonly Dictionary<string, List<WeakReference<Border>>> Waiting = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> InFlight = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly BlockingCollection<string> Queue = new();
+    private static Thread? _worker;
+
+    /// <summary>Сколько ждать перед повторным поиском, если exe не нашёлся ни среди запущенных, ни среди установленных.</summary>
+    private static readonly TimeSpan MissTtl = TimeSpan.FromSeconds(60);
+
+    /// <summary>Уже найденная настоящая иконка exe или <c>null</c>. Не ищет и не блокирует.</summary>
+    public static ImageSource? TryGetCachedIcon(string processName)
     {
         if (string.IsNullOrWhiteSpace(processName)) return null;
-        lock (IconCache)
-        {
-            if (IconCache.TryGetValue(processName, out var cached)) return cached;
-            if (MissUntil.TryGetValue(processName, out var until) && DateTime.UtcNow < until) return null;
-        }
-
-        ImageSource? result = null;
-        try
-        {
-            foreach (var path in ResolveExecutablePaths(processName))
-            {
-                result = LoadIconFromFile(path);
-                if (result != null) break;
-            }
-        }
-        catch { }
-
-        lock (IconCache)
-        {
-            if (result != null)
-            {
-                IconCache[processName] = result;
-                MissUntil.Remove(processName);
-            }
-            else
-            {
-                MissUntil[processName] = DateTime.UtcNow + MissTtl;
-            }
-        }
-        return result;
+        lock (IconCache) return IconCache.TryGetValue(processName, out var cached) ? cached : null;
     }
 
-    /// <summary>Пути к .exe запущенных процессов, подходящих под имя или шаблон.</summary>
-    private static IEnumerable<string> ResolveExecutablePaths(string nameOrPattern)
+    private static void RequestIcon(string processName, Border host)
     {
-        var isPattern = nameOrPattern.IndexOf('*') >= 0;
-        Process[] processes;
-        try
+        lock (IconCache)
         {
-            processes = isPattern
-                ? Process.GetProcesses()
-                : Process.GetProcessesByName(Trim(nameOrPattern));
-        }
-        catch { yield break; }
+            if (!Waiting.TryGetValue(processName, out var list)) Waiting[processName] = list = new List<WeakReference<Border>>();
+            list.RemoveAll(w => !w.TryGetTarget(out _));
+            list.Add(new WeakReference<Border>(host));
 
-        var paths = new List<string>();
-        foreach (var p in processes)
+            if (InFlight.Contains(processName)) return;
+            if (MissUntil.TryGetValue(processName, out var until) && DateTime.UtcNow < until) return;
+            InFlight.Add(processName);
+            if (_worker == null)
+            {
+                _worker = new Thread(WorkerLoop) { IsBackground = true, Name = "DuckTape.Icons", Priority = ThreadPriority.BelowNormal };
+                _worker.SetApartmentState(ApartmentState.STA);
+                _worker.Start();
+            }
+        }
+        Queue.Add(processName);
+    }
+
+    private static void WorkerLoop()
+    {
+        foreach (var name in Queue.GetConsumingEnumerable())
         {
+            ImageSource? icon = null;
             try
             {
-                if (isPattern && !AudioDuckingEngine.IsProcessMatch(p.ProcessName, nameOrPattern)) continue;
-                var path = p.MainModule?.FileName;
-                if (!string.IsNullOrEmpty(path)) paths.Add(path!);
+                var path = AppIconLocator.FindRunningExe(name) ?? AppIconLocator.FindInstalledExe(name);
+                if (path != null) icon = LoadIconFromFile(path);
             }
-            catch { }
-            finally { try { p.Dispose(); } catch { } }
+            catch (Exception ex) { Diagnostics.Log.Warn("ui.icon-lookup", ex); }
+
+            var hosts = new List<Border>();
+            lock (IconCache)
+            {
+                InFlight.Remove(name);
+                if (icon != null)
+                {
+                    IconCache[name] = icon;
+                    MissUntil.Remove(name);
+                    if (Waiting.TryGetValue(name, out var list))
+                    {
+                        foreach (var w in list) if (w.TryGetTarget(out var b)) hosts.Add(b);
+                        Waiting.Remove(name);
+                    }
+                }
+                else
+                {
+                    MissUntil[name] = DateTime.UtcNow + MissTtl;
+                }
+            }
+
+            if (icon == null) continue;
+            foreach (var host in hosts)
+                host.Dispatcher.BeginInvoke(new Action(() => ShowImage(host, icon)));
         }
-
-        foreach (var path in paths.Distinct(StringComparer.OrdinalIgnoreCase)) yield return path;
-    }
-
-    private static string Trim(string v)
-    {
-        v = v.Trim();
-        return v.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? v[..^4] : v;
     }
 
     /// <summary>Крупная иконка файла: сначала jumbo из shell (до 256 px), иначе обычные 32 px.</summary>
@@ -302,43 +308,67 @@ public static class AppVisuals
         catch { return true; }
     }
 
-    /// <summary>Квадратная иконка приложения: настоящая или цветная плитка с буквой.</summary>
+    /// <summary>
+    /// Квадратная иконка приложения. Если настоящая иконка ещё не найдена, сразу показывается вшитый
+    /// логотип или плитка с буквой, а поиск exe уходит в фон и подменяет содержимое, когда закончит.
+    /// </summary>
     public static FrameworkElement CreateIcon(string process, double size = 36, double radius = 10)
     {
-        var icon = TryGetProcessIcon(process);
+        var host = new Border
+        {
+            Width = size,
+            Height = size,
+            CornerRadius = new CornerRadius(radius),
+            Tag = size,
+            SnapsToDevicePixels = true
+        };
+
+        var icon = TryGetCachedIcon(process);
         if (icon != null)
         {
-            var image = new Image { Source = icon, Stretch = Stretch.Uniform };
-            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-            return new Border
-            {
-                Width = size,
-                Height = size,
-                CornerRadius = new CornerRadius(radius),
-                Background = new SolidColorBrush(Color.FromRgb(0x1A, 0x24, 0x2E)),
-                Padding = new Thickness(size * 0.12),
-                Child = image
-            };
+            ShowImage(host, icon);
+            return host;
+        }
+
+        ShowFallback(host, process, size);
+        if (!string.IsNullOrWhiteSpace(process)) RequestIcon(process, host);
+        return host;
+    }
+
+    private static void ShowImage(Border host, ImageSource icon)
+    {
+        var size = host.Tag is double d ? d : host.Width;
+        var image = new Image { Source = icon, Stretch = Stretch.Uniform };
+        RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+        host.Background = Application.Current?.TryFindResource("PanelHover") as Brush ?? Brushes.Transparent;
+        host.Padding = new Thickness(size * 0.12);
+        host.Child = image;
+    }
+
+    private static void ShowFallback(Border host, string process, double size)
+    {
+        var logo = AppLogos.TryGet(process);
+        if (logo != null)
+        {
+            host.Background = logo.Tile;
+            host.Padding = new Thickness(size * 0.2);
+            host.Child = new System.Windows.Shapes.Path { Data = logo.Geometry, Fill = logo.Glyph, Stretch = Stretch.Uniform };
+            return;
         }
 
         var label = LetterFor(process);
         var brush = BrushFor(process);
         var dark = brush is SolidColorBrush sb && (sb.Color.R * 0.299 + sb.Color.G * 0.587 + sb.Color.B * 0.114) > 160;
-        return new Border
+        host.Background = brush;
+        host.Padding = new Thickness(0);
+        host.Child = new TextBlock
         {
-            Width = size,
-            Height = size,
-            CornerRadius = new CornerRadius(radius),
-            Background = brush,
-            Child = new TextBlock
-            {
-                Text = label,
-                FontWeight = FontWeights.Bold,
-                FontSize = size * (label.Length > 1 ? 0.3 : 0.38),
-                Foreground = dark ? Brushes.Black : Brushes.White,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            }
+            Text = label,
+            FontWeight = FontWeights.Bold,
+            FontSize = size * (label.Length > 1 ? 0.3 : 0.38),
+            Foreground = dark ? Brushes.Black : Brushes.White,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
         };
     }
 }

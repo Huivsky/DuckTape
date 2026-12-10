@@ -198,6 +198,7 @@ internal static class Program
         failures += RunReleaseCurveTests();
         failures += RunModeTests();
         failures += RunHotkeyAndLocTests();
+        failures += RunIconTests();
 
         Console.WriteLine(failures == 0 ? "RESULT: OK" : "RESULT: FAILED (" + failures + ")");
         return failures == 0 ? 0 : 1;
@@ -456,6 +457,59 @@ internal static class Program
                 missing.Length == 0 ? keys.Length + " строк" : "нет: " + missing);
         }
         finally { Loc.SetLanguage(before); }
+        return failures;
+    }
+
+    private static int RunIconTests()
+    {
+        var failures = 0;
+
+        var names = AppIconLocator.NormalizeName(" *YandexMusic* ") == "yandexmusic"
+                    && AppIconLocator.NormalizeName("Discord.EXE") == "discord"
+                    && AppIconLocator.NormalizeName("opera*") == "opera"
+                    && AppIconLocator.NormalizeName(null) == "";
+        failures += Check("40. Icons: имя процесса и шаблон нормализуются в ключ", names, "*YandexMusic*, Discord.EXE, opera*");
+
+        // Фейковая файловая система: две версии Discord, берётся самая новая.
+        var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            @"C:\U\Local\Discord\app-1.0.9010\Discord.exe",
+            @"C:\U\Local\Discord\app-1.0.9187\Discord.exe",
+        };
+        var dirs = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+        {
+            [@"C:\U\Local\Discord"] = new[] { @"C:\U\Local\Discord\app-1.0.9010", @"C:\U\Local\Discord\app-1.0.9187", @"C:\U\Local\Discord\packages" },
+        };
+        string? Env(string n) => n == "LOCALAPPDATA" ? @"C:\U\Local\" : null;
+        IEnumerable<string> List(string dir, string _) => dirs.TryGetValue(dir, out var d) ? d : Array.Empty<string>();
+        var discord = AppIconLocator.ResolveTemplate(@"%LOCALAPPDATA%\Discord\app-*\Discord.exe", Env, List, files.Contains);
+        var missingEnv = AppIconLocator.ResolveTemplate(@"%APPDATA%\Spotify\Spotify.exe", Env, List, files.Contains);
+        var cleaned = AppIconLocator.CleanIconPath("\"C:\\App\\a.exe\",0") == @"C:\App\a.exe"
+                      && AppIconLocator.CleanIconPath(@"C:\App\b.exe,-101") == @"C:\App\b.exe";
+        failures += Check("41. Icons: шаблон пути разворачивается в новейшую версию",
+            discord == @"C:\U\Local\Discord\app-1.0.9187\Discord.exe" && missingEnv == null && cleaned, discord ?? "null");
+
+        var order = AppIconLocator.ChooseOrigin(true, true, true) == IconOrigin.RunningProcess
+                    && AppIconLocator.ChooseOrigin(false, true, true) == IconOrigin.Installed
+                    && AppIconLocator.ChooseOrigin(false, false, true) == IconOrigin.Embedded
+                    && AppIconLocator.ChooseOrigin(false, false, false) == IconOrigin.Letter;
+        failures += Check("42. Icons: приоритет запущенный → установленный → вшитый → буква", order, "");
+
+        var broken = new List<string>();
+        foreach (var key in AppLogos.Keys)
+            if (AppLogos.TryGet(key) == null) broken.Add(key);
+        var aliases = AppLogos.Has("ts3client_win64") && AppLogos.Has("*opera*") && !AppLogos.Has("cs2");
+        failures += Check("43. Icons: все вшитые логотипы разбираются в Geometry", broken.Count == 0 && aliases,
+            broken.Count == 0 ? "все ключи" : "сломаны: " + string.Join(", ", broken));
+
+        // Не проверка, а справка: что нашлось на этом ПК (зависит от установленных программ).
+        foreach (var app in new[] { "Discord", "Telegram", "Spotify", "firefox", "chrome", "msedge", "browser", "*yandexmusic*", "opera*", "steam" })
+        {
+            string where;
+            try { where = AppIconLocator.FindRunningExe(app) is { } r ? "запущен: " + r : AppIconLocator.FindInstalledExe(app) is { } i ? "установлен: " + i : "не найден"; }
+            catch (Exception ex) { where = "ошибка: " + ex.GetType().Name; }
+            Console.WriteLine("INFO icon " + app + " -> " + where);
+        }
         return failures;
     }
 
