@@ -375,6 +375,23 @@
             </ControlTemplate></Setter.Value></Setter>
         </Style>
 
+        <!-- Заголовок сворачиваемого раздела настроек -->
+        <Style x:Key="SectionHeader" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+                <Border x:Name="B" Background="Transparent" CornerRadius="7" Padding="0">
+                    <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+                </Border>
+                <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{StaticResource PanelHover}" /></Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate></Setter.Value></Setter>
+        </Style>
+
         <!-- Клавиша-капсула в редакторе горячих клавиш -->
         <Style x:Key="Keycap" TargetType="Border">
             <Setter Property="Background" Value="{StaticResource PanelSoft}" />

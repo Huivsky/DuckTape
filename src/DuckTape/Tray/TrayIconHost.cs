@@ -132,10 +132,14 @@ public sealed class TrayIconHost : IDisposable
             ContextMenuStrip = menu
         };
 
+        // Что делает одиночный и двойной клик, решает пользователь в «Настройки → Интерфейс».
         _icon.MouseClick += (_, e) =>
         {
-            if (e.Button == MouseButtons.Left)
-                RunOnUi(ToggleWindow);
+            if (e.Button == MouseButtons.Left) RunOnUi(() => RunTrayAction(_store.Current.TrayClick));
+        };
+        _icon.MouseDoubleClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left) RunOnUi(() => RunTrayAction(_store.Current.TrayDoubleClick));
         };
 
         _engine.SnapshotChanged += OnSnapshot;
@@ -174,7 +178,9 @@ public sealed class TrayIconHost : IDisposable
     {
         if (_disposed) return;
         if (snapshot.Status == _lastStatus) return;
+        var previous = _lastStatus;
         _lastStatus = snapshot.Status;
+        NotifyIfNeeded(previous, snapshot.Status);
 
         try
         {
@@ -191,11 +197,52 @@ public sealed class TrayIconHost : IDisposable
         catch (Exception ex) { Log.Warn("tray.icon", ex); }
     }
 
+    /// <summary>Системное уведомление при ошибке устройства и при выключении/паузе, если включено в настройках.</summary>
+    private void NotifyIfNeeded(EngineStatus previous, EngineStatus status)
+    {
+        try
+        {
+            var settings = _store.Current;
+            if (settings.NotifyOnError && status is EngineStatus.DeviceMissing or EngineStatus.SourceMissing &&
+                previous is not (EngineStatus.DeviceMissing or EngineStatus.SourceMissing))
+            {
+                _icon.ShowBalloonTip(4000, "DuckTape",
+                    status == EngineStatus.DeviceMissing
+                        ? Loc.T("Пропало устройство вывода. Проверьте наушники или колонки.")
+                        : Loc.T("Приложение-источник не найдено. Проверьте, запущено ли оно."),
+                    ToolTipIcon.Warning);
+            }
+            else if (settings.NotifyOnDisable && status == EngineStatus.Off && previous != EngineStatus.Off)
+            {
+                _icon.ShowBalloonTip(3000, "DuckTape", _engine.Paused ? Loc.T("Приглушение на паузе.") : Loc.T("DuckTape выключен."),
+                    ToolTipIcon.Info);
+            }
+        }
+        catch (Exception ex) { Log.Warn("tray.notify", ex); }
+    }
+
     private static void StyleItem(ToolStripMenuItem item)
     {
         item.ForeColor = DuckMenuColors.Text;
         item.Padding = new Padding(6, 5, 18, 5);
         item.AutoSize = true;
+    }
+
+    /// <summary>Действие клика по иконке: то же, что умеют горячие клавиши.</summary>
+    private void RunTrayAction(TrayClickAction action)
+    {
+        switch (action)
+        {
+            case TrayClickAction.ToggleWindow: ToggleWindow(); break;
+            case TrayClickAction.TogglePause: _engine.TogglePaused(); UpdatePauseText(); break;
+            case TrayClickAction.ToggleEnabled:
+                _store.Current.Enabled = !_store.Current.Enabled;
+                _store.NotifyChanged();
+                _window.ReloadFromSettings();
+                break;
+            case TrayClickAction.ForceDuck: _engine.ForceDuck(TimeSpan.FromSeconds(10)); break;
+            case TrayClickAction.RestoreVolume: _engine.RestoreNow(); break;
+        }
     }
 
     private void UpdatePauseText()

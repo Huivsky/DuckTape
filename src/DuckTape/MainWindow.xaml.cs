@@ -160,13 +160,11 @@ public partial class MainWindow : Window
             DuckFaderSlider.Value = s.DuckLevelPercent;
             StLevel.Value = s.DuckLevelPercent;
             DuckFaderLabel.Text = s.DuckLevelPercent + "%";
-            StLevelOut.Text = Loc.T("до ") + s.DuckLevelPercent + "%";
-            MusicTargetText.Text = Loc.T("цель ") + s.DuckLevelPercent + "%";
+            StLevelOut.Text = DuckLevelCaption(s.DuckLevelPercent);
+            MusicTargetText.Text = DuckLevelCaption(s.DuckLevelPercent);
 
             QsSens.Value = s.ThresholdPercent;
-            StSens.Value = s.ThresholdPercent;
             PanelSens.Value = s.ThresholdPercent;
-            SetSensLabels(s.ThresholdPercent);
             SourceThresholdText.Text = Loc.T("порог ") + s.ThresholdPercent + "%";
 
             var speed = s.AttackMs <= 80 ? "fast" : (s.AttackMs >= 180 || s.ReleaseMs >= 900 ? "soft" : "normal");
@@ -205,21 +203,11 @@ public partial class MainWindow : Window
             StInverseMode.IsChecked = s.InverseMode;
             RenderHotkeys();
 
-            AdvThreshold.Value = s.ThresholdPercent;
-            AdvAttack.Value = s.AttackMs;
-            AdvRelease.Value = s.ReleaseMs;
-            AdvMinSignal.Value = s.MinSignalMs;
-            AdvThresholdOut.Text = s.ThresholdPercent + "%";
-            AdvAttackOut.Text = s.AttackMs + Loc.T(" мс");
-            AdvReleaseOut.Text = s.ReleaseMs + Loc.T(" мс");
-            AdvMinSignalOut.Text = s.MinSignalMs + Loc.T(" мс");
-            AdvVoiceDuty.Value = s.VoiceDutyPercent;
-            AdvVoiceDutyOut.Text = s.VoiceDutyPercent <= 0 ? Loc.T("выкл") : s.VoiceDutyPercent + "%";
-
             FooterText.Text = "DuckTape 0.1.0 · " + SettingsStore.SettingsPath;
 
             RenderTargets();
             RenderNowPlaying();
+            ReloadSettingsPage();
         }
         finally
         {
@@ -230,9 +218,17 @@ public partial class MainWindow : Window
     private void SetSensLabels(int threshold)
     {
         var text = threshold <= 5 ? Loc.T("Очень чувствительно") : threshold <= 15 ? Loc.T("Обычная") : threshold <= 30 ? Loc.T("Спокойная") : Loc.T("Только громкий голос");
-        QsSensOut.Text = text;
-        StSensOut.Text = text;
+        if (QsSensOut != null) QsSensOut.Text = text;
         if (PanelSensOut != null) PanelSensOut.Text = text;
+    }
+
+    /// <summary>«до 20%» или «на 80% тише» — как выбрал пользователь в настройках.</summary>
+    private string DuckLevelCaption(int level)
+    {
+        level = Math.Clamp(level, 0, 100);
+        return _settingsStore.Current.DuckLevelDisplay == DuckLevelDisplay.QuieterBy
+            ? Loc.T("на ") + (100 - level) + Loc.T("% тише")
+            : Loc.T("до ") + level + "%";
     }
 
     public void OpenSettingsTab()
@@ -839,6 +835,7 @@ public partial class MainWindow : Window
 
     private void StartMascotIdle()
     {
+        if (_settingsStore.Current.ReduceMotion) { AnimateMascotDive(_mascotDucked); return; }
         var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
 
         // лёгкое покачивание на воде
@@ -932,10 +929,12 @@ public partial class MainWindow : Window
     private void UpdateDuckNode(bool voice, double peak01, bool ducking)
     {
         // Пульс круга DUCK в такт голосу: короткие толчки масштаба при каждой заметной «волне».
-        if (voice && peak01 > 0.08 && (DateTime.UtcNow - _lastDuckPulseAt).TotalMilliseconds > 180)
+        var pulseStrength = Math.Clamp(_settingsStore.Current.DuckPulsePercent, 0, 100) / 100.0;
+        if (_settingsStore.Current.ReduceMotion) pulseStrength = 0;
+        if (voice && peak01 > 0.08 && pulseStrength > 0 && (DateTime.UtcNow - _lastDuckPulseAt).TotalMilliseconds > 180)
         {
             _lastDuckPulseAt = DateTime.UtcNow;
-            var amp = 1.0 + Math.Min(0.09, peak01 * 0.35);
+            var amp = 1.0 + Math.Min(0.09, peak01 * 0.35) * pulseStrength;
             var pulse = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(260) };
             pulse.KeyFrames.Add(new EasingDoubleKeyFrame(amp, KeyTime.FromPercent(0.35), new SineEase { EasingMode = EasingMode.EaseOut }));
             pulse.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromPercent(1.0), new CubicEase { EasingMode = EasingMode.EaseOut }));
@@ -1307,8 +1306,9 @@ public partial class MainWindow : Window
         }), System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
-    private static void AnimateListItemIn(UIElement el, int index)
+    private void AnimateListItemIn(UIElement el, int index)
     {
+        if (_settingsStore.Current.ReduceMotion) { el.Opacity = 1; return; }
         // Переиспользуем transform карточки (hover держит X), анимируем только Y, чтобы не стирать подсветку.
         if (el.RenderTransform is not TranslateTransform tt)
         {
@@ -1492,8 +1492,8 @@ public partial class MainWindow : Window
                 DuckFaderLabelScale.BeginAnimation(ScaleTransform.ScaleYProperty, bump);
             }
         }
-        if (StLevelOut != null) StLevelOut.Text = Loc.T("до ") + value + "%";
-        if (MusicTargetText != null) MusicTargetText.Text = Loc.T("цель ") + value + "%";
+        if (StLevelOut != null) StLevelOut.Text = DuckLevelCaption(value);
+        if (MusicTargetText != null) MusicTargetText.Text = DuckLevelCaption(value);
         SaveSetting(s => s.DuckLevelPercent = value);
     }
 
@@ -1506,14 +1506,11 @@ public partial class MainWindow : Window
         try
         {
             if (!ReferenceEquals(sender, QsSens) && QsSens != null) QsSens.Value = value;
-            if (!ReferenceEquals(sender, StSens) && StSens != null) StSens.Value = value;
             if (!ReferenceEquals(sender, PanelSens) && PanelSens != null) PanelSens.Value = value;
-            if (AdvThreshold != null) AdvThreshold.Value = value;
         }
         finally { _loading = false; }
 
         SetSensLabels(value);
-        if (AdvThresholdOut != null) AdvThresholdOut.Text = value + "%";
         if (SourceThresholdText != null) SourceThresholdText.Text = Loc.T("порог ") + value + "%";
         SaveSetting(s => s.ThresholdPercent = value);
     }
@@ -1644,53 +1641,6 @@ public partial class MainWindow : Window
         });
     }
 
-    private void AdvThreshold_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (_loading) return;
-        var value = (int)Math.Round(e.NewValue);
-        _loading = true;
-        try
-        {
-            if (QsSens != null) QsSens.Value = value;
-            if (StSens != null) StSens.Value = value;
-            if (PanelSens != null) PanelSens.Value = value;
-        }
-        finally { _loading = false; }
-
-        SetSensLabels(value);
-        if (AdvThresholdOut != null) AdvThresholdOut.Text = value + "%";
-        if (SourceThresholdText != null) SourceThresholdText.Text = Loc.T("порог ") + value + "%";
-        SaveSetting(s => s.ThresholdPercent = value);
-    }
-
-    private void AdvAttack_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        var value = (int)Math.Round(e.NewValue / 10) * 10;
-        if (AdvAttackOut != null) AdvAttackOut.Text = value + Loc.T(" мс");
-        SaveSetting(s => s.AttackMs = value);
-    }
-
-    private void AdvRelease_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        var value = (int)Math.Round(e.NewValue / 10) * 10;
-        if (AdvReleaseOut != null) AdvReleaseOut.Text = value + Loc.T(" мс");
-        SaveSetting(s => s.ReleaseMs = value);
-    }
-
-    private void AdvMinSignal_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        var value = (int)Math.Round(e.NewValue / 10) * 10;
-        if (AdvMinSignalOut != null) AdvMinSignalOut.Text = value + Loc.T(" мс");
-        SaveSetting(s => s.MinSignalMs = value);
-    }
-
-    private void AdvVoiceDuty_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        var value = (int)Math.Round(e.NewValue / 5) * 5;
-        if (AdvVoiceDutyOut != null) AdvVoiceDutyOut.Text = value <= 0 ? Loc.T("выкл") : value + "%";
-        SaveSetting(s => s.VoiceDutyPercent = value);
-    }
-
     private void TargetCheck_Changed(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
@@ -1818,6 +1768,7 @@ public partial class MainWindow : Window
         SwitchPane(PaneSettings);
         AdvBody.Visibility = Visibility.Visible;
         SetChevron(true);
+        AdvGroup.BringIntoView();
     }
 
     private void ToggleAdvanced_Click(object sender, RoutedEventArgs e)
@@ -1928,6 +1879,7 @@ public partial class MainWindow : Window
         if (pane != PaneSettings) Hide(PaneSettings);
         FadeIn(pane);
 
+        if (pane == PaneSettings && HotkeysPanel != null) ReloadSettingsPage();
         if (pane == PaneApps)
         {
             _lastTargetsRender = DateTime.MinValue;
