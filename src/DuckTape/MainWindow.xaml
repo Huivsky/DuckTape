@@ -192,7 +192,8 @@
                                     <StackPanel Grid.Column="1" HorizontalAlignment="Center" Margin="0,4,0,0">
                                         <Grid Width="74" Height="74">
                                             <Border x:Name="DuckNode" CornerRadius="37" Background="{StaticResource PanelDeep}"
-                                                    BorderBrush="{StaticResource LineStrong}" BorderThickness="3">
+                                                    BorderBrush="{StaticResource LineStrong}" BorderThickness="3" RenderTransformOrigin="0.5,0.5">
+                                                <Border.RenderTransform><ScaleTransform x:Name="DuckNodePulse" ScaleX="1" ScaleY="1" /></Border.RenderTransform>
                                                 <Border.Effect><DropShadowEffect x:Name="DuckNodeGlow" Color="#F0AD42" BlurRadius="18" ShadowDepth="0" Opacity="0" /></Border.Effect>
                                             </Border>
                                             <Border CornerRadius="34" Margin="3" ClipToBounds="True">
@@ -213,7 +214,9 @@
                                                     <Slider x:Name="DuckFaderSlider" Orientation="Vertical" Minimum="5" Maximum="70" Value="20"
                                                             HorizontalAlignment="Center" Height="88" ValueChanged="DuckFader_ValueChanged" />
                                                 </Grid>
-                                                <TextBlock x:Name="DuckFaderLabel" Text="20%" FontSize="14" FontWeight="Bold" Foreground="{StaticResource Amber}" HorizontalAlignment="Center" />
+                                                <TextBlock x:Name="DuckFaderLabel" Text="20%" FontSize="14" FontWeight="Bold" Foreground="{StaticResource Amber}" HorizontalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                                                    <TextBlock.RenderTransform><ScaleTransform x:Name="DuckFaderLabelScale" ScaleX="1" ScaleY="1" /></TextBlock.RenderTransform>
+                                                </TextBlock>
                                                 <TextBlock Text="громкость музыки во время разговора" Style="{StaticResource Caption}" FontSize="10" TextAlignment="Center" TextWrapping="Wrap" Margin="0,2,0,0" />
                                             </StackPanel>
                                         </Border>

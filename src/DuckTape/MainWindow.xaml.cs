@@ -49,6 +49,9 @@ public partial class MainWindow : Window
     private EngineSnapshot? _lastSnapshot;
     private DateTime _lastListRender = DateTime.MinValue;
     private DateTime _lastTargetsRender = DateTime.MinValue;
+    private string _targetsSignature = string.Empty;
+    private string _nowPlayingSignature = string.Empty;
+    private string _tapeTargetsSignature = string.Empty;
     private bool _mascotDucked;
     private DateTime _musicSubFlashUntil = DateTime.MinValue;
 
@@ -598,9 +601,21 @@ public partial class MainWindow : Window
     // ──────────────────── duck node ────────────────────
 
     private double _waveAmp;
+    private DateTime _lastDuckPulseAt = DateTime.MinValue;
 
     private void UpdateDuckNode(bool voice, double peak01, bool ducking)
     {
+        // Пульс круга DUCK в такт голосу: короткие толчки масштаба при каждой заметной «волне».
+        if (voice && peak01 > 0.08 && (DateTime.UtcNow - _lastDuckPulseAt).TotalMilliseconds > 180)
+        {
+            _lastDuckPulseAt = DateTime.UtcNow;
+            var amp = 1.0 + Math.Min(0.09, peak01 * 0.35);
+            var pulse = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(260) };
+            pulse.KeyFrames.Add(new EasingDoubleKeyFrame(amp, KeyTime.FromPercent(0.35), new SineEase { EasingMode = EasingMode.EaseOut }));
+            pulse.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromPercent(1.0), new CubicEase { EasingMode = EasingMode.EaseOut }));
+            DuckNodePulse.BeginAnimation(ScaleTransform.ScaleXProperty, pulse);
+            DuckNodePulse.BeginAnimation(ScaleTransform.ScaleYProperty, pulse);
+        }
         if (voice != _waveShown)
         {
             _waveShown = voice;
@@ -731,11 +746,19 @@ public partial class MainWindow : Window
     {
         var settings = _settingsStore.Current;
         var active = snapshot?.Sessions ?? _lastSnapshot?.Sessions ?? new List<SessionInfo>();
-        TapeTargetsPanel.Children.Clear();
-
         var rules = settings.ActiveTargets.Where(t => t.Enabled)
             .OrderByDescending(t => active.Any(s => AudioDuckingEngine.IsProcessMatch(s.Process, t.Process)))
             .ThenBy(t => t.Process).Take(5).ToList();
+
+        var tapeSig = string.Join(";", rules.Select(r =>
+        {
+            var l = active.FirstOrDefault(s => AudioDuckingEngine.IsProcessMatch(s.Process, r.Process));
+            // Громкость в подпись не кладём: она дёргается каждые 700 мс и ломает плавность.
+            return r.Process + "|" + (l != null ? 1 : 0) + "|" + (r.LevelPercent ?? settings.DuckLevelPercent);
+        }));
+        if (tapeSig == _tapeTargetsSignature && TapeTargetsPanel.Children.Count > 0) return;
+        _tapeTargetsSignature = tapeSig;
+        TapeTargetsPanel.Children.Clear();
 
         if (rules.Count == 0)
         {
@@ -785,6 +808,52 @@ public partial class MainWindow : Window
         }
     }
 
+    // Подпись списка целей: правила и то, что видно в строке (совпадение и громкость).
+    private static string BuildTargetsSignature(AppSettings settings, IReadOnlyList<SessionInfo> active)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var rule in settings.ActiveTargets.OrderBy(t => t.Process, StringComparer.OrdinalIgnoreCase))
+        {
+            var matches = active.Where(s => AudioDuckingEngine.IsProcessMatch(s.Process, rule.Process)).ToList();
+            var live = matches.FirstOrDefault();
+            sb.Append(rule.Process).Append('|')
+              .Append(rule.Enabled ? '1' : '0').Append('|')
+              .Append(rule.LevelPercent?.ToString(CultureInfo.InvariantCulture) ?? "-").Append('|')
+              .Append(live?.Process ?? "-").Append('|')
+              .Append(matches.Count > 0 ? 1 : 0).Append('|')
+              .Append(live == null ? "-" : ((int)Math.Round(live.Volume * 20)).ToString(CultureInfo.InvariantCulture))
+              .Append(';');
+        }
+        return sb.ToString();
+    }
+
+    // Плавная подсветка карточки: цвет анимируется, а не подменяется новой кистью.
+    private static void AnimateCardHover(Border card)
+    {
+        var idle = Color.FromRgb(0x0F, 0x18, 0x21);
+        var hover = Color.FromRgb(0x1A, 0x27, 0x33);
+        var brush = new SolidColorBrush(idle);
+        card.Background = brush;
+        card.RenderTransformOrigin = new Point(0.5, 0.5);
+        var slide = new TranslateTransform();
+        card.RenderTransform = slide;
+
+        card.MouseEnter += (_, _) =>
+        {
+            brush.BeginAnimation(SolidColorBrush.ColorProperty,
+                new ColorAnimation(hover, TimeSpan.FromMilliseconds(140)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            slide.BeginAnimation(TranslateTransform.XProperty,
+                new DoubleAnimation(3, TimeSpan.FromMilliseconds(150)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        };
+        card.MouseLeave += (_, _) =>
+        {
+            brush.BeginAnimation(SolidColorBrush.ColorProperty,
+                new ColorAnimation(idle, TimeSpan.FromMilliseconds(180)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            slide.BeginAnimation(TranslateTransform.XProperty,
+                new DoubleAnimation(0, TimeSpan.FromMilliseconds(180)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        };
+    }
+
     private void RenderTargets(EngineSnapshot? snapshot = null)
     {
         if (AppListBox == null) return;
@@ -795,8 +864,14 @@ public partial class MainWindow : Window
         var active = snapshot?.Sessions ?? _lastSnapshot?.Sessions ?? new List<SessionInfo>();
         MaybeAutoAddTargets(active);
 
+        // Пересобираем список только когда он реально изменился: иначе тумблеры
+        // пересоздаются каждые 700 мс, теряют состояние бегунка, наведение и фокус ввода.
+        var signature = BuildTargetsSignature(settings, active);
+        if (signature == _targetsSignature) return;
+        _targetsSignature = signature;
+
         var rows = new List<UIElement>();
-        foreach (var rule in settings.ActiveTargets.OrderByDescending(t => t.Enabled).ThenBy(t => t.Process))
+        foreach (var rule in settings.ActiveTargets.OrderBy(t => t.Process, StringComparer.OrdinalIgnoreCase))
         {
             var matches = active.Where(s => AudioDuckingEngine.IsProcessMatch(s.Process, rule.Process)).ToList();
             var live = matches.FirstOrDefault();
@@ -893,12 +968,34 @@ public partial class MainWindow : Window
                 Margin = new Thickness(0, 0, 0, 6),
                 Child = grid
             };
-            card.MouseEnter += (_, _) => card.Background = new SolidColorBrush(Color.FromRgb(0x15, 0x21, 0x2B));
-            card.MouseLeave += (_, _) => card.Background = new SolidColorBrush(Color.FromRgb(0x0F, 0x18, 0x21));
+            AnimateCardHover(card);
             rows.Add(card);
         }
 
         AppListBox.ItemsSource = rows;
+
+        // Мягкое появление при реальной пересборке списка.
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            for (var i = 0; i < rows.Count; i++) AnimateListItemIn(rows[i], i);
+        }), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    private static void AnimateListItemIn(UIElement el, int index)
+    {
+        // Переиспользуем transform карточки (hover держит X), анимируем только Y, чтобы не стирать подсветку.
+        if (el.RenderTransform is not TranslateTransform tt)
+        {
+            tt = new TranslateTransform();
+            el.RenderTransform = tt;
+        }
+        el.Opacity = 0;
+        var delay = TimeSpan.FromMilliseconds(Math.Min(index * 22, 180));
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)) { BeginTime = delay, EasingFunction = ease };
+        var move = new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(260)) { BeginTime = delay, EasingFunction = ease };
+        el.BeginAnimation(UIElement.OpacityProperty, fade);
+        tt.BeginAnimation(TranslateTransform.YProperty, move);
     }
 
     private void RenderNowPlaying(EngineSnapshot? snapshot = null)
@@ -909,9 +1006,16 @@ public partial class MainWindow : Window
             .Where(s => !string.IsNullOrWhiteSpace(s.Process))
             .GroupBy(s => s.Process, StringComparer.OrdinalIgnoreCase)
             .Select(g => g.First())
-            .OrderByDescending(s => s.Peak)
+            .OrderBy(s => s.Process, StringComparer.OrdinalIgnoreCase)
             .Take(10)
             .ToList();
+
+        // Стабильный порядок по имени и пересборка только при изменении состава: иначе чипы прыгали каждую секунду.
+        var sig = string.Join(";", active.Select(s =>
+            s.Process + "|" + (s.IsSource ? 1 : 0) + "|" +
+            (settings.ActiveTargets.FirstOrDefault(t => AudioDuckingEngine.IsProcessMatch(s.Process, t.Process))?.Process ?? "-")));
+        if (sig == _nowPlayingSignature && NowPlayingPanel.Children.Count > 0) return;
+        _nowPlayingSignature = sig;
 
         NowPlayingPanel.Children.Clear();
         if (active.Count == 0)
@@ -969,6 +1073,12 @@ public partial class MainWindow : Window
             chip.Click += NowPlayingChip_Click;
             NowPlayingPanel.Children.Add(chip);
         }
+
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            for (var i = 0; i < NowPlayingPanel.Children.Count; i++)
+                AnimateListItemIn(NowPlayingPanel.Children[i], i);
+        }), System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     private void NowPlayingChip_Click(object sender, RoutedEventArgs e)
@@ -977,6 +1087,9 @@ public partial class MainWindow : Window
         _settingsStore.Current.ActiveTargets.Add(new TargetRule { Process = process, Enabled = true });
         _settingsStore.NotifyChanged();
         _lastTargetsRender = DateTime.MinValue;
+        _targetsSignature = string.Empty;
+        _nowPlayingSignature = string.Empty;
+        _tapeTargetsSignature = string.Empty;
         RenderTargets();
         RenderNowPlaying();
     }
@@ -1040,7 +1153,19 @@ public partial class MainWindow : Window
         }
         finally { _loading = false; }
 
-        if (DuckFaderLabel != null) DuckFaderLabel.Text = value + "%";
+        if (DuckFaderLabel != null)
+        {
+            DuckFaderLabel.Text = value + "%";
+            // Подпись коротко «пружинит» при изменении значения.
+            if (DuckFaderLabelScale != null && !_loading)
+            {
+                var bump = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(240) };
+                bump.KeyFrames.Add(new EasingDoubleKeyFrame(1.22, KeyTime.FromPercent(0.4), new SineEase { EasingMode = EasingMode.EaseOut }));
+                bump.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromPercent(1.0), new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.5 }));
+                DuckFaderLabelScale.BeginAnimation(ScaleTransform.ScaleXProperty, bump);
+                DuckFaderLabelScale.BeginAnimation(ScaleTransform.ScaleYProperty, bump);
+            }
+        }
         if (StLevelOut != null) StLevelOut.Text = Loc.T("до ") + value + "%";
         if (MusicTargetText != null) MusicTargetText.Text = Loc.T("цель ") + value + "%";
         SaveSetting(s => s.DuckLevelPercent = value);
@@ -1247,6 +1372,8 @@ public partial class MainWindow : Window
         {
             rule.Enabled = cb.IsChecked == true;
             _settingsStore.NotifyChanged();
+            _targetsSignature = string.Empty;
+            RenderTapeTargets();
         }
     }
 
@@ -1270,6 +1397,8 @@ public partial class MainWindow : Window
             rule.LevelPercent = Math.Clamp(value, 1, 90);
             tb.Text = rule.LevelPercent.Value.ToString(CultureInfo.InvariantCulture);
             _settingsStore.NotifyChanged();
+            _targetsSignature = string.Empty;
+            RenderTapeTargets();
         }
     }
 
@@ -1285,6 +1414,9 @@ public partial class MainWindow : Window
             _settingsStore.NotifyChanged();
         }
         _lastTargetsRender = DateTime.MinValue;
+        _targetsSignature = string.Empty;
+        _nowPlayingSignature = string.Empty;
+        _tapeTargetsSignature = string.Empty;
         RenderTargets();
         RenderNowPlaying();
         RenderTapeTargets();
@@ -1296,6 +1428,9 @@ public partial class MainWindow : Window
         _settingsStore.Current.ActiveTargets.Remove(rule);
         _settingsStore.NotifyChanged();
         _lastTargetsRender = DateTime.MinValue;
+        _targetsSignature = string.Empty;
+        _nowPlayingSignature = string.Empty;
+        _tapeTargetsSignature = string.Empty;
         RenderTargets();
         RenderNowPlaying();
         RenderTapeTargets();
