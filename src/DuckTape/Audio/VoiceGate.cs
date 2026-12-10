@@ -43,9 +43,11 @@ public sealed class VoiceGate
     public const double ReArmMs = 400;
 
     /// <summary>
-    /// После долгой тишины первый сигнал должен прожить дольше обычного. Реальный замер Discord
-    /// показал одиночные звуки входа/выхода до 1,14 с; 1,2 с отсекают их. После подтверждённой
-    /// речи ворота остаются тёплыми, поэтому следующие фразы начинаются без этой задержки.
+    /// Холодный старт по умолчанию для вызовов без явного значения (синтетические тесты). После долгой
+    /// тишины первый сигнал должен прожить дольше обычного: замер Discord показал одиночные звуки
+    /// входа/выхода до 1,14 с, 1,2 с отсекают их. В приложении значение берётся из настройки
+    /// <c>FirstPhraseDelayMs</c> (по умолчанию 0 — реакция сразу). После подтверждённой речи ворота
+    /// остаются тёплыми, поэтому следующие фразы начинаются без этой задержки.
     /// </summary>
     public const double ColdStartMs = 1200;
 
@@ -73,6 +75,18 @@ public sealed class VoiceGate
         }
     }
 
+    /// <summary>
+    /// Примерная задержка первой реакции на голос после тишины, мс: сколько непрерывного сигнала
+    /// нужно, чтобы ворота открылись. Показывается пользователю рядом с настройками.
+    /// </summary>
+    public static double FirstReactionMs(int minSignalMs, int dutyPercent, double coldStartMs)
+    {
+        var continuity = Math.Max(0, minSignalMs);
+        if (dutyPercent <= 0) return continuity;
+        var density = WindowMs * Math.Clamp(dutyPercent, 0, 100) / 100.0;
+        return Math.Max(Math.Max(continuity, Math.Max(0, coldStartMs)), density);
+    }
+
     /// <summary>Доля времени выше порога в текущем окне, 0–100. Для диагностики.</summary>
     public double DutyPercent { get; private set; }
 
@@ -88,7 +102,7 @@ public sealed class VoiceGate
     }
 
     /// <summary>Принимает очередной замер и возвращает true, если сейчас звучит голос.</summary>
-    public bool Update(bool above, DateTime now, int minSignalMs, int dutyPercent)
+    public bool Update(bool above, DateTime now, int minSignalMs, int dutyPercent, double coldStartMs = ColdStartMs)
     {
         // Интервал между замерами относим к состоянию предыдущего замера.
         if (_lastSampleAt.HasValue)
@@ -137,7 +151,7 @@ public sealed class VoiceGate
         // Холодный старт работает только вместе с фильтром плотности: duty=0 означает «без фильтров».
         var requiredSignalMs = conversationWarm || dutyPercent <= 0
             ? Math.Max(0, minSignalMs)
-            : Math.Max(ColdStartMs, minSignalMs);
+            : Math.Max(Math.Max(0, coldStartMs), minSignalMs);
         if ((now - _runSince.Value).TotalMilliseconds < requiredSignalMs)
             return false;
 

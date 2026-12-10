@@ -41,7 +41,7 @@ public sealed class TalkHold
     /// <summary>За сколько секунд тишины активность спадает с максимума до нуля.</summary>
     public const double FallSeconds = 3.5;
 
-    /// <summary>Максимальная добавка к удержанию в разгар разговора, мс.</summary>
+    /// <summary>Максимальная добавка к удержанию в разгар разговора по умолчанию, мс (настройка <c>TalkHoldMaxMs</c>).</summary>
     public const double BridgeMs = 1800;
 
     private double _activity;
@@ -66,7 +66,7 @@ public sealed class TalkHold
     /// Принимает очередной замер (звучит ли сейчас голос) и возвращает true, пока музыку
     /// нужно держать приглушённой с учётом адаптивного удержания.
     /// </summary>
-    public bool Update(bool voiceNow, DateTime now, int baseHoldMs)
+    public bool Update(bool voiceNow, DateTime now, int baseHoldMs, double bridgeMs = BridgeMs)
     {
         var dt = _lastAt.HasValue ? (now - _lastAt.Value).TotalSeconds : 0;
         if (dt < 0 || dt > 2) dt = 0; // старт, сброс или долгий разрыв таймера
@@ -83,7 +83,7 @@ public sealed class TalkHold
             _activity = Math.Max(0.0, _activity - dt / FallSeconds);
         }
 
-        EffectiveHoldMs = Math.Max(0, baseHoldMs) + _activity * BridgeMs;
+        EffectiveHoldMs = Math.Max(0, baseHoldMs) + _activity * Math.Max(0, bridgeMs);
 
         if (_lastVoiceAt == DateTime.MinValue) return voiceNow;
         return (now - _lastVoiceAt).TotalMilliseconds <= EffectiveHoldMs;

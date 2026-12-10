@@ -77,6 +77,14 @@ public sealed class SettingsStore
                     if (hotkeysMigrated > 0)
                         Log.Info("settings.migrate", "Горячие клавиши переведены на список действий: " + hotkeysMigrated);
 
+                    // Версия < 4: новых полей нет в файле, действуют значения по умолчанию.
+                    // FirstPhraseDelayMs = 0 убирает прежнюю зашитую задержку 1,2 с перед первым приглушением.
+                    if (loaded.SettingsVersion < 4)
+                        Log.Info("settings.migrate", "Добавлены настройки версии 4; задержка первой фразы = " + loaded.FirstPhraseDelayMs + " мс");
+
+                    var fixes = loaded.Normalize();
+                    if (fixes > 0) Log.Info("settings.validate", "Исправлено значений вне диапазона: " + fixes);
+
                     loaded.SettingsVersion = AppSettings.CurrentVersion;
 
                     Current = loaded;

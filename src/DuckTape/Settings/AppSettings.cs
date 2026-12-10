@@ -44,6 +44,44 @@ public enum HotkeyAction
     ToggleInverseMode
 }
 
+/// <summary>Что делает щелчок по иконке в трее.</summary>
+public enum TrayClickAction
+{
+    ToggleWindow,
+    TogglePause,
+    ToggleEnabled,
+    ForceDuck,
+    RestoreVolume,
+    None
+}
+
+/// <summary>Как показывать уровень приглушения: «до 20%» или «на 80% тише».</summary>
+public enum DuckLevelDisplay
+{
+    LevelTo,
+    QuieterBy
+}
+
+/// <summary>Сохранённый пользователем набор параметров приглушения (свой профиль).</summary>
+public sealed class ProfilePreset
+{
+    public string Name { get; set; } = "";
+    public int ThresholdPercent { get; set; } = 4;
+    public int DuckLevelPercent { get; set; } = 20;
+    public int AttackMs { get; set; } = 120;
+    public int ReleaseMs { get; set; } = 450;
+    public int HoldMs { get; set; } = 900;
+    public int MinSignalMs { get; set; } = 60;
+    public int VoiceDutyPercent { get; set; } = 35;
+    public int FirstPhraseDelayMs { get; set; }
+    public bool TalkHoldEnabled { get; set; } = true;
+    public int TalkHoldMaxMs { get; set; } = 1800;
+    public bool SoftReleaseEnabled { get; set; } = true;
+    public int SoftReleaseMaxPercent { get; set; } = 250;
+
+    public ProfilePreset Clone() => (ProfilePreset)MemberwiseClone();
+}
+
 public sealed class HotkeyBinding
 {
     public string Gesture { get; set; } = "Ctrl+Alt+D";
@@ -68,10 +106,11 @@ public sealed class HotkeyBinding
 public sealed class AppSettings
 {
     /// <summary>Текущая версия схемы настроек. Повышается, когда нужна миграция старых файлов.</summary>
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 4;
 
     /// <summary>Версия схемы в файле. 0 или 1 — до перехода на точное сопоставление процессов,
-    /// 2 — горячая клавиша с одним действием (<see cref="HotkeyBinding.Action"/>).</summary>
+    /// 2 — горячая клавиша с одним действием (<see cref="HotkeyBinding.Action"/>),
+    /// 3 — до настраиваемой задержки первой фразы, устройств, исключений и своих профилей.</summary>
     public int SettingsVersion { get; set; }
 
     public bool Enabled { get; set; } = true;
@@ -98,6 +137,55 @@ public sealed class AppSettings
     /// <summary>Инверсный режим использует отдельный список игр вместо музыкальных целей.</summary>
     public bool InverseMode { get; set; }
     public List<TargetRule> GameTargets { get; set; } = new List<TargetRule>();
+
+    /// <summary>
+    /// Сколько после тишины сигнал должен звучать, прежде чем музыка начнёт затихать (холодный старт).
+    /// 0 — сразу: первая реакция определяется только <see cref="MinSignalMs"/> и фильтром щелчков.
+    /// Раньше было зашито 1200 мс — из-за этого музыка уходила примерно через секунду.
+    /// </summary>
+    public int FirstPhraseDelayMs { get; set; }
+
+    /// <summary>Не возвращать музыку в коротких паузах разговора (адаптивное удержание TalkHold).</summary>
+    public bool TalkHoldEnabled { get; set; } = true;
+    /// <summary>Максимальная добавка к удержанию в разгар разговора, мс.</summary>
+    public int TalkHoldMaxMs { get; set; } = 1800;
+
+    /// <summary>Возвращать музыку мягче после долгого разговора.</summary>
+    public bool SoftReleaseEnabled { get; set; } = true;
+    /// <summary>Во сколько раз (в процентах) дольше возврат после полноценного разговора: 250 = 2,5×.</summary>
+    public int SoftReleaseMaxPercent { get; set; } = 250;
+
+    /// <summary>Не трогать громкость приложения, которую пользователь сам поменял во время приглушения.</summary>
+    public bool RespectManualVolume { get; set; } = true;
+    /// <summary>На сколько процентных пунктов нужно сдвинуть ползунок, чтобы это считалось ручным изменением.</summary>
+    public int ManualChangePercent { get; set; } = 3;
+
+    /// <summary>Устройство вывода (ID Core Audio). Пусто — устройство Windows по умолчанию.</summary>
+    public string OutputDeviceId { get; set; } = "";
+    /// <summary>Микрофон для режима «когда говорю я». Пусто — устройство связи Windows по умолчанию.</summary>
+    public string MicrophoneDeviceId { get; set; } = "";
+
+    /// <summary>Приложения, которые никогда не приглушаются, даже если попали под правило цели.</summary>
+    public List<string> NeverDuck { get; set; } = new List<string>();
+
+    /// <summary>Как показывать уровень приглушения в интерфейсе.</summary>
+    public DuckLevelDisplay DuckLevelDisplay { get; set; } = DuckLevelDisplay.LevelTo;
+
+    /// <summary>Показывать уведомление Windows, если что-то пошло не так (пропало устройство, ошибка движка).</summary>
+    public bool NotifyOnError { get; set; } = true;
+    /// <summary>Показывать уведомление, когда DuckTape выключили или поставили на паузу (например, горячей клавишей).</summary>
+    public bool NotifyOnDisable { get; set; }
+
+    /// <summary>Меньше движения в интерфейсе: без покачивания утки, каскадов списков и слайдов вкладок.</summary>
+    public bool ReduceMotion { get; set; }
+    /// <summary>Сила пульса круга DUCK в такт голосу, 0–100%.</summary>
+    public int DuckPulsePercent { get; set; } = 100;
+
+    public TrayClickAction TrayClick { get; set; } = TrayClickAction.ToggleWindow;
+    public TrayClickAction TrayDoubleClick { get; set; } = TrayClickAction.None;
+
+    /// <summary>Свои профили пользователя. Встроенные «Игры», «Работа», «Ночь» здесь не хранятся.</summary>
+    public List<ProfilePreset> CustomProfiles { get; set; } = new List<ProfilePreset>();
 
     /// <summary>Глобальные горячие клавиши. Пустой список — клавиш нет.</summary>
     public List<HotkeyBinding> Hotkeys { get; set; } = new List<HotkeyBinding>();
@@ -246,6 +334,24 @@ public sealed class AppSettings
         InverseMode = InverseMode,
         GameTargets = (GameTargets ?? new List<TargetRule>()).Select(t => new TargetRule { Process = t.Process, Enabled = t.Enabled, LevelPercent = t.LevelPercent }).ToList(),
         Hotkeys = (Hotkeys ?? new List<HotkeyBinding>()).Select(h => h.Clone()).ToList(),
+        FirstPhraseDelayMs = FirstPhraseDelayMs,
+        TalkHoldEnabled = TalkHoldEnabled,
+        TalkHoldMaxMs = TalkHoldMaxMs,
+        SoftReleaseEnabled = SoftReleaseEnabled,
+        SoftReleaseMaxPercent = SoftReleaseMaxPercent,
+        RespectManualVolume = RespectManualVolume,
+        ManualChangePercent = ManualChangePercent,
+        OutputDeviceId = OutputDeviceId,
+        MicrophoneDeviceId = MicrophoneDeviceId,
+        NeverDuck = new List<string>(NeverDuck ?? new List<string>()),
+        DuckLevelDisplay = DuckLevelDisplay,
+        NotifyOnError = NotifyOnError,
+        NotifyOnDisable = NotifyOnDisable,
+        ReduceMotion = ReduceMotion,
+        DuckPulsePercent = DuckPulsePercent,
+        TrayClick = TrayClick,
+        TrayDoubleClick = TrayDoubleClick,
+        CustomProfiles = (CustomProfiles ?? new List<ProfilePreset>()).Select(p => p.Clone()).ToList(),
         StartMinimized = StartMinimized,
         AutoStart = AutoStart,
         CloseToTray = CloseToTray,
@@ -255,8 +361,119 @@ public sealed class AppSettings
         Targets = Targets.Select(t => new TargetRule { Process = t.Process, Enabled = t.Enabled, LevelPercent = t.LevelPercent }).ToList()
     };
 
+    /// <summary>Встроенные профили. Их параметры меняются только явным решением, не молча.</summary>
+    public static readonly string[] BuiltInProfiles = { "Игры", "Работа", "Ночь" };
+
+    public static bool IsBuiltInProfile(string? name) =>
+        BuiltInProfiles.Any(p => string.Equals(p, name, System.StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Снимок текущих параметров как свой профиль.</summary>
+    public ProfilePreset CaptureProfile(string name) => new ProfilePreset
+    {
+        Name = (name ?? "").Trim(),
+        ThresholdPercent = ThresholdPercent,
+        DuckLevelPercent = DuckLevelPercent,
+        AttackMs = AttackMs,
+        ReleaseMs = ReleaseMs,
+        HoldMs = HoldMs,
+        MinSignalMs = MinSignalMs,
+        VoiceDutyPercent = VoiceDutyPercent,
+        FirstPhraseDelayMs = FirstPhraseDelayMs,
+        TalkHoldEnabled = TalkHoldEnabled,
+        TalkHoldMaxMs = TalkHoldMaxMs,
+        SoftReleaseEnabled = SoftReleaseEnabled,
+        SoftReleaseMaxPercent = SoftReleaseMaxPercent
+    };
+
+    public void ApplyPreset(ProfilePreset preset)
+    {
+        Profile = preset.Name;
+        ThresholdPercent = preset.ThresholdPercent;
+        DuckLevelPercent = preset.DuckLevelPercent;
+        AttackMs = preset.AttackMs;
+        ReleaseMs = preset.ReleaseMs;
+        HoldMs = preset.HoldMs;
+        MinSignalMs = preset.MinSignalMs;
+        VoiceDutyPercent = preset.VoiceDutyPercent;
+        FirstPhraseDelayMs = preset.FirstPhraseDelayMs;
+        TalkHoldEnabled = preset.TalkHoldEnabled;
+        TalkHoldMaxMs = preset.TalkHoldMaxMs;
+        SoftReleaseEnabled = preset.SoftReleaseEnabled;
+        SoftReleaseMaxPercent = preset.SoftReleaseMaxPercent;
+        Normalize();
+    }
+
+    /// <summary>
+    /// Приводит значения к допустимым диапазонам (файл мог быть отредактирован руками или пришёл
+    /// из импорта). Возвращает число исправленных полей. Чистая функция — проверяется тестом.
+    /// </summary>
+    public int Normalize()
+    {
+        var fixes = 0;
+        int Clamp(int value, int min, int max)
+        {
+            var c = System.Math.Clamp(value, min, max);
+            if (c != value) fixes++;
+            return c;
+        }
+
+        ThresholdPercent = Clamp(ThresholdPercent, 1, 50);
+        DuckLevelPercent = Clamp(DuckLevelPercent, 0, 100);
+        AttackMs = Clamp(AttackMs, 10, 2000);
+        ReleaseMs = Clamp(ReleaseMs, 20, 5000);
+        HoldMs = Clamp(HoldMs, 0, 10000);
+        MinSignalMs = Clamp(MinSignalMs, 0, 1000);
+        VoiceDutyPercent = Clamp(VoiceDutyPercent, 0, 90);
+        FirstPhraseDelayMs = Clamp(FirstPhraseDelayMs, 0, 3000);
+        TalkHoldMaxMs = Clamp(TalkHoldMaxMs, 0, 5000);
+        SoftReleaseMaxPercent = Clamp(SoftReleaseMaxPercent, 100, 500);
+        ManualChangePercent = Clamp(ManualChangePercent, 1, 50);
+        DuckPulsePercent = Clamp(DuckPulsePercent, 0, 100);
+
+        if (!System.Enum.IsDefined(TrayClick)) { TrayClick = TrayClickAction.ToggleWindow; fixes++; }
+        if (!System.Enum.IsDefined(TrayDoubleClick)) { TrayDoubleClick = TrayClickAction.None; fixes++; }
+        if (!System.Enum.IsDefined(DuckLevelDisplay)) { DuckLevelDisplay = DuckLevelDisplay.LevelTo; fixes++; }
+        if (!System.Enum.IsDefined(TriggerMode)) { TriggerMode = TriggerMode.VoiceApps; fixes++; }
+
+        OutputDeviceId ??= "";
+        MicrophoneDeviceId ??= "";
+        NeverDuck = (NeverDuck ?? new List<string>())
+            .Select(n => (n ?? "").Trim())
+            .Where(n => n.Length > 0)
+            .Distinct(System.StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        CustomProfiles = (CustomProfiles ?? new List<ProfilePreset>())
+            .Where(p => p != null && !string.IsNullOrWhiteSpace(p.Name) && !IsBuiltInProfile(p.Name))
+            .GroupBy(p => p.Name.Trim(), System.StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .ToList();
+        foreach (var preset in CustomProfiles)
+        {
+            preset.Name = preset.Name.Trim();
+            preset.ThresholdPercent = Clamp(preset.ThresholdPercent, 1, 50);
+            preset.DuckLevelPercent = Clamp(preset.DuckLevelPercent, 0, 100);
+            preset.AttackMs = Clamp(preset.AttackMs, 10, 2000);
+            preset.ReleaseMs = Clamp(preset.ReleaseMs, 20, 5000);
+            preset.HoldMs = Clamp(preset.HoldMs, 0, 10000);
+            preset.MinSignalMs = Clamp(preset.MinSignalMs, 0, 1000);
+            preset.VoiceDutyPercent = Clamp(preset.VoiceDutyPercent, 0, 90);
+            preset.FirstPhraseDelayMs = Clamp(preset.FirstPhraseDelayMs, 0, 3000);
+            preset.TalkHoldMaxMs = Clamp(preset.TalkHoldMaxMs, 0, 5000);
+            preset.SoftReleaseMaxPercent = Clamp(preset.SoftReleaseMaxPercent, 100, 500);
+        }
+        return fixes;
+    }
+
     public void ApplyProfile(string profile)
     {
+        var custom = (CustomProfiles ?? new List<ProfilePreset>())
+            .FirstOrDefault(p => string.Equals(p.Name, profile, System.StringComparison.OrdinalIgnoreCase));
+        if (custom != null && !IsBuiltInProfile(profile))
+        {
+            ApplyPreset(custom);
+            return;
+        }
+
         Profile = profile;
         switch (profile)
         {

@@ -76,6 +76,8 @@ public sealed class AudioDuckingEngine : IDisposable
     private DateTime _captureDeviceResolvedAt = DateTime.MinValue;
     private DateTime _sessionsRefreshedAt = DateTime.MinValue;
     private string _deviceName = "";
+    private string _outputDeviceSetting = "";
+    private string _microphoneDeviceSetting = "";
 
     public event Action<EngineSnapshot>? SnapshotChanged;
     public event Action<DuckEvent>? EventAdded;
@@ -83,6 +85,8 @@ public sealed class AudioDuckingEngine : IDisposable
     public AudioDuckingEngine(SettingsStore settingsStore)
     {
         _settingsStore = settingsStore;
+        _outputDeviceSetting = settingsStore.Current.OutputDeviceId ?? "";
+        _microphoneDeviceSetting = settingsStore.Current.MicrophoneDeviceId ?? "";
         _settingsStore.Changed += OnSettingsChanged;
     }
 
@@ -160,6 +164,25 @@ public sealed class AudioDuckingEngine : IDisposable
             // Пользователь поменял правила: прошлые «ручные» пометки больше ничего не значат.
             ClearUserOverridesLocked();
             _lastSnapshotSentAt = DateTime.MinValue;
+
+            // Сменилось устройство вывода: сначала вернуть громкость сессиям старого устройства,
+            // потом переспросить устройство на ближайшем обновлении списка сессий.
+            if (!string.Equals(_outputDeviceSetting, settings.OutputDeviceId ?? "", StringComparison.OrdinalIgnoreCase))
+            {
+                _outputDeviceSetting = settings.OutputDeviceId ?? "";
+                ApplyOriginalVolumesLocked();
+                _originalVolumes.Clear();
+                _lastRestoreSignature = "";
+                SettingsStore.ClearRestorePoint();
+                _duckAmount = 0;
+                _isDucked = false;
+                _deviceResolvedAt = DateTime.MinValue;
+            }
+            if (!string.Equals(_microphoneDeviceSetting, settings.MicrophoneDeviceId ?? "", StringComparison.OrdinalIgnoreCase))
+            {
+                _microphoneDeviceSetting = settings.MicrophoneDeviceId ?? "";
+                _captureDevice = null;
+            }
         }
     }
 
@@ -325,10 +348,10 @@ public sealed class AudioDuckingEngine : IDisposable
                 var rawAbove = sourceFound && sourcePeak * 100.0 >= settings.ThresholdPercent;
                 // VoiceGate: MinSignalMs (непрерывность) + VoiceDutyPercent (доля за 0,7 с).
                 // Отсекает редкие короткие всплески Discord в пустом войсе.
-                var voiceNow = _voiceGate.Update(rawAbove, now, settings.MinSignalMs, settings.VoiceDutyPercent);
+                var voiceNow = _voiceGate.Update(rawAbove, now, settings.MinSignalMs, settings.VoiceDutyPercent, settings.FirstPhraseDelayMs);
                 // TalkHold: растягивает удержание, пока идёт разговор,
                 // чтобы короткие паузы между фразами не вызывали скачки громкости.
-                var held = _talkHold.Update(voiceNow, now, settings.HoldMs);
+                var held = _talkHold.Update(voiceNow, now, settings.HoldMs, settings.TalkHoldEnabled ? settings.TalkHoldMaxMs : 0);
                 if (voiceNow && _talkHold.Activity > _conversationPeakActivity)
                     _conversationPeakActivity = _talkHold.Activity;
                 var forced = now <= _forceDuckUntil;
@@ -402,7 +425,7 @@ public sealed class AudioDuckingEngine : IDisposable
     {
         s.IsSource = IsVoiceAppSource(settings, s.ProcessName);
         s.Rule = FindTargetRule(settings, s.ProcessName);
-        s.IsTarget = s.Rule != null && s.Rule.Enabled && !s.IsSource && s.Pid != _ownPid;
+        s.IsTarget = s.Rule != null && s.Rule.Enabled && !s.IsSource && s.Pid != _ownPid && !IsNeverDuck(settings, s.ProcessName);
     }
 
     private List<SessionInfo> BuildSessionInfosLocked()
@@ -442,7 +465,8 @@ public sealed class AudioDuckingEngine : IDisposable
         {
             // После полноценного разговора возвращаем музыку мягче. Одиночный звук почти не
             // поднимает activity, поэтому для него остаётся обычный ReleaseMs.
-            var release = EffectiveReleaseMs(settings.ReleaseMs, _conversationPeakActivity);
+            var release = EffectiveReleaseMs(settings.ReleaseMs, _conversationPeakActivity,
+                settings.SoftReleaseEnabled ? settings.SoftReleaseMaxPercent / 100.0 : 1.0);
             _duckAmount = Math.Max(0.0, _duckAmount - dtMs / release);
         }
 
@@ -487,7 +511,7 @@ public sealed class AudioDuckingEngine : IDisposable
                 // Пользователь (или сам плеер) подвинул ползунок, пока музыка приглушена.
                 // Его значение важнее нашего: перестаём трогать эту сессию до конца приглушения
                 // и не восстанавливаем поверх неё старый уровень.
-                if (IsUserVolumeChange(s.LastAppliedVolume, current))
+                if (settings.RespectManualVolume && IsUserVolumeChange(s.LastAppliedVolume, current, settings.ManualChangePercent / 100f))
                 {
                     s.UserOverride = true;
                     s.LastAppliedVolume = float.NaN;
@@ -527,15 +551,19 @@ public sealed class AudioDuckingEngine : IDisposable
     }
 
     /// <summary>
+    /// Фактическое время возврата с учётом продолжительности разговора: после полноценного разговора
+    /// (activity = 1) возврат в <paramref name="maxFactor"/> раз дольше, после одиночного звука — обычный.
+    /// </summary>
+    public static double EffectiveReleaseMs(int releaseMs, double conversationActivity, double maxFactor = 2.5)
+    {
+        var extra = Math.Max(0, maxFactor - 1.0);
+        return Math.Max(20, releaseMs) * (1.0 + Math.Clamp(conversationActivity, 0, 1) * extra);
+    }
+
+    /// <summary>
     /// Отличается ли текущая громкость от того, что в последний раз записал DuckTape,
     /// настолько, что это точно ручное изменение. <c>NaN</c> означает «мы ещё ничего не писали».
     /// </summary>
-    /// <summary>Фактическое время возврата с учётом продолжительности разговора.</summary>
-    public static double EffectiveReleaseMs(int releaseMs, double conversationActivity)
-    {
-        return Math.Max(20, releaseMs) * (1.0 + Math.Clamp(conversationActivity, 0, 1) * 1.5);
-    }
-
     public static bool IsUserVolumeChange(float lastApplied, float current, float tolerance = UserChangeTolerance)
     {
         if (float.IsNaN(lastApplied) || float.IsNaN(current)) return false;
@@ -604,7 +632,8 @@ public sealed class AudioDuckingEngine : IDisposable
             return _captureDevice;
 
         _enumerator ??= new MMDeviceEnumerator();
-        _captureDevice = _enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications);
+        _captureDevice = TryGetDeviceById(_settingsStore.Current.MicrophoneDeviceId, DataFlow.Capture)
+                         ?? _enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications);
         _captureDeviceResolvedAt = now;
         return _captureDevice;
     }
@@ -616,13 +645,50 @@ public sealed class AudioDuckingEngine : IDisposable
             return _cachedDevice;
 
         _enumerator ??= new MMDeviceEnumerator();
-        var device = _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+        // Выбранное устройство, если оно сейчас подключено; иначе — устройство Windows по умолчанию.
+        var device = TryGetDeviceById(_settingsStore.Current.OutputDeviceId, DataFlow.Render)
+                     ?? _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
         if (_cachedDevice != null && !string.Equals(SafeDeviceId(device), SafeDeviceId(_cachedDevice), StringComparison.OrdinalIgnoreCase))
             _knownSessions.Clear(); // сменилось устройство — старые сессии недействительны
 
         _cachedDevice = device;
         _deviceResolvedAt = now;
         return device;
+    }
+
+    private MMDevice? TryGetDeviceById(string? id, DataFlow flow)
+    {
+        if (string.IsNullOrWhiteSpace(id) || _enumerator == null) return null;
+        try
+        {
+            var device = _enumerator.GetDevice(id);
+            if (device.State == DeviceState.Active && device.DataFlow == flow) return device;
+            device.Dispose();
+            return null;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("audio.device-by-id", ex);
+            return null;
+        }
+    }
+
+    /// <summary>Активные устройства для выбора в настройках: (ID, имя). Не трогает состояние движка.</summary>
+    public static IReadOnlyList<(string Id, string Name)> ListDevices(bool capture)
+    {
+        var result = new List<(string, string)>();
+        try
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            foreach (var d in enumerator.EnumerateAudioEndPoints(capture ? DataFlow.Capture : DataFlow.Render, DeviceState.Active))
+            {
+                try { result.Add((d.ID, d.FriendlyName)); }
+                catch (Exception ex) { Log.Warn("audio.list-devices", ex); }
+                finally { d.Dispose(); }
+            }
+        }
+        catch (Exception ex) { Log.Warn("audio.list-devices", ex); }
+        return result;
     }
 
     private static string SafeDeviceId(MMDevice device)
@@ -670,6 +736,10 @@ public sealed class AudioDuckingEngine : IDisposable
     {
         return settings.ActiveTargets.FirstOrDefault(r => r.Enabled && IsProcessMatch(processName, r.Process));
     }
+
+    /// <summary>Приложение в списке «никогда не приглушать».</summary>
+    public static bool IsNeverDuck(AppSettings settings, string processName) =>
+        (settings.NeverDuck ?? new List<string>()).Any(p => IsProcessMatch(processName, p));
 
     public static bool IsVoiceAppSource(AppSettings settings, string processName)
     {

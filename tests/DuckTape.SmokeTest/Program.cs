@@ -200,6 +200,7 @@ internal static class Program
         failures += RunHotkeyAndLocTests();
         failures += RunIconTests();
         failures += RunHotkeyModelTests();
+        failures += RunSettingsV4Tests();
 
         Console.WriteLine(failures == 0 ? "RESULT: OK" : "RESULT: FAILED (" + failures + ")");
         return failures == 0 ? 0 : 1;
@@ -546,6 +547,82 @@ internal static class Program
         failures += Check("46. Hotkey: дубликат и клавиша без модификатора помечаются на своей привязке",
             !errors.ContainsKey(a1) && errors.ContainsKey(a2) && errors.ContainsKey(a3) && !errors.ContainsKey(a4),
             "ошибок " + errors.Count);
+        return failures;
+    }
+
+    private static int RunSettingsV4Tests()
+    {
+        var failures = 0;
+        const int tick = 50;
+
+        // Первая реакция: та же фраза после тишины, задержка первой фразы 0 и прежние 1,2 с.
+        int FirstFire(double coldStart)
+        {
+            var gate = new VoiceGate();
+            var t = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            var pattern = new string('0', 30) + new string('1', 40);
+            for (var i = 0; i < pattern.Length; i++, t = t.AddMilliseconds(tick))
+                if (gate.Update(pattern[i] == '1', t, 20, 15, coldStart)) return (i - 30) * tick;
+            return -1;
+        }
+        var instant = FirstFire(0);
+        var legacy = FirstFire(1200);
+        failures += Check("47. VoiceGate: без задержки первой фразы музыка уходит сразу, с 1,2 с — через секунду",
+            instant is >= 0 and <= 150 && legacy >= 1150, "0 мс → " + instant + " мс, 1200 мс → " + legacy + " мс");
+
+        var est = VoiceGate.FirstReactionMs(20, 15, 0) == 105
+                  && VoiceGate.FirstReactionMs(60, 35, 1200) == 1200
+                  && VoiceGate.FirstReactionMs(60, 0, 1200) == 60;
+        failures += Check("48. VoiceGate: оценка первой реакции для подписи в настройках", est,
+            VoiceGate.FirstReactionMs(20, 15, 0) + " / " + VoiceGate.FirstReactionMs(60, 35, 1200) + " / " + VoiceGate.FirstReactionMs(60, 0, 1200) + " мс");
+
+        // TalkHold выключен (добавка 0): после разговора возврат через базовое удержание, а не через ~2,7 с.
+        var hold = new TalkHold();
+        var th = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        for (var i = 0; i < 60; i++, th = th.AddMilliseconds(tick)) hold.Update(true, th, 900, 0);
+        var releasedAt = -1;
+        for (var i = 1; i <= 100; i++, th = th.AddMilliseconds(tick))
+            if (!hold.Update(false, th, 900, 0)) { releasedAt = i * tick; break; }
+        var soft = Math.Abs(AudioDuckingEngine.EffectiveReleaseMs(450, 1, 1.0) - 450) < 0.01
+                   && Math.Abs(AudioDuckingEngine.EffectiveReleaseMs(450, 1, 4.0) - 1800) < 0.01
+                   && Math.Abs(AudioDuckingEngine.EffectiveReleaseMs(450, 0, 4.0) - 450) < 0.01;
+        failures += Check("49. Возврат: TalkHold и мягкий возврат выключаются и настраиваются",
+            releasedAt is >= 900 and <= 1000 && soft, "без TalkHold возврат через " + releasedAt + " мс");
+
+        var bad = new AppSettings
+        {
+            ThresholdPercent = 0, AttackMs = 1, FirstPhraseDelayMs = 99999, DuckPulsePercent = 300,
+            TrayClick = (TrayClickAction)42,
+            NeverDuck = new List<string> { " game ", "GAME", "" },
+            CustomProfiles = new List<ProfilePreset> { new() { Name = "Игры" }, new() { Name = "Моё" }, new() { Name = "моё" }, new() { Name = " " } }
+        };
+        var fixes = bad.Normalize();
+        var clone = bad.Clone();
+        clone.NeverDuck.Add("x");
+        var normalized = bad.ThresholdPercent == 1 && bad.AttackMs == 10 && bad.FirstPhraseDelayMs == 3000 && bad.DuckPulsePercent == 100
+                         && bad.TrayClick == TrayClickAction.ToggleWindow
+                         && bad.NeverDuck.Count == 1 && bad.NeverDuck[0] == "game"
+                         && bad.CustomProfiles.Count == 1 && bad.CustomProfiles[0].Name == "Моё"
+                         && clone.FirstPhraseDelayMs == 3000 && bad.NeverDuck.Count == 1;
+        failures += Check("50. Settings: значения вне диапазона и мусор исправляются, Clone независим", normalized, "исправлено " + fixes);
+
+        var s = new AppSettings { DuckLevelPercent = 33, FirstPhraseDelayMs = 250, TalkHoldEnabled = false, SoftReleaseMaxPercent = 300 };
+        var preset = s.CaptureProfile("Стрим");
+        s.CustomProfiles.Add(preset);
+        s.ApplyProfile("Игры");
+        var builtIn = s.DuckLevelPercent == 18 && s.HoldMs == 800 && s.Profile == "Игры";
+        s.ApplyProfile("стрим");
+        var custom = s.DuckLevelPercent == 33 && s.FirstPhraseDelayMs == 250 && !s.TalkHoldEnabled && s.SoftReleaseMaxPercent == 300 && s.Profile == "Стрим";
+        failures += Check("51. Profiles: свой профиль сохраняется и применяется, встроенные не меняются", builtIn && custom,
+            "встроенный " + builtIn + ", свой " + custom);
+
+        var v3 = System.Text.Json.JsonSerializer.Deserialize<AppSettings>("{\"SettingsVersion\":3,\"VoiceDutyPercent\":15}")!;
+        var never = new AppSettings { NeverDuck = new List<string> { "cs2", "*game*" } };
+        var ok = v3.FirstPhraseDelayMs == 0 && v3.TalkHoldEnabled && v3.RespectManualVolume && v3.OutputDeviceId == ""
+                 && AudioDuckingEngine.IsNeverDuck(never, "cs2.exe") && AudioDuckingEngine.IsNeverDuck(never, "MyGameClient")
+                 && !AudioDuckingEngine.IsNeverDuck(never, "Spotify");
+        failures += Check("52. Settings: старый файл получает новые значения по умолчанию, исключения совпадают по шаблону", ok,
+            "задержка первой фразы " + v3.FirstPhraseDelayMs + " мс");
         return failures;
     }
 
