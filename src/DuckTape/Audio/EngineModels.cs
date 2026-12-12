@@ -49,9 +49,3 @@ public sealed class EngineSnapshot
     public int TargetLevelPercent { get; set; }
     public List<SessionInfo> Sessions { get; set; } = new List<SessionInfo>();
 }
-
-public sealed class DuckEvent
-{
-    public System.DateTime At { get; set; }
-    public string Text { get; set; } = "";
-}

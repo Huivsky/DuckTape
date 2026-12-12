@@ -32,7 +32,6 @@ public sealed class AudioDuckingEngine : IDisposable
     private readonly SettingsStore _settingsStore;
     private readonly object _gate = new object();
     private readonly Dictionary<string, float> _originalVolumes = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
-    private readonly Queue<DuckEvent> _events = new Queue<DuckEvent>();
     private readonly int _ownPid = Environment.ProcessId;
 
     private MMDeviceEnumerator? _enumerator;
@@ -83,7 +82,6 @@ public sealed class AudioDuckingEngine : IDisposable
     private string _microphoneDeviceSetting = "";
 
     public event Action<EngineSnapshot>? SnapshotChanged;
-    public event Action<DuckEvent>? EventAdded;
 
     public AudioDuckingEngine(SettingsStore settingsStore)
     {
@@ -96,11 +94,6 @@ public sealed class AudioDuckingEngine : IDisposable
     public bool Paused
     {
         get { lock (_gate) return _paused; }
-    }
-
-    public IReadOnlyList<DuckEvent> Events
-    {
-        get { lock (_gate) return _events.ToList(); }
     }
 
     public void Start()
@@ -121,7 +114,6 @@ public sealed class AudioDuckingEngine : IDisposable
         {
             if (_paused == paused) return;
             _paused = paused;
-            AddEventLocked(paused ? "Пауза включена" : "Пауза снята");
         }
     }
 
@@ -135,7 +127,6 @@ public sealed class AudioDuckingEngine : IDisposable
         lock (_gate)
         {
             _forceDuckUntil = DateTime.UtcNow + duration;
-            AddEventLocked("Ручное приглушение на " + Math.Round(duration.TotalSeconds) + " с");
         }
     }
 
@@ -153,7 +144,6 @@ public sealed class AudioDuckingEngine : IDisposable
             _isDucked = false;
             _forceDuckUntil = DateTime.MinValue;
             ResetSignalGateLocked();
-            AddEventLocked("Громкость восстановлена вручную");
         }
     }
 
@@ -294,7 +284,6 @@ public sealed class AudioDuckingEngine : IDisposable
         catch (Exception ex)
         {
             Log.Warn("audio.tick", ex);
-            lock (_gate) AddEventLocked("Ошибка: " + ex.GetType().Name);
         }
     }
 
@@ -495,13 +484,11 @@ public sealed class AudioDuckingEngine : IDisposable
         if (!_isDucked && _duckAmount > 0.02)
         {
             _isDucked = true;
-            AddEventLocked("Музыка приглушена");
         }
         else if (_isDucked && before > 0 && _duckAmount <= 0.001)
         {
             _isDucked = false;
             _conversationPeakActivity = 0;
-            AddEventLocked("Музыка восстановлена");
         }
     }
 
@@ -538,7 +525,7 @@ public sealed class AudioDuckingEngine : IDisposable
                     s.UserOverride = true;
                     s.LastAppliedVolume = float.NaN;
                     _originalVolumes.Remove(s.Key);
-                    AddEventLocked("Громкость " + s.ProcessName + " изменена вручную — не трогаю до конца приглушения");
+                    Log.Info("audio.user-volume", s.ProcessName + ": громкость изменена вручную, не трогаю до конца приглушения");
                     continue;
                 }
 
@@ -628,7 +615,7 @@ public sealed class AudioDuckingEngine : IDisposable
             catch (Exception ex) { Log.Warn("audio.pending-restore", ex); }
         }
         SettingsStore.ClearRestorePoint();
-        AddEventLocked("Восстановлены уровни после прошлого запуска");
+        Log.Info("audio.pending-restore", "восстановлены уровни после прошлого запуска");
     }
 
     private EngineSnapshot MakeSnapshotLocked(EngineStatus status, double sourcePeak, AppSettings settings, bool speaking)
@@ -818,14 +805,6 @@ public sealed class AudioDuckingEngine : IDisposable
         v = v.Trim();
         if (v.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) v = v[..^4];
         return v;
-    }
-
-    private void AddEventLocked(string text)
-    {
-        var ev = new DuckEvent { At = DateTime.Now, Text = text };
-        _events.Enqueue(ev);
-        while (_events.Count > 50) _events.Dequeue();
-        EventAdded?.Invoke(ev);
     }
 
     public void Dispose()

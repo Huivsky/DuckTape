@@ -19,7 +19,11 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
+using System.Xml.Linq;
 using DuckTape.Audio;
 using DuckTape.Diagnostics;
 using DuckTape.Settings;
@@ -210,6 +214,7 @@ internal static class Program
         failures += RunIconTests();
         failures += RunHotkeyModelTests();
         failures += RunSettingsV4Tests();
+        failures += RunLocalizationCoverageTests();
 
         realLog.Refresh();
         var realLogAfter = realLog.Exists ? (realLog.Length, realLog.LastWriteTimeUtc) : (0L, DateTime.MinValue);
@@ -651,6 +656,106 @@ internal static class Program
             t = t.AddMilliseconds(tickMs);
         }
         return fired;
+    }
+
+    // Покрытие перевода по исходникам: каждая русская строка интерфейса (литерал C# или текст XAML)
+    // есть в словаре EN, и в словаре нет строк, которых больше нет в коде. Не интерфейс: комментарии,
+    // строки с Log.*, имена процессов и пути в поиске иконок, суффикс имени импортированного профиля.
+    private static readonly HashSet<string> NotUiFiles = new(StringComparer.OrdinalIgnoreCase) { "Loc.cs", "Log.cs", "AppIconLocator.cs", "AppVisuals.cs" };
+    private static readonly HashSet<string> NotUiStrings = new(StringComparer.Ordinal) { " (мой)" };
+    private static readonly Regex CsLiteral = new("\"((?:[^\"\\\\]|\\\\.)*)\"", RegexOptions.Compiled);
+
+    private static int RunLocalizationCoverageTests()
+    {
+        var failures = 0;
+        var src = FindSourceRoot();
+        if (src == null)
+        {
+            failures += Check("54. Все русские строки интерфейса переведены", false, "не найдена папка src\\DuckTape");
+            failures += Check("55. В словаре нет неиспользуемых переводов", false, "не найдена папка src\\DuckTape");
+            return failures;
+        }
+
+        var ui = new Dictionary<string, string>(StringComparer.Ordinal); // строка → где встретилась
+        var quoted = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in Directory.EnumerateFiles(src, "*.*", SearchOption.AllDirectories))
+        {
+            var rel = Path.GetRelativePath(src, file);
+            if (rel.StartsWith("bin" + Path.DirectorySeparatorChar) || rel.StartsWith("obj" + Path.DirectorySeparatorChar)) continue;
+            var name = Path.GetFileName(file);
+            if (name.Equals("Loc.cs", StringComparison.OrdinalIgnoreCase)) continue;
+
+            if (file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+            {
+                var lineNo = 0;
+                foreach (var line in File.ReadLines(file))
+                {
+                    lineNo++;
+                    var trimmed = line.TrimStart();
+                    if (trimmed.StartsWith("//")) continue;
+                    foreach (Match m in CsLiteral.Matches(line))
+                    {
+                        var s = UnescapeCs(m.Groups[1].Value);
+                        quoted.Add(s);
+                        if (!HasCyrillic(s) || line.Contains("Log.") || NotUiFiles.Contains(name) || NotUiStrings.Contains(s)) continue;
+                        ui.TryAdd(s, rel + ":" + lineNo);
+                    }
+                }
+            }
+            else if (file.EndsWith(".xaml", StringComparison.OrdinalIgnoreCase))
+            {
+                var doc = XDocument.Load(file, LoadOptions.SetLineInfo);
+                foreach (var a in doc.Descendants().Attributes())
+                {
+                    quoted.Add(a.Value);
+                    if (HasCyrillic(a.Value)) ui.TryAdd(a.Value, rel + ":" + ((System.Xml.IXmlLineInfo)a).LineNumber);
+                }
+                foreach (var t in doc.DescendantNodes().OfType<XText>().Where(t => t is not XCData))
+                {
+                    var v = t.Value.Trim();
+                    quoted.Add(v);
+                    if (HasCyrillic(v)) ui.TryAdd(v, rel + ":" + ((System.Xml.IXmlLineInfo)t).LineNumber);
+                }
+            }
+        }
+
+        var missing = Loc.MissingTranslations(ui.Keys).Select(s => ui[s] + " «" + s + "»").ToList();
+        failures += Check("54. Все русские строки интерфейса переведены", missing.Count == 0,
+            missing.Count == 0 ? "строк: " + ui.Count : missing.Count + " без перевода: " + string.Join("; ", missing.Take(8)));
+
+        var unused = Loc.Keys.Where(k => !quoted.Contains(k)).ToList();
+        failures += Check("55. В словаре нет неиспользуемых переводов", unused.Count == 0,
+            unused.Count == 0 ? "ключей: " + Loc.Keys.Count() : unused.Count + " лишних: " + string.Join("; ", unused.Take(8)));
+        return failures;
+    }
+
+    private static string? FindSourceRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+        {
+            var src = Path.Combine(dir.FullName, "src", "DuckTape");
+            if (File.Exists(Path.Combine(dir.FullName, "DuckTape.slnx")) && Directory.Exists(src)) return src;
+        }
+        return null;
+    }
+
+    private static bool HasCyrillic(string s)
+    {
+        foreach (var c in s) if (c >= '\u0400' && c <= '\u04FF') return true;
+        return false;
+    }
+
+    private static string UnescapeCs(string s)
+    {
+        if (s.IndexOf('\\') < 0) return s;
+        var sb = new StringBuilder(s.Length);
+        for (var i = 0; i < s.Length; i++)
+        {
+            if (s[i] != '\\' || i + 1 >= s.Length) { sb.Append(s[i]); continue; }
+            var c = s[++i];
+            sb.Append(c switch { 'n' => '\n', 'r' => '\r', 't' => '\t', '0' => '\0', _ => c });
+        }
+        return sb.ToString();
     }
 
     private static int Check(string name, bool ok, string detail)
