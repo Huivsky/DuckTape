@@ -173,6 +173,8 @@ public static class Loc
         ["Discord найден · тихо"] = "Discord found · quiet",
         ["пауза"] = "paused",
         ["DuckTape выключен"] = "DuckTape is off",
+        ["Музыка не приглушается, пока его не включить."] = "Music is not ducked until you turn it on.",
+        ["Включить"] = "Turn on",
         ["нет устройства вывода"] = "no output device",
         [" не найдены"] = " not found",
         [" не найден"] = " not found",

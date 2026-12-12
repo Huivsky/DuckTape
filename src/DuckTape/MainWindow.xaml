@@ -163,6 +163,19 @@
                                 </Button>
                             </Grid>
 
+                            <!-- выключенный DuckTape: заметная плашка, чтобы не гадать, почему музыка не приглушается (SetMasterText) -->
+                            <Border x:Name="DisabledBanner" Visibility="Collapsed" Background="{StaticResource AmberSoft}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,14">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <Path Data="{StaticResource IconPower}" Fill="{StaticResource Amber}" Stretch="Uniform" Width="18" Height="18" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
+                                        <TextBlock Text="DuckTape выключен" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                        <TextBlock Text="Музыка не приглушается, пока его не включить." Style="{StaticResource Caption}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <Button Grid.Column="2" Content="Включить" Style="{StaticResource PrimaryButton}" Padding="14,7" VerticalAlignment="Center" Click="EnableFromBanner_Click" />
+                                </Grid>
+                            </Border>
+
                             <!-- tape -->
                             <Border Background="{StaticResource PanelSoft}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="15" Padding="22,20">
                                 <Grid>

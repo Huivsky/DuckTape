@@ -971,7 +971,10 @@ public partial class MainWindow : Window
     {
         if (MasterLabel != null) MasterLabel.Text = on ? Loc.T("Работает") : Loc.T("Выключен");
         if (MasterSub != null) MasterSub.Text = on ? Loc.T("нажми, чтобы выключить") : Loc.T("нажми, чтобы включить");
+        if (DisabledBanner != null) DisabledBanner.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
     }
+
+    private void EnableFromBanner_Click(object sender, RoutedEventArgs e) => MasterSwitch.IsChecked = true;
 
     private void RenderSourceChips(IReadOnlyList<string> sources)
     {
