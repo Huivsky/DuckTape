@@ -1,0 +1,512 @@
+﻿// DuckTape: приглушает музыку, когда в голосовом чате говорят.
+// Copyright (C) 2026 Hoovsky
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using DuckTape.Audio;
+using DuckTape.Diagnostics;
+using DuckTape.Settings;
+using DuckTape.Ui;
+using Path = System.Windows.Shapes.Path;
+
+namespace DuckTape;
+
+/// <summary>
+/// Списки: диагностика, цели на ленте и на странице «Приложения», «Сейчас звучат» и вопрос «Добавить X?».
+/// </summary>
+public partial class MainWindow
+{
+    // ──────────────────────── lists ────────────────────────
+
+    private DateTime _lastDiagRender;
+
+    private void RenderDiagnostics(EngineSnapshot snapshot)
+    {
+        _lastDiagRender = DateTime.UtcNow;
+        var items = new List<string>();
+        foreach (var s in snapshot.Sessions.Take(25))
+        {
+            var tag = s.IsSource ? "SRC" : s.IsTarget ? "TGT" : "   ";
+            items.Add(string.Format(CultureInfo.InvariantCulture,
+                "{0} {1,-18} pid {2,6} peak {3,3:0}% vol {4,3:0}%",
+                tag, Trim(s.Process, 18), s.Pid, s.Peak * 100, s.Volume * 100));
+        }
+        DiagList.ItemsSource = items.Select(t => new TextBlock
+        {
+            Text = t,
+            FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+            FontSize = 11,
+            Foreground = (Brush)FindResource("TextDim")
+        }).ToList();
+    }
+
+    private string? _targetIconProcess;
+
+    /// <summary>Иконка карточки «Цели» — первое включённое приложение списка (шаблоны с * пропускаются);
+    /// если таких нет — наушники.</summary>
+    private void UpdateTargetIcon()
+    {
+        var first = _settingsStore.Current.ActiveTargets
+            .FirstOrDefault(t => t.Enabled && !string.IsNullOrWhiteSpace(t.Process) && !t.Process.Contains('*'))?.Process ?? string.Empty;
+        if (first == _targetIconProcess && TargetIconHost.Content != null) return;
+        _targetIconProcess = first;
+        TargetIconHost.Content = first.Length > 0 ? AppVisuals.CreateIcon(first, 36, 10) : HeadphonesTile();
+        TargetIconHost.ToolTip = first.Length > 0 ? AppVisuals.DisplayName(first) : null;
+    }
+
+    private FrameworkElement HeadphonesTile() => new Border
+    {
+        Width = 36,
+        Height = 36,
+        CornerRadius = new CornerRadius(10),
+        Background = (Brush)FindResource("GoodSoft"),
+        BorderBrush = (Brush)FindResource("Good"),
+        BorderThickness = new Thickness(1),
+        Child = new Path
+        {
+            Data = (Geometry)FindResource("IconHeadphones"),
+            Fill = (Brush)FindResource("Good"),
+            Stretch = Stretch.Uniform,
+            Width = 19,
+            Height = 19
+        }
+    };
+
+    private void RenderTapeTargets(EngineSnapshot? snapshot = null)
+    {
+        UpdateTargetIcon();
+        var settings = _settingsStore.Current;
+        var active = snapshot?.Sessions ?? _lastSnapshot?.Sessions ?? new List<SessionInfo>();
+        var rules = settings.ActiveTargets.Where(t => t.Enabled)
+            .OrderByDescending(t => active.Any(s => AudioDuckingEngine.IsProcessMatch(s.Process, t.Process)))
+            .ThenBy(t => t.Process).Take(5).ToList();
+
+        var tapeSig = string.Join(";", rules.Select(r =>
+        {
+            var l = active.FirstOrDefault(s => AudioDuckingEngine.IsProcessMatch(s.Process, r.Process));
+            // Громкость в подпись не кладём: она дёргается каждые 700 мс и ломает плавность.
+            return r.Process + "|" + (l != null ? 1 : 0) + "|" + (r.LevelPercent ?? settings.DuckLevelPercent);
+        }));
+        if (tapeSig == _tapeTargetsSignature && TapeTargetsPanel.Children.Count > 0) return;
+        _tapeTargetsSignature = tapeSig;
+        TapeTargetsPanel.Children.Clear();
+
+        if (rules.Count == 0)
+        {
+            TapeTargetsPanel.Children.Add(new TextBlock
+            {
+                Text = Loc.T("Пока ничего не выбрано."),
+                Foreground = (Brush)FindResource("TextDim"),
+                FontSize = 12
+            });
+            return;
+        }
+
+        foreach (var rule in rules)
+        {
+            var live = active.FirstOrDefault(s => AudioDuckingEngine.IsProcessMatch(s.Process, rule.Process));
+            var row = new Grid { Margin = new Thickness(0, 4, 0, 4) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var icon = AppVisuals.CreateIcon(rule.Process, 28, 8);
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            row.Children.Add(icon);
+
+            var name = new TextBlock
+            {
+                Text = AppVisuals.DisplayName(rule.Process),
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(10, 0, 8, 0),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            Grid.SetColumn(name, 1);
+            row.Children.Add(name);
+
+            var state = new TextBlock
+            {
+                Text = live != null ? (rule.LevelPercent ?? settings.DuckLevelPercent) + "%" : Loc.T("не играет"),
+                FontSize = 11,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (Brush)FindResource(live != null ? "Good" : "TextDim")
+            };
+            Grid.SetColumn(state, 2);
+            row.Children.Add(state);
+
+            TapeTargetsPanel.Children.Add(row);
+        }
+    }
+
+    // Подпись списка целей: правила и то, что видно в строке (совпадение и громкость).
+    private static string BuildTargetsSignature(AppSettings settings, IReadOnlyList<SessionInfo> active)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var rule in settings.ActiveTargets.OrderBy(t => t.Process, StringComparer.OrdinalIgnoreCase))
+        {
+            var matches = active.Where(s => AudioDuckingEngine.IsProcessMatch(s.Process, rule.Process)).ToList();
+            var live = matches.FirstOrDefault();
+            sb.Append(rule.Process).Append('|')
+              .Append(rule.Enabled ? '1' : '0').Append('|')
+              .Append(rule.LevelPercent?.ToString(CultureInfo.InvariantCulture) ?? "-").Append('|')
+              .Append(live?.Process ?? "-").Append('|')
+              .Append(matches.Count > 0 ? 1 : 0).Append('|')
+              .Append(live == null ? "-" : ((int)Math.Round(live.Volume * 20)).ToString(CultureInfo.InvariantCulture))
+              .Append(';');
+        }
+        return sb.ToString();
+    }
+
+    // Плавная подсветка карточки: цвет анимируется, а не подменяется новой кистью.
+    private static void AnimateCardHover(Border card)
+    {
+        var idle = Color.FromRgb(0x0F, 0x18, 0x21);
+        var hover = Color.FromRgb(0x1A, 0x27, 0x33);
+        var brush = new SolidColorBrush(idle);
+        card.Background = brush;
+        card.RenderTransformOrigin = new Point(0.5, 0.5);
+        var slide = new TranslateTransform();
+        card.RenderTransform = slide;
+
+        card.MouseEnter += (_, _) =>
+        {
+            brush.BeginAnimation(SolidColorBrush.ColorProperty,
+                new ColorAnimation(hover, TimeSpan.FromMilliseconds(140)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            slide.BeginAnimation(TranslateTransform.XProperty,
+                new DoubleAnimation(3, TimeSpan.FromMilliseconds(150)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        };
+        card.MouseLeave += (_, _) =>
+        {
+            brush.BeginAnimation(SolidColorBrush.ColorProperty,
+                new ColorAnimation(idle, TimeSpan.FromMilliseconds(180)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            slide.BeginAnimation(TranslateTransform.XProperty,
+                new DoubleAnimation(0, TimeSpan.FromMilliseconds(180)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        };
+    }
+
+    private void RenderTargets(EngineSnapshot? snapshot = null)
+    {
+        if (AppListBox == null) return;
+        if ((DateTime.UtcNow - _lastTargetsRender).TotalMilliseconds < 700 && snapshot != null) return;
+        // Пока тянут ползунок громкости цели, список не пересобираем — иначе ползунок вырвется из-под мыши.
+        if (_targetLevelDragging && snapshot != null) return;
+        _lastTargetsRender = DateTime.UtcNow;
+
+        var settings = _settingsStore.Current;
+        var active = snapshot?.Sessions ?? _lastSnapshot?.Sessions ?? new List<SessionInfo>();
+        MaybeAutoAddTargets(active);
+
+        // Пересобираем список только когда он реально изменился: иначе тумблеры
+        // пересоздаются каждые 700 мс, теряют состояние бегунка, наведение и фокус ввода.
+        var signature = BuildTargetsSignature(settings, active);
+        if (signature == _targetsSignature) return;
+        _targetsSignature = signature;
+
+        var rows = new List<UIElement>();
+        foreach (var rule in settings.ActiveTargets.OrderBy(t => t.Process, StringComparer.OrdinalIgnoreCase))
+        {
+            var matches = active.Where(s => AudioDuckingEngine.IsProcessMatch(s.Process, rule.Process)).ToList();
+            var live = matches.FirstOrDefault();
+            var showsWildcard = rule.Process.IndexOf('*') >= 0;
+
+            var grid = new Grid { Margin = new Thickness(0, 3, 0, 3) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var icon = AppVisuals.CreateIcon(rule.Process, 32, 9);
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            grid.Children.Add(icon);
+
+            var names = new StackPanel { Margin = new Thickness(11, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+            names.Children.Add(new TextBlock { Text = AppVisuals.DisplayName(rule.Process), FontSize = 12, FontWeight = FontWeights.SemiBold });
+            var matchText = live != null
+                ? (matches.Count == 1
+                    ? string.Format(CultureInfo.InvariantCulture, Loc.T("совпало: {0}.exe · играет · {1:0}%"), live.Process, live.Volume * 100)
+                    : string.Format(CultureInfo.InvariantCulture, Loc.T("совпало: {0}.exe + ещё {1} · {2:0}%"), live.Process, matches.Count - 1, live.Volume * 100))
+                : showsWildcard ? Loc.T("шаблон · сейчас совпадений нет") : rule.Process + Loc.T(".exe · не запущено");
+            names.Children.Add(new TextBlock
+            {
+                Text = matchText,
+                FontSize = 11,
+                Foreground = (Brush)FindResource(live != null ? "Good" : showsWildcard ? "Amber" : "TextDim")
+            });
+            Grid.SetColumn(names, 1);
+            grid.Children.Add(names);
+
+            var level = BuildTargetLevel(rule, settings.DuckLevelPercent);
+            Grid.SetColumn(level, 2);
+            grid.Children.Add(level);
+
+            var toggle = new CheckBox
+            {
+                Style = (Style)FindResource("Switch"),
+                IsChecked = rule.Enabled,
+                Tag = rule,
+                Margin = new Thickness(12, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                RenderTransformOrigin = new Point(0.5, 0.5),
+                RenderTransform = new ScaleTransform(0.82, 0.82)
+            };
+            toggle.Checked += TargetCheck_Changed;
+            toggle.Unchecked += TargetCheck_Changed;
+            Grid.SetColumn(toggle, 3);
+            grid.Children.Add(toggle);
+
+            var remove = new Button
+            {
+                Content = new System.Windows.Shapes.Path
+                {
+                    Data = (Geometry)FindResource("IconClose"),
+                    Fill = (Brush)FindResource("TextDim"),
+                    Stretch = Stretch.Uniform,
+                    Width = 12,
+                    Height = 12
+                },
+                Style = (Style)FindResource("IconButton"),
+                Width = 30,
+                Height = 28,
+                Tag = rule,
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = Loc.T("Убрать из списка")
+            };
+            remove.MouseEnter += (_, _) => { if (remove.Content is System.Windows.Shapes.Path p) p.Fill = (Brush)FindResource("Danger"); };
+            remove.MouseLeave += (_, _) => { if (remove.Content is System.Windows.Shapes.Path p) p.Fill = (Brush)FindResource("TextDim"); };
+            remove.Click += RemoveTarget_Click;
+            Grid.SetColumn(remove, 4);
+            grid.Children.Add(remove);
+
+            var card = new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(0x0F, 0x18, 0x21)),
+                BorderBrush = (Brush)FindResource(live != null ? "Line" : "PanelDeep"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(11, 8, 11, 8),
+                Margin = new Thickness(0, 0, 0, 6),
+                Child = grid
+            };
+            AnimateCardHover(card);
+            rows.Add(card);
+        }
+
+        AppListBox.ItemsSource = rows;
+
+        // Мягкое появление при реальной пересборке списка.
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            for (var i = 0; i < rows.Count; i++) AnimateListItemIn(rows[i], i);
+        }), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    private void AnimateListItemIn(UIElement el, int index)
+    {
+        if (_settingsStore.Current.ReduceMotion) { el.Opacity = 1; return; }
+        // Переиспользуем transform карточки (hover держит X), анимируем только Y, чтобы не стирать подсветку.
+        if (el.RenderTransform is not TranslateTransform tt)
+        {
+            tt = new TranslateTransform();
+            el.RenderTransform = tt;
+        }
+        el.Opacity = 0;
+        var delay = TimeSpan.FromMilliseconds(Math.Min(index * 22, 180));
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)) { BeginTime = delay, EasingFunction = ease };
+        var move = new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(260)) { BeginTime = delay, EasingFunction = ease };
+        el.BeginAnimation(UIElement.OpacityProperty, fade);
+        tt.BeginAnimation(TranslateTransform.YProperty, move);
+    }
+
+    private void RenderNowPlaying(EngineSnapshot? snapshot = null)
+    {
+        if (NowPlayingPanel == null) return;
+        var settings = _settingsStore.Current;
+        var active = (snapshot?.Sessions ?? _lastSnapshot?.Sessions ?? new List<SessionInfo>())
+            .Where(s => !string.IsNullOrWhiteSpace(s.Process))
+            .GroupBy(s => s.Process, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .OrderBy(s => s.Process, StringComparer.OrdinalIgnoreCase)
+            .Take(10)
+            .ToList();
+
+        // Стабильный порядок по имени и пересборка только при изменении состава: иначе чипы прыгали каждую секунду.
+        var sig = string.Join(";", active.Select(s =>
+            s.Process + "|" + (s.IsSource ? 1 : 0) + "|" +
+            (settings.ActiveTargets.FirstOrDefault(t => AudioDuckingEngine.IsProcessMatch(s.Process, t.Process))?.Process ?? "-")));
+        if (sig == _nowPlayingSignature && NowPlayingPanel.Children.Count > 0) return;
+        _nowPlayingSignature = sig;
+
+        NowPlayingPanel.Children.Clear();
+        if (active.Count == 0)
+        {
+            NowPlayingPanel.Children.Add(new TextBlock
+            {
+                Text = Loc.T("Сейчас никто не играет."),
+                Foreground = (Brush)FindResource("TextDim"),
+                FontSize = 12
+            });
+            return;
+        }
+
+        foreach (var session in active)
+        {
+            var isSource = session.IsSource;
+            var matchedRule = settings.ActiveTargets.FirstOrDefault(t => AudioDuckingEngine.IsProcessMatch(session.Process, t.Process));
+            var isTarget = matchedRule != null;
+
+            var content = new StackPanel { Orientation = Orientation.Horizontal };
+            var icon = AppVisuals.CreateIcon(session.Process, 24, 7);
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            content.Children.Add(icon);
+            content.Children.Add(new TextBlock
+            {
+                Text = AppVisuals.DisplayName(session.Process),
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(8, 0, 6, 0)
+            });
+            var badgeText = isSource
+                ? Loc.T("источник")
+                : isTarget
+                    ? (matchedRule!.Process.IndexOf('*') >= 0
+                        ? Loc.T("в целях (") + matchedRule.Process + ")"
+                        : Loc.T("в целях"))
+                    : Loc.T("+ в цели");
+            content.Children.Add(new TextBlock
+            {
+                Text = badgeText,
+                FontSize = 10,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (Brush)FindResource(isSource ? "Amber" : isTarget ? "Good" : "TextDim")
+            });
+
+            var chip = new Button
+            {
+                Style = (Style)FindResource("GhostButton"),
+                Content = content,
+                Margin = new Thickness(0, 0, 8, 8),
+                Padding = new Thickness(9, 6, 11, 6),
+                Tag = session.Process,
+                IsEnabled = !isSource && !isTarget
+            };
+            chip.Click += NowPlayingChip_Click;
+            NowPlayingPanel.Children.Add(chip);
+        }
+
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            for (var i = 0; i < NowPlayingPanel.Children.Count; i++)
+                AnimateListItemIn(NowPlayingPanel.Children[i], i);
+        }), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    private void NowPlayingChip_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button b || b.Tag is not string process) return;
+        _settingsStore.Current.ActiveTargets.Add(new TargetRule { Process = process, Enabled = true });
+        _settingsStore.NotifyChanged();
+        _lastTargetsRender = DateTime.MinValue;
+        _targetsSignature = string.Empty;
+        _nowPlayingSignature = string.Empty;
+        _tapeTargetsSignature = string.Empty;
+        RenderTargets();
+        RenderNowPlaying();
+    }
+
+    private void MaybeAutoAddTargets(IReadOnlyList<SessionInfo> sessions)
+    {
+        var settings = _settingsStore.Current;
+        // В инверсном режиме список игр собирается только вручную: белый список ниже про музыку и браузеры.
+        if (!settings.AutoAddNewTargets || settings.InverseMode || sessions.Count == 0) return;
+
+        // Не добавляем молча: кандидаты встают в очередь, а плашка на «Ленте» спрашивает «Добавить X?».
+        var candidates = new[] { "spotify", "yandex", "music", "chrome", "msedge", "firefox", "opera", "browser", "vlc", "aimp", "foobar" };
+        foreach (var session in sessions)
+        {
+            if (session.IsSource || string.IsNullOrWhiteSpace(session.Process) || session.Process.Equals("System", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!candidates.Any(c => session.Process.Contains(c, StringComparison.OrdinalIgnoreCase))) continue;
+            if (_autoAddQueue.Contains(session.Process, StringComparer.OrdinalIgnoreCase)) continue;
+            if (IsAutoAddSettled(settings, session.Process)) continue;
+            _autoAddQueue.Add(session.Process);
+        }
+        ShowNextAutoAdd();
+    }
+
+    private static bool IsAutoAddSettled(AppSettings settings, string process) =>
+        settings.Targets.Any(t => AudioDuckingEngine.IsProcessMatch(process, t.Process))
+        || settings.DeclinedTargets.Contains(process, StringComparer.OrdinalIgnoreCase);
+
+    private void ShowNextAutoAdd()
+    {
+        if (AutoAddBanner == null) return;
+        var settings = _settingsStore.Current;
+        _autoAddQueue.RemoveAll(p => IsAutoAddSettled(settings, p));
+        if (_autoAddQueue.Count == 0 || !settings.AutoAddNewTargets || settings.InverseMode)
+        {
+            AutoAddBanner.Visibility = Visibility.Collapsed;
+            return;
+        }
+        var process = _autoAddQueue[0];
+        AutoAddBanner.Tag = process;
+        AutoAddTitle.Text = string.Format(CultureInfo.InvariantCulture, Loc.T("Добавить {0} в цели?"), AppVisuals.DisplayName(process));
+        AutoAddBanner.Visibility = Visibility.Visible;
+    }
+
+    private void AutoAddAccept_Click(object sender, RoutedEventArgs e)
+    {
+        if (AutoAddBanner.Tag is not string process) return;
+        var settings = _settingsStore.Current;
+        if (!settings.Targets.Any(t => AudioDuckingEngine.IsProcessMatch(process, t.Process)))
+            settings.Targets.Add(new TargetRule { Process = process, Enabled = true });
+        settings.DeclinedTargets.RemoveAll(p => p.Equals(process, StringComparison.OrdinalIgnoreCase));
+        Log.Info("targets", "auto-add accepted: " + process);
+        _settingsStore.NotifyChanged();
+        _targetsSignature = string.Empty;
+        _tapeTargetsSignature = string.Empty;
+        _lastTargetsRender = DateTime.MinValue;
+        RenderTargets();
+        RenderTapeTargets();
+        ShowNextAutoAdd();
+    }
+
+    private void AutoAddDecline_Click(object sender, RoutedEventArgs e)
+    {
+        if (AutoAddBanner.Tag is not string process) return;
+        var settings = _settingsStore.Current;
+        if (!settings.DeclinedTargets.Contains(process, StringComparer.OrdinalIgnoreCase))
+            settings.DeclinedTargets.Add(process);
+        Log.Info("targets", "auto-add declined: " + process);
+        _settingsStore.NotifyChanged();
+        ShowNextAutoAdd();
+    }
+
+    private static string Trim(string value, int max)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return "—";
+        return value.Length <= max ? value : value[..(max - 1)] + "…";
+    }
+}

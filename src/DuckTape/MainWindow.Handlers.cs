@@ -1,0 +1,562 @@
+﻿// DuckTape: приглушает музыку, когда в голосовом чате говорят.
+// Copyright (C) 2026 Hoovsky
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using DuckTape.Audio;
+using DuckTape.Diagnostics;
+using DuckTape.Settings;
+using DuckTape.Ui;
+using Path = System.Windows.Shapes.Path;
+
+namespace DuckTape;
+
+/// <summary>
+/// Обработчики элементов окна: переключатели, регуляторы, цели, навигация и заголовок окна.
+/// </summary>
+public partial class MainWindow
+{
+    // ──────────────────────── handlers ────────────────────────
+
+    private void SaveSetting(Action<AppSettings> apply)
+    {
+        if (_loading) return;
+        apply(_settingsStore.Current);
+        _settingsStore.NotifyChanged();
+    }
+
+    private void MasterSwitch_Checked(object sender, RoutedEventArgs e)
+    {
+        SetMasterText(true);
+        SaveSetting(s => s.Enabled = true);
+    }
+
+    private void MasterSwitch_Unchecked(object sender, RoutedEventArgs e)
+    {
+        SetMasterText(false);
+        SaveSetting(s => s.Enabled = false);
+    }
+
+    private void DuckFader_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loading) return;
+        var value = (int)Math.Round(e.NewValue);
+
+        _loading = true;
+        try
+        {
+            if (!ReferenceEquals(sender, DuckFaderSlider) && DuckFaderSlider != null) DuckFaderSlider.Value = value;
+            if (!ReferenceEquals(sender, StLevel) && StLevel != null) StLevel.Value = value;
+        }
+        finally { _loading = false; }
+
+        if (DuckFaderLabel != null)
+        {
+            DuckFaderLabel.Text = value + "%";
+            // Подпись коротко «пружинит» при изменении значения.
+            if (DuckFaderLabelScale != null && !_loading)
+            {
+                var bump = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(240) };
+                bump.KeyFrames.Add(new EasingDoubleKeyFrame(1.22, KeyTime.FromPercent(0.4), new SineEase { EasingMode = EasingMode.EaseOut }));
+                bump.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromPercent(1.0), new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.5 }));
+                DuckFaderLabelScale.BeginAnimation(ScaleTransform.ScaleXProperty, bump);
+                DuckFaderLabelScale.BeginAnimation(ScaleTransform.ScaleYProperty, bump);
+            }
+        }
+        if (StLevelOut != null) StLevelOut.Text = DuckLevelCaption(value);
+        if (MusicTargetText != null) MusicTargetText.Text = DuckLevelCaption(value);
+        SaveSetting(s => s.DuckLevelPercent = value);
+    }
+
+    private void Sens_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loading) return;
+        var value = (int)Math.Round(e.NewValue);
+
+        _loading = true;
+        try
+        {
+            if (!ReferenceEquals(sender, QsSens) && QsSens != null) QsSens.Value = value;
+            if (!ReferenceEquals(sender, PanelSens) && PanelSens != null) PanelSens.Value = value;
+        }
+        finally { _loading = false; }
+
+        SetSensLabels(value);
+        if (SourceThresholdText != null) SourceThresholdText.Text = Loc.T("порог ") + value + "%";
+        SaveSetting(s => s.ThresholdPercent = value);
+    }
+
+    // Пунктир порога на осциллограмме источника тянется мышью — это тот же порог, что «Чувствительность к голосу».
+    // Шкала графика — корень из уровня (WaveformView.Scale), поэтому процент = значение²; диапазон как у ползунка, 1–50 %.
+    private void SourceWave_ThresholdDragged(double display01, bool final)
+    {
+        var percent = Math.Clamp((int)Math.Round(display01 * display01 * 100), 1, 50);
+        SourceWave.Threshold = WaveformView.Scale(percent / 100.0);
+        if (PanelSens != null && (int)Math.Round(PanelSens.Value) != percent)
+            PanelSens.Value = percent; // → Sens_ValueChanged: Quick setup, подпись «порог N%» и сохранение
+        if (final) SyncSettingsRows();
+    }
+
+    private void Speed_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var fast = ReferenceEquals(sender, QsSpeedFast) || ReferenceEquals(sender, StSpeedFast) || ReferenceEquals(sender, PanelSpeedFast);
+        var soft = ReferenceEquals(sender, QsSpeedSoft) || ReferenceEquals(sender, StSpeedSoft) || ReferenceEquals(sender, PanelSpeedSoft);
+
+        if (fast) SaveSetting(s => { s.AttackMs = 70; s.ReleaseMs = 220; });
+        else if (soft) SaveSetting(s => { s.AttackMs = 220; s.ReleaseMs = 1100; });
+        else SaveSetting(s => { s.AttackMs = 120; s.ReleaseMs = 450; });
+
+        ReloadFromSettings();
+    }
+
+    private void Return_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var ms = 900;
+        if (ReferenceEquals(sender, QsReturn0) || ReferenceEquals(sender, StReturn0) || ReferenceEquals(sender, PanelReturn0)) ms = 100;
+        else if (ReferenceEquals(sender, QsReturn05) || ReferenceEquals(sender, StReturn05) || ReferenceEquals(sender, PanelReturn05)) ms = 500;
+        else if (ReferenceEquals(sender, QsReturn1) || ReferenceEquals(sender, StReturn1) || ReferenceEquals(sender, PanelReturn1)) ms = 1000;
+        else if (ReferenceEquals(sender, QsReturn2) || ReferenceEquals(sender, StReturn2) || ReferenceEquals(sender, PanelReturn2)) ms = 2000;
+
+        SaveSetting(s => s.HoldMs = ms);
+        ReloadFromSettings();
+    }
+
+    private void Autostart_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var on = ((CheckBox)sender).IsChecked == true;
+        _loading = true;
+        try
+        {
+            if (QsAutostart != null) QsAutostart.IsChecked = on;
+            if (StAutostart != null) StAutostart.IsChecked = on;
+            if (PanelAutostart != null) PanelAutostart.IsChecked = on;
+        }
+        finally { _loading = false; }
+
+        if (!AutoStart.Set(on))
+        {
+            MessageBox.Show(Loc.T("Не удалось изменить автозапуск. Подробности записаны в duck.log в папке настроек."),
+                "DuckTape", MessageBoxButton.OK, MessageBoxImage.Warning);
+            on = AutoStart.IsEnabled();
+            _loading = true;
+            try
+            {
+                if (QsAutostart != null) QsAutostart.IsChecked = on;
+                if (StAutostart != null) StAutostart.IsChecked = on;
+                if (PanelAutostart != null) PanelAutostart.IsChecked = on;
+            }
+            finally { _loading = false; }
+        }
+        SaveSetting(s => s.AutoStart = on);
+    }
+
+    private void Tray_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var on = ((CheckBox)sender).IsChecked == true;
+        _loading = true;
+        try
+        {
+            if (QsTray != null) QsTray.IsChecked = on;
+            if (StTray != null) StTray.IsChecked = on;
+            if (PanelTray != null) PanelTray.IsChecked = on;
+        }
+        finally { _loading = false; }
+
+        SaveSetting(s => s.CloseToTray = on);
+    }
+
+    private void AutoAdd_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var on = ((CheckBox)sender).IsChecked == true;
+        _loading = true;
+        try
+        {
+            if (QsAutoAdd != null) QsAutoAdd.IsChecked = on;
+            if (AppsAutoAdd != null) AppsAutoAdd.IsChecked = on;
+            if (PanelAutoAdd != null) PanelAutoAdd.IsChecked = on;
+        }
+        finally { _loading = false; }
+
+        SaveSetting(s => s.AutoAddNewTargets = on);
+        ShowNextAutoAdd();
+    }
+
+    private void Mode_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var microphone = StMicrophoneMode.IsChecked == true;
+        var inverse = StInverseMode.IsChecked == true;
+        SaveSetting(s =>
+        {
+            s.TriggerMode = microphone ? TriggerMode.Microphone : TriggerMode.VoiceApps;
+            s.InverseMode = inverse;
+        });
+        _lastTargetsRender = DateTime.MinValue;
+        ReloadFromSettings();
+    }
+
+    private void StartMin_Changed(object sender, RoutedEventArgs e) =>
+        SaveSetting(s => s.StartMinimized = StStartMin.IsChecked == true);
+
+    private void Language_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var value = sender == LangRu ? Loc.Russian : sender == LangEn ? Loc.English : "auto";
+        SaveSetting(s => s.Language = value);
+        Loc.SetLanguage(value);
+    }
+
+    /// <summary>Живая смена языка: статический текст переводится обходом, динамический — перерисовкой.</summary>
+    private void OnLanguageChanged()
+    {
+        Dispatcher.Invoke(() =>
+        {
+            Loc.TranslateTree(this);
+            _lastTargetsRender = DateTime.MinValue;
+            _lastListRender = DateTime.MinValue;
+            ReloadFromSettings();
+            Loc.TranslateTree(this);
+        });
+    }
+
+    private void TargetCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        if (sender is CheckBox cb && cb.Tag is TargetRule rule)
+        {
+            rule.Enabled = cb.IsChecked == true;
+            _settingsStore.NotifyChanged();
+            _targetsSignature = string.Empty;
+            RenderTapeTargets();
+        }
+    }
+
+    // Своя громкость цели при приглушении: ползунок 0–90 % (как общий уровень), цифра и кнопка
+    // «вернуть общий». Пока своего уровня нет, цифра серая и показывает общий уровень.
+    private FrameworkElement BuildTargetLevel(TargetRule rule, int sharedLevel)
+    {
+        var own = rule.LevelPercent.HasValue;
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var slider = new Slider
+        {
+            Minimum = 0,
+            Maximum = 90,
+            Value = Math.Clamp(rule.LevelPercent ?? sharedLevel, 0, 90),
+            Width = 104,
+            SmallChange = 1,
+            LargeChange = 5,
+            TickFrequency = 1,
+            IsSnapToTickEnabled = true,
+            IsMoveToPointEnabled = true,
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = Loc.T("Свой уровень громкости, %")
+        };
+        var value = new TextBlock
+        {
+            Width = 38,
+            FontSize = 12,
+            TextAlignment = TextAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var reset = new Button
+        {
+            Content = new Path { Data = (Geometry)FindResource("IconRefresh"), Fill = (Brush)FindResource("TextDim"), Stretch = Stretch.Uniform, Width = 11, Height = 11 },
+            Style = (Style)FindResource("IconButton"),
+            Width = 24,
+            Height = 24,
+            Margin = new Thickness(4, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = Loc.T("Вернуть общий уровень")
+        };
+
+        void Show(int percent, bool isOwn)
+        {
+            value.Text = percent.ToString(CultureInfo.InvariantCulture) + "%";
+            value.FontWeight = isOwn ? FontWeights.SemiBold : FontWeights.Normal;
+            value.Foreground = (Brush)FindResource(isOwn ? "Text" : "TextDim");
+            value.ToolTip = isOwn ? Loc.T("Свой уровень громкости, %") : Loc.T("Общий уровень приглушения");
+            reset.Visibility = isOwn ? Visibility.Visible : Visibility.Hidden;
+        }
+        Show((int)slider.Value, own);
+
+        slider.ValueChanged += (_, e) =>
+        {
+            if (_loading) return;
+            var percent = (int)Math.Round(e.NewValue);
+            if (rule.LevelPercent == percent) return;
+            rule.LevelPercent = percent;
+            Show(percent, true);
+            _settingsStore.NotifyChanged();
+            // Строка уже показывает новое значение — не даём списку пересобраться из-за него.
+            _targetsSignature = BuildTargetsSignature(_settingsStore.Current, _lastSnapshot?.Sessions ?? new List<SessionInfo>());
+        };
+        slider.AddHandler(System.Windows.Controls.Primitives.Thumb.DragStartedEvent,
+            new System.Windows.Controls.Primitives.DragStartedEventHandler((_, _) => _targetLevelDragging = true));
+        slider.AddHandler(System.Windows.Controls.Primitives.Thumb.DragCompletedEvent,
+            new System.Windows.Controls.Primitives.DragCompletedEventHandler((_, _) => _targetLevelDragging = false));
+        reset.MouseEnter += (_, _) => { if (reset.Content is Path p) p.Fill = (Brush)FindResource("Amber"); };
+        reset.MouseLeave += (_, _) => { if (reset.Content is Path p) p.Fill = (Brush)FindResource("TextDim"); };
+        reset.Click += (_, _) =>
+        {
+            rule.LevelPercent = null;
+            _settingsStore.NotifyChanged();
+            _targetsSignature = string.Empty;
+            _tapeTargetsSignature = string.Empty;
+            RenderTargets();
+            RenderTapeTargets();
+        };
+
+        panel.Children.Add(slider);
+        panel.Children.Add(value);
+        panel.Children.Add(reset);
+        return panel;
+    }
+
+    private void AddTarget_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new SourcePickerWindow(_settingsStore, _lastSnapshot, SourcePickerWindow.PickerMode.Target) { Owner = this };
+        if (picker.ShowDialog() != true || string.IsNullOrWhiteSpace(picker.SelectedProcess)) return;
+
+        var process = picker.SelectedProcess!;
+        if (!_settingsStore.Current.ActiveTargets.Any(t => AudioDuckingEngine.IsProcessMatch(process, t.Process)))
+        {
+            _settingsStore.Current.ActiveTargets.Add(new TargetRule { Process = process, Enabled = true });
+            _settingsStore.NotifyChanged();
+        }
+        _lastTargetsRender = DateTime.MinValue;
+        _targetsSignature = string.Empty;
+        _nowPlayingSignature = string.Empty;
+        _tapeTargetsSignature = string.Empty;
+        RenderTargets();
+        RenderNowPlaying();
+        RenderTapeTargets();
+    }
+
+    private void RemoveTarget_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button b || b.Tag is not TargetRule rule) return;
+        _settingsStore.Current.ActiveTargets.Remove(rule);
+        _settingsStore.NotifyChanged();
+        _lastTargetsRender = DateTime.MinValue;
+        _targetsSignature = string.Empty;
+        _nowPlayingSignature = string.Empty;
+        _tapeTargetsSignature = string.Empty;
+        RenderTargets();
+        RenderNowPlaying();
+        RenderTapeTargets();
+    }
+
+    private void ChangeSource_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new SourcePickerWindow(_settingsStore, _lastSnapshot, SourcePickerWindow.PickerMode.Source) { Owner = this };
+        if (picker.ShowDialog() != true || picker.SelectedSources.Count == 0) return;
+
+        SaveSetting(s => s.SetSources(picker.SelectedSources));
+        ReloadFromSettings();
+    }
+
+    private void GotoApps_Click(object sender, RoutedEventArgs e)
+    {
+        NavApps.IsChecked = true;
+        SwitchPane(PaneApps);
+    }
+
+    /// <summary>
+    /// «Вернуть звук» на карточке музыки: снимает приглушение прямо сейчас и возвращает
+    /// исходные уровни всем целям, не дожидаясь тишины в войсе.
+    /// </summary>
+    private void RestoreVolume_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _engine.RestoreNow();
+            FlashMusicSub(Loc.T("громкость возвращена"));
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("ui.restore-volume", ex);
+            MessageBox.Show(Loc.T("Не удалось вернуть громкость. Подробности записаны в duck.log."),
+                "DuckTape", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    /// <summary>Короткая подсветка подписи под «Музыкой», чтобы действие было заметно.</summary>
+    private void FlashMusicSub(string text)
+    {
+        _musicSubFlashUntil = DateTime.UtcNow.AddSeconds(2);
+        MusicSubText.Text = text;
+        MusicSubText.BeginAnimation(OpacityProperty, null);
+        MusicSubText.Opacity = 1;
+        var fade = new DoubleAnimation(0.35, 1, TimeSpan.FromMilliseconds(260))
+        {
+            AutoReverse = false,
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        MusicSubText.BeginAnimation(OpacityProperty, fade);
+    }
+
+    /// <summary>«Точные параметры»: страница настроек с начала — там все регуляторы с числами.</summary>
+    private void OpenFineSettings_Click(object sender, RoutedEventArgs e)
+    {
+        if (_quickOpen) SetQuickPanel(false);
+        NavSettings.IsChecked = true;
+        SwitchPane(PaneSettings);
+        PaneSettings.ScrollToTop();
+        if (_lastSnapshot != null) RenderDiagnostics(_lastSnapshot);
+    }
+
+    private void OpenSettingsFolder_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(SettingsStore.Folder);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = SettingsStore.Folder,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("ui.open-settings-folder", ex);
+            MessageBox.Show(Loc.T("Не удалось открыть папку настроек. Подробности записаны в duck.log."),
+                "DuckTape", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void OpenLog_Click(object sender, RoutedEventArgs e)
+    {
+        if (!Log.TryOpen(out var error))
+        {
+            MessageBox.Show(Loc.T("Не удалось открыть duck.log: ") + error, "DuckTape",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void ResetSettings_Click(object sender, RoutedEventArgs e)
+    {
+        var answer = MessageBox.Show(Loc.T("Вернуть все настройки к значениям по умолчанию?"), "DuckTape",
+            MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes) return;
+
+        var fresh = new AppSettings { AutoStart = _settingsStore.Current.AutoStart };
+        var current = _settingsStore.Current;
+        current.Enabled = fresh.Enabled;
+        current.SetSources(new[] { fresh.SourceProcess });
+        current.ThresholdPercent = fresh.ThresholdPercent;
+        current.DuckLevelPercent = fresh.DuckLevelPercent;
+        current.AttackMs = fresh.AttackMs;
+        current.ReleaseMs = fresh.ReleaseMs;
+        current.HoldMs = fresh.HoldMs;
+        current.MinSignalMs = fresh.MinSignalMs;
+        current.VoiceDutyPercent = fresh.VoiceDutyPercent;
+        current.TriggerMode = fresh.TriggerMode;
+        current.InverseMode = fresh.InverseMode;
+        current.StartMinimized = fresh.StartMinimized;
+        current.CloseToTray = fresh.CloseToTray;
+        current.AutoAddNewTargets = fresh.AutoAddNewTargets;
+        current.DeclinedTargets = new List<string>();
+        current.Profile = fresh.Profile;
+        current.Language = fresh.Language;
+        Loc.SetLanguage(fresh.Language);
+        current.Targets = AppSettings.DefaultTargets();
+        _settingsStore.NotifyChanged();
+
+        _lastTargetsRender = DateTime.MinValue;
+        ReloadFromSettings();
+    }
+
+    private void SwitchPane(UIElement pane)
+    {
+        if (PaneTape == null || PaneApps == null || PaneSettings == null) return;
+
+        // Анимация появления активной панели: слайд снизу + fade in.
+        static void FadeIn(UIElement el)
+        {
+            el.Visibility = Visibility.Visible;
+            el.Opacity = 0;
+            var tt = new TranslateTransform(0, 14);
+            el.RenderTransform = tt;
+            el.RenderTransformOrigin = new Point(0.5, 0.5);
+            var da = new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromSeconds(0.18));
+            var dt = new System.Windows.Media.Animation.DoubleAnimation(14, 0, TimeSpan.FromSeconds(0.18));
+            dt.EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
+            el.BeginAnimation(UIElement.OpacityProperty, da);
+            tt.BeginAnimation(TranslateTransform.YProperty, dt);
+        }
+
+        static void Hide(UIElement el)
+        {
+            el.Visibility = Visibility.Collapsed;
+            el.BeginAnimation(UIElement.OpacityProperty, null);
+            el.RenderTransform = null;
+        }
+
+        if (pane != PaneTape) Hide(PaneTape);
+        if (pane != PaneApps) Hide(PaneApps);
+        if (pane != PaneSettings) Hide(PaneSettings);
+        FadeIn(pane);
+
+        if (pane == PaneSettings && HotkeysPanel != null) ReloadSettingsPage();
+        if (pane == PaneApps)
+        {
+            _lastTargetsRender = DateTime.MinValue;
+            RenderTargets();
+            RenderNowPlaying();
+        }
+        else if (pane == PaneTape)
+        {
+            RenderTapeTargets();
+        }
+    }
+
+    private void Nav_Checked(object sender, RoutedEventArgs e)
+    {
+        if (!IsInitialized) return;
+        if (ReferenceEquals(sender, NavTape)) SwitchPane(PaneTape);
+        else if (ReferenceEquals(sender, NavApps)) SwitchPane(PaneApps);
+        else if (ReferenceEquals(sender, NavSettings)) SwitchPane(PaneSettings);
+    }
+
+    private void MinimizeBtn_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void CloseBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_settingsStore.Current.CloseToTray) Hide();
+        else App.RequestExit();
+    }
+
+    private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2)
+            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        else
+            DragMove();
+    }
+}
