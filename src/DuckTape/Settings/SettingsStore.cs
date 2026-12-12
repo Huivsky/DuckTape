@@ -33,8 +33,18 @@ public sealed class SettingsStore
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
-    public static string Folder { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DuckTape");
+    /// <summary>Переменная окружения для тестов: другая папка данных, чтобы smoke не трогал настоящие duck.log и pending-restore.json.</summary>
+    public const string DataDirVariable = "DUCKTAPE_DATA_DIR";
+
+    public static string Folder { get; } = ResolveFolder();
+
+    private static string ResolveFolder()
+    {
+        var custom = Environment.GetEnvironmentVariable(DataDirVariable);
+        return string.IsNullOrWhiteSpace(custom)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DuckTape")
+            : Path.GetFullPath(custom);
+    }
 
     public static string SettingsPath { get; } = Path.Combine(Folder, "settings.json");
     public static string RestorePath { get; } = Path.Combine(Folder, "pending-restore.json");

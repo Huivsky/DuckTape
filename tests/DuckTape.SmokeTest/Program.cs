@@ -21,6 +21,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using DuckTape.Audio;
+using DuckTape.Diagnostics;
 using DuckTape.Settings;
 using DuckTape.Tray;
 using DuckTape.Ui;
@@ -37,6 +38,14 @@ internal static class Program
 {
     private static int Main()
     {
+        // Собственная папка данных до первого обращения к SettingsStore: настоящие duck.log и
+        // pending-restore.json в %APPDATA%\DuckTape тест не трогает.
+        var dataDir = Path.Combine(Path.GetTempPath(), "ducktape-smoke-" + Environment.ProcessId);
+        Environment.SetEnvironmentVariable(SettingsStore.DataDirVariable, dataDir);
+        var realLog = new FileInfo(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DuckTape", "duck.log"));
+        var realLogBefore = realLog.Exists ? (realLog.Length, realLog.LastWriteTimeUtc) : (0L, DateTime.MinValue);
+
         var failures = 0;
         var wav = Path.Combine(Path.GetTempPath(), "ducktape-silence.wav");
         WriteSilentWav(wav, seconds: 2);
@@ -201,6 +210,13 @@ internal static class Program
         failures += RunIconTests();
         failures += RunHotkeyModelTests();
         failures += RunSettingsV4Tests();
+
+        realLog.Refresh();
+        var realLogAfter = realLog.Exists ? (realLog.Length, realLog.LastWriteTimeUtc) : (0L, DateTime.MinValue);
+        failures += Check("53. Smoke пишет лог во временную папку, настоящий duck.log не тронут",
+            Log.FilePath.StartsWith(dataDir, StringComparison.OrdinalIgnoreCase) && realLogAfter == realLogBefore,
+            Log.FilePath);
+        try { Directory.Delete(dataDir, true); } catch { }
 
         Console.WriteLine(failures == 0 ? "RESULT: OK" : "RESULT: FAILED (" + failures + ")");
         return failures == 0 ? 0 : 1;
