@@ -46,6 +46,7 @@ public partial class MainWindow : Window
     private DateTime _lastTargetsRender = DateTime.MinValue;
     private string _targetsSignature = string.Empty;
     private bool _targetLevelDragging;
+    private readonly List<string> _autoAddQueue = new();
     private string _nowPlayingSignature = string.Empty;
     private string _tapeTargetsSignature = string.Empty;
     private bool _mascotDucked;
@@ -1444,17 +1445,65 @@ public partial class MainWindow : Window
         // В инверсном режиме список игр собирается только вручную: белый список ниже про музыку и браузеры.
         if (!settings.AutoAddNewTargets || settings.InverseMode || sessions.Count == 0) return;
 
+        // Не добавляем молча: кандидаты встают в очередь, а плашка на «Ленте» спрашивает «Добавить X?».
         var candidates = new[] { "spotify", "yandex", "music", "chrome", "msedge", "firefox", "opera", "browser", "vlc", "aimp", "foobar" };
-        var changed = false;
         foreach (var session in sessions)
         {
             if (session.IsSource || string.IsNullOrWhiteSpace(session.Process) || session.Process.Equals("System", StringComparison.OrdinalIgnoreCase)) continue;
             if (!candidates.Any(c => session.Process.Contains(c, StringComparison.OrdinalIgnoreCase))) continue;
-            if (settings.Targets.Any(t => AudioDuckingEngine.IsProcessMatch(session.Process, t.Process))) continue;
-            settings.Targets.Add(new TargetRule { Process = session.Process, Enabled = true });
-            changed = true;
+            if (_autoAddQueue.Contains(session.Process, StringComparer.OrdinalIgnoreCase)) continue;
+            if (IsAutoAddSettled(settings, session.Process)) continue;
+            _autoAddQueue.Add(session.Process);
         }
-        if (changed) _settingsStore.NotifyChanged();
+        ShowNextAutoAdd();
+    }
+
+    private static bool IsAutoAddSettled(AppSettings settings, string process) =>
+        settings.Targets.Any(t => AudioDuckingEngine.IsProcessMatch(process, t.Process))
+        || settings.DeclinedTargets.Contains(process, StringComparer.OrdinalIgnoreCase);
+
+    private void ShowNextAutoAdd()
+    {
+        if (AutoAddBanner == null) return;
+        var settings = _settingsStore.Current;
+        _autoAddQueue.RemoveAll(p => IsAutoAddSettled(settings, p));
+        if (_autoAddQueue.Count == 0 || !settings.AutoAddNewTargets || settings.InverseMode)
+        {
+            AutoAddBanner.Visibility = Visibility.Collapsed;
+            return;
+        }
+        var process = _autoAddQueue[0];
+        AutoAddBanner.Tag = process;
+        AutoAddTitle.Text = string.Format(CultureInfo.InvariantCulture, Loc.T("Добавить {0} в цели?"), AppVisuals.DisplayName(process));
+        AutoAddBanner.Visibility = Visibility.Visible;
+    }
+
+    private void AutoAddAccept_Click(object sender, RoutedEventArgs e)
+    {
+        if (AutoAddBanner.Tag is not string process) return;
+        var settings = _settingsStore.Current;
+        if (!settings.Targets.Any(t => AudioDuckingEngine.IsProcessMatch(process, t.Process)))
+            settings.Targets.Add(new TargetRule { Process = process, Enabled = true });
+        settings.DeclinedTargets.RemoveAll(p => p.Equals(process, StringComparison.OrdinalIgnoreCase));
+        Log.Info("targets", "auto-add accepted: " + process);
+        _settingsStore.NotifyChanged();
+        _targetsSignature = string.Empty;
+        _tapeTargetsSignature = string.Empty;
+        _lastTargetsRender = DateTime.MinValue;
+        RenderTargets();
+        RenderTapeTargets();
+        ShowNextAutoAdd();
+    }
+
+    private void AutoAddDecline_Click(object sender, RoutedEventArgs e)
+    {
+        if (AutoAddBanner.Tag is not string process) return;
+        var settings = _settingsStore.Current;
+        if (!settings.DeclinedTargets.Contains(process, StringComparer.OrdinalIgnoreCase))
+            settings.DeclinedTargets.Add(process);
+        Log.Info("targets", "auto-add declined: " + process);
+        _settingsStore.NotifyChanged();
+        ShowNextAutoAdd();
     }
 
     private static string Trim(string value, int max)
@@ -1630,6 +1679,7 @@ public partial class MainWindow : Window
         finally { _loading = false; }
 
         SaveSetting(s => s.AutoAddNewTargets = on);
+        ShowNextAutoAdd();
     }
 
     private void Mode_Changed(object sender, RoutedEventArgs e)
@@ -1906,6 +1956,7 @@ public partial class MainWindow : Window
         current.StartMinimized = fresh.StartMinimized;
         current.CloseToTray = fresh.CloseToTray;
         current.AutoAddNewTargets = fresh.AutoAddNewTargets;
+        current.DeclinedTargets = new List<string>();
         current.Profile = fresh.Profile;
         current.Language = fresh.Language;
         Loc.SetLanguage(fresh.Language);

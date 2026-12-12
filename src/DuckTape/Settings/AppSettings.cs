@@ -219,7 +219,11 @@ public sealed class AppSettings
     public bool StartMinimized { get; set; }
     public bool AutoStart { get; set; }
     public bool CloseToTray { get; set; } = true;
+    /// <summary>Предлагать новые плееры и браузеры в цели (вопрос «Добавить X?» на «Ленте», молча не добавляются).</summary>
     public bool AutoAddNewTargets { get; set; } = true;
+
+    /// <summary>Приложения, которые пользователь отказался добавлять в цели: больше не предлагаются.</summary>
+    public List<string> DeclinedTargets { get; set; } = new List<string>();
     public string Profile { get; set; } = "Игры";
 
     /// <summary>Язык интерфейса: "auto" (как в Windows), "ru" или "en".</summary>
@@ -382,6 +386,7 @@ public sealed class AppSettings
         AutoStart = AutoStart,
         CloseToTray = CloseToTray,
         AutoAddNewTargets = AutoAddNewTargets,
+        DeclinedTargets = new List<string>(DeclinedTargets ?? new List<string>()),
         Profile = Profile,
         Language = Language,
         Targets = Targets.Select(t => new TargetRule { Process = t.Process, Enabled = t.Enabled, LevelPercent = t.LevelPercent }).ToList()
@@ -513,6 +518,11 @@ public sealed class AppSettings
         OutputDeviceId ??= "";
         MicrophoneDeviceId ??= "";
         NeverDuck = (NeverDuck ?? new List<string>())
+            .Select(n => (n ?? "").Trim())
+            .Where(n => n.Length > 0)
+            .Distinct(System.StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        DeclinedTargets = (DeclinedTargets ?? new List<string>())
             .Select(n => (n ?? "").Trim())
             .Where(n => n.Length > 0)
             .Distinct(System.StringComparer.OrdinalIgnoreCase)
