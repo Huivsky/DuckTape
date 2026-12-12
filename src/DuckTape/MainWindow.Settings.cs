@@ -29,6 +29,16 @@ public partial class MainWindow
     private readonly List<Action> _settingsSync = new();
     private string? _selectedProfile;
 
+    /// <summary>Оглавление настроек: прокручивает страницу так, чтобы карточка раздела (имя в Tag) оказалась сверху.</summary>
+    private void SettingsToc_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string name } || FindName(name) is not FrameworkElement card) return;
+        if (!card.IsVisible || !PaneSettings.IsAncestorOf(card)) return;
+        var top = card.TransformToAncestor(PaneSettings).Transform(new System.Windows.Point(0, 0)).Y;
+        // Верхний отступ ScrollViewer (Padding 24) остаётся над карточкой.
+        PaneSettings.ScrollToVerticalOffset(System.Math.Max(0, PaneSettings.VerticalOffset + top - PaneSettings.Padding.Top));
+    }
+
     // ─── элементы ряда ───
 
     private sealed class IntRow

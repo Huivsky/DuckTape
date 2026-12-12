@@ -448,10 +448,27 @@
                     <ScrollViewer x:Name="PaneSettings" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="30,24">
                         <StackPanel MaxWidth="680" HorizontalAlignment="Left">
                             <TextBlock Text="Настройки" FontSize="26" FontWeight="Bold" />
-                            <TextBlock Text="У каждого регулятора есть подсказка и кнопка сброса." Foreground="{StaticResource TextDim}" FontSize="13" Margin="0,4,0,18" TextWrapping="Wrap" />
+                            <TextBlock Text="У каждого регулятора есть подсказка и кнопка сброса." Foreground="{StaticResource TextDim}" FontSize="13" Margin="0,4,0,12" TextWrapping="Wrap" />
+
+                            <!-- оглавление: переход к разделу без долгой прокрутки (SettingsToc_Click, Tag — имя карточки) -->
+                            <WrapPanel x:Name="SettingsToc" Margin="0,0,0,12">
+                                <WrapPanel.Resources>
+                                    <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                                        <Setter Property="Padding" Value="9,4" /><Setter Property="FontSize" Value="12" /><Setter Property="Margin" Value="0,0,6,6" />
+                                    </Style>
+                                </WrapPanel.Resources>
+                                <Button Content="Приглушение" Tag="SettingsCardDuck" Click="SettingsToc_Click" />
+                                <Button Content="Распознавание голоса" Tag="SettingsCardVoice" Click="SettingsToc_Click" />
+                                <Button Content="Возврат музыки" Tag="SettingsCardRelease" Click="SettingsToc_Click" />
+                                <Button Content="Устройства" Tag="SettingsCardDevices" Click="SettingsToc_Click" />
+                                <Button Content="Режимы и профили" Tag="SettingsCardModes" Click="SettingsToc_Click" />
+                                <Button Content="Горячие клавиши" Tag="SettingsCardHotkeys" Click="SettingsToc_Click" />
+                                <Button Content="Интерфейс и запуск" Tag="SettingsCardUi" Click="SettingsToc_Click" />
+                                <Button Content="Диагностика" Tag="SettingsCardDiagnostics" Click="SettingsToc_Click" />
+                            </WrapPanel>
 
                             <!-- Приглушение -->
-                            <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                            <Border x:Name="SettingsCardDuck" Style="{StaticResource Card}" Margin="0,0,0,14">
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconDuck}" /><TextBlock Text="Приглушение" Style="{StaticResource SectionTitle}" /></StackPanel>
                                     <StackPanel Margin="0,12,0,0">
@@ -482,7 +499,7 @@
                             </Border>
 
                             <!-- Распознавание голоса -->
-                            <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                            <Border x:Name="SettingsCardVoice" Style="{StaticResource Card}" Margin="0,0,0,14">
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconActivity}" /><TextBlock Text="Распознавание голоса" Style="{StaticResource SectionTitle}" /></StackPanel>
                                     <StackPanel Margin="0,12,0,0">
@@ -495,7 +512,7 @@
                             </Border>
 
                             <!-- Возврат музыки -->
-                            <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                            <Border x:Name="SettingsCardRelease" Style="{StaticResource Card}" Margin="0,0,0,14">
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconVolumeUp}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Возврат музыки" Style="{StaticResource SectionTitle}" /></StackPanel>
                                     <StackPanel Margin="0,12,0,0">
@@ -517,7 +534,7 @@
                             </Border>
 
                             <!-- Устройства -->
-                            <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                            <Border x:Name="SettingsCardDevices" Style="{StaticResource Card}" Margin="0,0,0,14">
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconHeadphones}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Устройства" Style="{StaticResource SectionTitle}" /></StackPanel>
                                     <StackPanel x:Name="DeviceRows" Margin="0,12,0,0" />
@@ -525,7 +542,7 @@
                             </Border>
 
                             <!-- Режимы -->
-                            <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                            <Border x:Name="SettingsCardModes" Style="{StaticResource Card}" Margin="0,0,0,14">
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconMic}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Режимы и профили" Style="{StaticResource SectionTitle}" /></StackPanel>
                                     <StackPanel Margin="0,12,0,0">
@@ -568,7 +585,7 @@
                             </Border>
 
                             <!-- Горячие клавиши -->
-                            <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                            <Border x:Name="SettingsCardHotkeys" Style="{StaticResource Card}" Margin="0,0,0,14">
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconKeyboard}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Горячие клавиши" Style="{StaticResource SectionTitle}" /></StackPanel>
                                     <StackPanel Margin="0,12,0,0">
@@ -587,7 +604,7 @@
                             </Border>
 
                             <!-- Интерфейс -->
-                            <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                            <Border x:Name="SettingsCardUi" Style="{StaticResource Card}" Margin="0,0,0,14">
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconWindow}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Интерфейс и запуск" Style="{StaticResource SectionTitle}" /></StackPanel>
                                     <StackPanel Margin="0,12,0,0">
@@ -611,7 +628,7 @@
                             </Border>
 
                             <!-- Диагностика -->
-                            <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                            <Border x:Name="SettingsCardDiagnostics" Style="{StaticResource Card}" Margin="0,0,0,14">
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconActivity}" /><TextBlock Text="Диагностика" Style="{StaticResource SectionTitle}" /></StackPanel>
                                     <StackPanel x:Name="DiagBody" Margin="0,12,0,0">
