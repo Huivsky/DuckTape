@@ -170,15 +170,17 @@
                                     <!-- source -->
                                     <Border Grid.Column="0" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="12">
                                         <StackPanel>
-                                            <StackPanel Orientation="Horizontal">
-                                                <ContentControl x:Name="SourceIconHost" Width="36" Height="36" Focusable="False" />
-                                                <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                                                    <TextBlock x:Name="SourceNameText" Text="Discord" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="150" />
-                                                    <TextBlock x:Name="SourceSubText" Text="источник голоса" Style="{StaticResource Caption}" />
+                                            <!-- иконка | имя (сжимается) | кнопка, прижатая к правому краю карточки -->
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                <ContentControl x:Name="SourceIconHost" Width="36" Height="36" Focusable="False" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Column="1" Margin="12,0,8,0" VerticalAlignment="Center">
+                                                    <TextBlock x:Name="SourceNameText" Text="Discord" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock x:Name="SourceSubText" Text="источник голоса" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" />
                                                 </StackPanel>
-                                                <Button Content="Выбрать" Style="{StaticResource GhostButton}" HorizontalAlignment="Right" Padding="8,5"
-                                                        Click="ChangeSource_Click" Margin="8,0,0,0" />
-                                            </StackPanel>
+                                                <Button Grid.Column="2" Content="Выбрать" Style="{StaticResource GhostButton}" VerticalAlignment="Center" Padding="8,5"
+                                                        Click="ChangeSource_Click" />
+                                            </Grid>
                                             <WrapPanel x:Name="SourceChipsPanel" Margin="0,10,0,0" />
                                             <StackPanel x:Name="SourceVuPanel" Orientation="Horizontal" Height="96" Margin="0,12,0,6" HorizontalAlignment="Center" VerticalAlignment="Bottom" />
                                             <Border Height="1" Background="{StaticResource Line}" Margin="0,0,0,8" />
@@ -227,17 +229,18 @@
                                     <!-- targets -->
                                     <Border Grid.Column="2" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="12">
                                         <StackPanel>
-                                            <StackPanel Orientation="Horizontal">
-                                                <Border Width="36" Height="36" CornerRadius="10" Background="{StaticResource GoodSoft}" BorderBrush="{StaticResource Good}" BorderThickness="1"><Path Data="{StaticResource IconHeadphones}" Fill="{StaticResource Good}" Stretch="Uniform" Width="19" Height="19" /></Border>
-                                                <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                                                    <TextBlock Text="Музыка" FontSize="13" FontWeight="SemiBold" />
-                                                    <TextBlock x:Name="MusicSubText" Text="приложения-цели" Style="{StaticResource Caption}" />
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                <Border Width="36" Height="36" CornerRadius="10" VerticalAlignment="Center" Background="{StaticResource GoodSoft}" BorderBrush="{StaticResource Good}" BorderThickness="1"><Path Data="{StaticResource IconHeadphones}" Fill="{StaticResource Good}" Stretch="Uniform" Width="19" Height="19" /></Border>
+                                                <StackPanel Grid.Column="1" Margin="12,0,8,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="Музыка" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock x:Name="MusicSubText" Text="приложения-цели" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" />
                                                 </StackPanel>
-                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                                     <Button Content="Вернуть звук" Style="{StaticResource GhostButton}" Padding="8,5" Click="RestoreVolume_Click" ToolTip="Немедленно восстановить исходную громкость всех приложений" />
                                                     <Button Content="Список" Style="{StaticResource GhostButton}" Padding="8,5" Click="GotoApps_Click" Margin="8,0,0,0" />
                                                 </StackPanel>
-                                            </StackPanel>
+                                            </Grid>
                                             <StackPanel x:Name="MusicVuPanel" Orientation="Horizontal" Height="96" Margin="0,16,0,6" HorizontalAlignment="Center" VerticalAlignment="Bottom" />
                                             <Border Height="1" Background="{StaticResource Line}" Margin="0,0,0,8" />
                                             <Grid>
