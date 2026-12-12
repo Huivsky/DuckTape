@@ -45,6 +45,7 @@ public partial class MainWindow : Window
     private DateTime _lastListRender = DateTime.MinValue;
     private DateTime _lastTargetsRender = DateTime.MinValue;
     private string _targetsSignature = string.Empty;
+    private bool _targetLevelDragging;
     private string _nowPlayingSignature = string.Empty;
     private string _tapeTargetsSignature = string.Empty;
     private bool _mascotDucked;
@@ -1203,6 +1204,8 @@ public partial class MainWindow : Window
     {
         if (AppListBox == null) return;
         if ((DateTime.UtcNow - _lastTargetsRender).TotalMilliseconds < 700 && snapshot != null) return;
+        // Пока тянут ползунок громкости цели, список не пересобираем — иначе ползунок вырвется из-под мыши.
+        if (_targetLevelDragging && snapshot != null) return;
         _lastTargetsRender = DateTime.UtcNow;
 
         var settings = _settingsStore.Current;
@@ -1249,19 +1252,7 @@ public partial class MainWindow : Window
             Grid.SetColumn(names, 1);
             grid.Children.Add(names);
 
-            var level = new TextBox
-            {
-                Text = (rule.LevelPercent ?? settings.DuckLevelPercent).ToString(CultureInfo.InvariantCulture),
-                Width = 50,
-                Padding = new Thickness(8, 5, 8, 5),
-                TextAlignment = TextAlignment.Center,
-                FontSize = 12,
-                Tag = rule,
-                VerticalAlignment = VerticalAlignment.Center,
-                ToolTip = Loc.T("Свой уровень громкости, %")
-            };
-            level.LostFocus += TargetLevel_LostFocus;
-            level.KeyDown += TargetLevel_KeyDown;
+            var level = BuildTargetLevel(rule, settings.DuckLevelPercent);
             Grid.SetColumn(level, 2);
             grid.Children.Add(level);
 
@@ -1673,29 +1664,85 @@ public partial class MainWindow : Window
         }
     }
 
-    private void TargetLevel_KeyDown(object sender, KeyEventArgs e)
+    // Своя громкость цели при приглушении: ползунок 0–90 % (как общий уровень), цифра и кнопка
+    // «вернуть общий». Пока своего уровня нет, цифра серая и показывает общий уровень.
+    private FrameworkElement BuildTargetLevel(TargetRule rule, int sharedLevel)
     {
-        if (e.Key == Key.Enter)
+        var own = rule.LevelPercent.HasValue;
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var slider = new Slider
         {
-            ApplyTargetLevel(sender);
-            Keyboard.ClearFocus();
+            Minimum = 0,
+            Maximum = 90,
+            Value = Math.Clamp(rule.LevelPercent ?? sharedLevel, 0, 90),
+            Width = 104,
+            SmallChange = 1,
+            LargeChange = 5,
+            TickFrequency = 1,
+            IsSnapToTickEnabled = true,
+            IsMoveToPointEnabled = true,
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = Loc.T("Свой уровень громкости, %")
+        };
+        var value = new TextBlock
+        {
+            Width = 38,
+            FontSize = 12,
+            TextAlignment = TextAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var reset = new Button
+        {
+            Content = new Path { Data = (Geometry)FindResource("IconRefresh"), Fill = (Brush)FindResource("TextDim"), Stretch = Stretch.Uniform, Width = 11, Height = 11 },
+            Style = (Style)FindResource("IconButton"),
+            Width = 24,
+            Height = 24,
+            Margin = new Thickness(4, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = Loc.T("Вернуть общий уровень")
+        };
+
+        void Show(int percent, bool isOwn)
+        {
+            value.Text = percent.ToString(CultureInfo.InvariantCulture) + "%";
+            value.FontWeight = isOwn ? FontWeights.SemiBold : FontWeights.Normal;
+            value.Foreground = (Brush)FindResource(isOwn ? "Text" : "TextDim");
+            value.ToolTip = isOwn ? Loc.T("Свой уровень громкости, %") : Loc.T("Общий уровень приглушения");
+            reset.Visibility = isOwn ? Visibility.Visible : Visibility.Hidden;
         }
-    }
+        Show((int)slider.Value, own);
 
-    private void TargetLevel_LostFocus(object sender, RoutedEventArgs e) => ApplyTargetLevel(sender);
-
-    private void ApplyTargetLevel(object sender)
-    {
-        if (_loading) return;
-        if (sender is not TextBox tb || tb.Tag is not TargetRule rule) return;
-        if (int.TryParse(tb.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+        slider.ValueChanged += (_, e) =>
         {
-            rule.LevelPercent = Math.Clamp(value, 1, 90);
-            tb.Text = rule.LevelPercent.Value.ToString(CultureInfo.InvariantCulture);
+            if (_loading) return;
+            var percent = (int)Math.Round(e.NewValue);
+            if (rule.LevelPercent == percent) return;
+            rule.LevelPercent = percent;
+            Show(percent, true);
+            _settingsStore.NotifyChanged();
+            // Строка уже показывает новое значение — не даём списку пересобраться из-за него.
+            _targetsSignature = BuildTargetsSignature(_settingsStore.Current, _lastSnapshot?.Sessions ?? new List<SessionInfo>());
+        };
+        slider.AddHandler(System.Windows.Controls.Primitives.Thumb.DragStartedEvent,
+            new System.Windows.Controls.Primitives.DragStartedEventHandler((_, _) => _targetLevelDragging = true));
+        slider.AddHandler(System.Windows.Controls.Primitives.Thumb.DragCompletedEvent,
+            new System.Windows.Controls.Primitives.DragCompletedEventHandler((_, _) => _targetLevelDragging = false));
+        reset.MouseEnter += (_, _) => { if (reset.Content is Path p) p.Fill = (Brush)FindResource("Amber"); };
+        reset.MouseLeave += (_, _) => { if (reset.Content is Path p) p.Fill = (Brush)FindResource("TextDim"); };
+        reset.Click += (_, _) =>
+        {
+            rule.LevelPercent = null;
             _settingsStore.NotifyChanged();
             _targetsSignature = string.Empty;
+            _tapeTargetsSignature = string.Empty;
+            RenderTargets();
             RenderTapeTargets();
-        }
+        };
+
+        panel.Children.Add(slider);
+        panel.Children.Add(value);
+        panel.Children.Add(reset);
+        return panel;
     }
 
     private void AddTarget_Click(object sender, RoutedEventArgs e)

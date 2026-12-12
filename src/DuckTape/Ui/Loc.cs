@@ -249,6 +249,8 @@ public static class Loc
         ["шаблон · сейчас совпадений нет"] = "pattern · no matches right now",
         [".exe · не запущено"] = ".exe · not running",
         ["Свой уровень громкости, %"] = "Custom volume level, %",
+        ["Общий уровень приглушения"] = "Shared duck level",
+        ["Вернуть общий уровень"] = "Back to the shared level",
         ["Убрать из списка"] = "Remove from list",
         ["Сейчас никто не играет."] = "Nothing is playing right now.",
         ["источник"] = "source",
