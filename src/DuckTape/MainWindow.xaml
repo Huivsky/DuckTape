@@ -66,7 +66,7 @@
                             </CheckBox>
                         </StackPanel>
 
-                        <!-- mascot: та же янтарная утка, что на иконке, но с более живой анатомией -->
+                        <!-- mascot: янтарная утка в мультяшном стиле -->
                         <Border DockPanel.Dock="Bottom" VerticalAlignment="Bottom" x:Name="MascotCard"
                                 Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="13" Padding="14">
                             <StackPanel>
@@ -79,36 +79,40 @@
                                                 <TranslateTransform x:Name="MascotDuck" />
                                             </TransformGroup>
                                         </Canvas.RenderTransform>
-                                        <!-- хвост и цельный силуэт тела -->
-                                        <Path Fill="{StaticResource Amber}" Stroke="{StaticResource AmberBright}" StrokeThickness=".7" StrokeLineJoin="Round"
-                                              Data="M8,38 L1,31 C8,31 13,33 17,36 C25,31 35,29 47,30 C60,30 72,36 74,47 C76,57 66,63 51,64 L28,64 C14,63 6,56 7,47 C7,44 8,41 8,38 Z" />
-                                        <!-- мягкая тень живота делает форму объёмнее -->
-                                        <Path Fill="{StaticResource AmberDark}" Opacity=".48"
-                                              Data="M10,50 C20,58 33,60 49,59 C61,59 69,55 73,49 C73,58 64,63 51,64 L28,64 C18,63 11,59 10,50 Z" />
-                                        <!-- грудь и шея с естественным переходом в голову -->
-                                        <Path Fill="{StaticResource Amber}" Stroke="{StaticResource AmberBright}" StrokeThickness=".7" StrokeLineJoin="Round"
-                                              Data="M54,39 C55,32 57,26 61,22 C59,18 60,12 64,8 C68,3 75,1 82,3 C90,5 94,11 93,18 C93,25 88,29 81,31 C76,33 74,38 73,45 C68,40 62,38 54,39 Z" />
-                                        <!-- свет на голове и груди -->
-                                        <Path Fill="{StaticResource AmberBright}" Opacity=".30"
-                                              Data="M66,9 C71,5 79,4 84,7 C77,7 71,11 69,17 C67,23 69,29 66,35 C62,32 62,27 64,22 C61,18 62,13 66,9 Z" />
-                                        <!-- крыло: круглая форма напоминает рулон ленты на иконке -->
+                                        <!-- мультяшная утка-игрушка: круглое тело, большая голова без шеи, крупный глаз -->
+                                        <!-- тело с задорно задранным хвостиком -->
+                                        <Path Fill="{StaticResource Amber}" Stroke="{StaticResource AmberBright}" StrokeThickness=".8" StrokeLineJoin="Round"
+                                              Data="M10,42 C6,37 5,31 8,26 C13,31 18,33 23,33 C32,29 46,29 58,33 C72,37 80,45 78,54 C76,62 63,66 45,66 C27,66 13,62 9,54 C7,50 8,46 10,42 Z" />
+                                        <!-- тень живота -->
+                                        <Path Fill="{StaticResource AmberDark}" Opacity=".45"
+                                              Data="M11,53 C20,60 34,62 47,62 C61,62 72,58 77,52 C76,61 64,66 45,66 C27,66 14,62 11,53 Z" />
+                                        <!-- крыло -->
                                         <Path x:Name="MascotWing" Fill="{StaticResource AmberDark}" Stroke="{StaticResource AmberBright}" StrokeThickness=".8"
                                               RenderTransformOrigin="0.82,0.28"
-                                              Data="M23,40 C30,34 43,34 53,39 C59,42 60,48 55,52 C48,58 34,58 25,53 C19,50 18,44 23,40 Z">
+                                              Data="M26,42 C33,36 47,36 55,42 C59,46 57,52 51,55 C43,59 31,57 25,52 C21,49 22,45 26,42 Z">
                                             <Path.RenderTransform><RotateTransform x:Name="MascotWingRotate" /></Path.RenderTransform>
                                         </Path>
-                                        <Path Stroke="{StaticResource AmberBright}" StrokeThickness="1.1" Opacity=".5" StrokeStartLineCap="Round"
-                                              Data="M29,48 C36,52 45,52 52,47 M32,43 C39,46 47,46 53,43" />
-                                        <!-- двухчастный клюв -->
-                                        <Path Fill="#FF8A3D" Stroke="#D9612E" StrokeThickness=".7" StrokeLineJoin="Round"
-                                              Data="M90,14 C98,13 106,15 110,19 C106,23 98,25 90,23 C92,20 92,17 90,14 Z" />
-                                        <Path Stroke="#C9542A" StrokeThickness="1" StrokeStartLineCap="Round" Data="M93,20 C99,20 104,20 108,19" />
-                                        <!-- глаз моргает, блик остаётся мультяшным -->
-                                        <Ellipse x:Name="MascotEye" Canvas.Left="79" Canvas.Top="10" Width="7" Height="7" Fill="#17202A" RenderTransformOrigin="0.5,0.5">
+                                        <Path Stroke="{StaticResource AmberBright}" StrokeThickness="1.2" Opacity=".55" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                              Data="M31,49 C38,53 46,52 52,48 M33,45 C40,47 47,47 53,44" />
+                                        <!-- большая круглая голова сидит прямо на теле -->
+                                        <Ellipse Canvas.Left="55" Canvas.Top="4" Width="34" Height="33" Fill="{StaticResource Amber}" Stroke="{StaticResource AmberBright}" StrokeThickness=".8" />
+                                        <Ellipse Canvas.Left="61" Canvas.Top="8" Width="12" Height="7" Fill="{StaticResource AmberBright}" Opacity=".4" />
+                                        <!-- хохолок -->
+                                        <Path Stroke="{StaticResource AmberBright}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                              Data="M70,6 C68,2 71,0 73,3 M74,5 C75,1 79,1 78,5" />
+                                        <!-- улыбчивый клюв из двух частей -->
+                                        <Path Fill="#E86F2C" Stroke="#C9542A" StrokeThickness=".7" StrokeLineJoin="Round"
+                                              Data="M86,25 C94,26 100,26 102,27 C99,31 91,32 85,29 Z" />
+                                        <Path Fill="#FF9A3D" Stroke="#D9612E" StrokeThickness=".7" StrokeLineJoin="Round"
+                                              Data="M85,19 C92,15 101,16 104,20 C103,24 95,26 86,25 C87,23 87,21 85,19 Z" />
+                                        <!-- крупный глаз с двумя бликами; моргает -->
+                                        <Ellipse x:Name="MascotEye" Canvas.Left="73" Canvas.Top="10" Width="9" Height="11" Fill="#17202A" RenderTransformOrigin="0.5,0.5">
                                             <Ellipse.RenderTransform><ScaleTransform x:Name="MascotEyeBlink" ScaleX="1" ScaleY="1" /></Ellipse.RenderTransform>
                                         </Ellipse>
-                                        <Ellipse Canvas.Left="82.5" Canvas.Top="11" Width="2.2" Height="2.2" Fill="White" IsHitTestVisible="False" />
-                                        <Ellipse Canvas.Left="82" Canvas.Top="22" Width="7" Height="4" Fill="#FF8F5A" Opacity=".42" />
+                                        <Ellipse Canvas.Left="77" Canvas.Top="11.5" Width="3.4" Height="3.4" Fill="White" IsHitTestVisible="False" />
+                                        <Ellipse Canvas.Left="74.6" Canvas.Top="17" Width="1.6" Height="1.6" Fill="White" Opacity=".8" IsHitTestVisible="False" />
+                                        <!-- румянец -->
+                                        <Ellipse Canvas.Left="69" Canvas.Top="24" Width="8" Height="4.5" Fill="#FF8F5A" Opacity=".5" />
                                     </Canvas>
                                     <!-- всплеск появляется ровно в момент нырка -->
                                     <Canvas x:Name="DiveSplash" Width="116" Height="66" HorizontalAlignment="Left" VerticalAlignment="Bottom" Opacity="0" IsHitTestVisible="False" RenderTransformOrigin="0.5,0.8">
