@@ -26,7 +26,8 @@ namespace DuckTape;
 public partial class MainWindow
 {
     private bool _buildingSettings;
-    private readonly List<Action> _settingsSync = new();
+    /// <summary>Ряды страницы «Настройки» в том же слое привязки, что и <see cref="_mirror"/>; пересобираются вместе со страницей.</summary>
+    private readonly SettingsMirror _settingsSync = new();
     private string? _selectedProfile;
 
     /// <summary>Оглавление настроек: прокручивает страницу так, чтобы карточка раздела (имя в Tag) оказалась сверху.</summary>
@@ -316,7 +317,7 @@ public partial class MainWindow
                 row.Out.Text = row.Format(value);
                 if (row.Hint != null && row.HintFor != null) row.Hint.Text = row.HintFor();
             }
-            foreach (var sync in _settingsSync) sync();
+            _settingsSync.Refresh(_settingsStore.Current);
         }
         finally
         {

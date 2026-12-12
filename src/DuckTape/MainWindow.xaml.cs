@@ -51,6 +51,7 @@ public partial class MainWindow : Window
     private string _tapeTargetsSignature = string.Empty;
     private bool _mascotDucked;
     private DateTime _musicSubFlashUntil = DateTime.MinValue;
+    private readonly SettingsMirror _mirror = new();
 
     public MainWindow()
     {
@@ -59,6 +60,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         _loading = false;
         WindowIcons.Attach(this);
+        BindMirrors();
         SourceWave.ThresholdDraggable = true;
         SourceWave.ThresholdDragged += SourceWave_ThresholdDragged;
         // Окно ушло в фон или в трей посреди записи сочетания — запись отменяется, клавиши возвращаются.
@@ -84,8 +86,8 @@ public partial class MainWindow : Window
         {
             var s = _settingsStore.Current;
 
-            MasterSwitch.IsChecked = s.Enabled;
-            SetMasterText(s.Enabled);
+            // Регуляторы, продублированные на «Ленте», в Quick setup и в «Настройках», — одним вызовом (BindMirrors).
+            _mirror.Refresh(s);
 
             var sources = s.EffectiveSources;
             var first = sources.Count > 0 ? sources[0] : "Discord";
@@ -104,50 +106,6 @@ public partial class MainWindow : Window
             UpdateTargetIcon();
             RenderSourceChips(sources);
 
-            DuckFaderSlider.Value = s.DuckLevelPercent;
-            StLevel.Value = s.DuckLevelPercent;
-            DuckFaderLabel.Text = s.DuckLevelPercent + "%";
-            StLevelOut.Text = DuckLevelCaption(s.DuckLevelPercent);
-            MusicTargetText.Text = DuckLevelCaption(s.DuckLevelPercent);
-
-            QsSens.Value = s.ThresholdPercent;
-            PanelSens.Value = s.ThresholdPercent;
-            SourceThresholdText.Text = Loc.T("порог ") + s.ThresholdPercent + "%";
-
-            var speed = s.AttackMs <= 80 ? "fast" : (s.AttackMs >= 180 || s.ReleaseMs >= 900 ? "soft" : "normal");
-            QsSpeedFast.IsChecked = StSpeedFast.IsChecked = speed == "fast";
-            QsSpeedSoft.IsChecked = StSpeedSoft.IsChecked = speed == "soft";
-            QsSpeedNormal.IsChecked = StSpeedNormal.IsChecked = speed == "normal";
-            PanelSpeedFast.IsChecked = speed == "fast";
-            PanelSpeedSoft.IsChecked = speed == "soft";
-            PanelSpeedNormal.IsChecked = speed == "normal";
-            SpeedHint.Text = speed switch
-            {
-                "fast" => Loc.T("Быстро: музыка уходит за 70 мс, возвращается за 220 мс."),
-                "soft" => Loc.T("Мягко: музыка уходит за 220 мс, возвращается за 1100 мс."),
-                _ => Loc.T("Обычно: музыка уходит за 120 мс, возвращается за 450 мс.")
-            };
-
-            var hold = s.HoldMs <= 100 ? "0" : s.HoldMs <= 700 ? "05" : s.HoldMs <= 1400 ? "1" : "2";
-            QsReturn0.IsChecked = StReturn0.IsChecked = hold == "0";
-            QsReturn05.IsChecked = StReturn05.IsChecked = hold == "05";
-            QsReturn1.IsChecked = StReturn1.IsChecked = hold == "1";
-            QsReturn2.IsChecked = StReturn2.IsChecked = hold == "2";
-            PanelReturn0.IsChecked = hold == "0";
-            PanelReturn05.IsChecked = hold == "05";
-            PanelReturn1.IsChecked = hold == "1";
-            PanelReturn2.IsChecked = hold == "2";
-
-            QsAutostart.IsChecked = StAutostart.IsChecked = PanelAutostart.IsChecked = s.AutoStart;
-            QsTray.IsChecked = StTray.IsChecked = PanelTray.IsChecked = s.CloseToTray;
-            QsAutoAdd.IsChecked = AppsAutoAdd.IsChecked = PanelAutoAdd.IsChecked = s.AutoAddNewTargets;
-            StStartMin.IsChecked = s.StartMinimized;
-            var lang = (s.Language ?? "auto").ToLowerInvariant();
-            LangAuto.IsChecked = lang != Loc.Russian && lang != Loc.English;
-            LangRu.IsChecked = lang == Loc.Russian;
-            LangEn.IsChecked = lang == Loc.English;
-            StMicrophoneMode.IsChecked = s.TriggerMode == TriggerMode.Microphone;
-            StInverseMode.IsChecked = s.InverseMode;
             RenderHotkeys();
 
             FooterText.Text = "DuckTape 0.1.0 · " + SettingsStore.SettingsPath;
@@ -161,6 +119,62 @@ public partial class MainWindow : Window
             _loading = false;
         }
     }
+
+    /// <summary>
+    /// Общий слой привязки (<see cref="SettingsMirror"/>): параметр, который виден на «Ленте», в Quick setup
+    /// и в «Настройках», регистрируется один раз со всеми элементами. Новый дубль регулятора
+    /// добавляется сюда, а не в <see cref="ReloadFromSettings"/>.
+    /// </summary>
+    private void BindMirrors()
+    {
+        _mirror.Toggles(s => s.Enabled, MasterSwitch);
+        _mirror.Add(s => SetMasterText(s.Enabled));
+
+        _mirror.Sliders(s => s.DuckLevelPercent, DuckFaderSlider, StLevel);
+        _mirror.Add(s =>
+        {
+            DuckFaderLabel.Text = s.DuckLevelPercent + "%";
+            StLevelOut.Text = DuckLevelCaption(s.DuckLevelPercent);
+            MusicTargetText.Text = DuckLevelCaption(s.DuckLevelPercent);
+        });
+
+        _mirror.Sliders(s => s.ThresholdPercent, QsSens, PanelSens);
+        _mirror.Add(s => SourceThresholdText.Text = Loc.T("порог ") + s.ThresholdPercent + "%");
+
+        _mirror.Option(s => SpeedKey(s) == "fast", QsSpeedFast, StSpeedFast, PanelSpeedFast);
+        _mirror.Option(s => SpeedKey(s) == "soft", QsSpeedSoft, StSpeedSoft, PanelSpeedSoft);
+        _mirror.Option(s => SpeedKey(s) == "normal", QsSpeedNormal, StSpeedNormal, PanelSpeedNormal);
+        _mirror.Add(s => SpeedHint.Text = SpeedKey(s) switch
+        {
+            "fast" => Loc.T("Быстро: музыка уходит за 70 мс, возвращается за 220 мс."),
+            "soft" => Loc.T("Мягко: музыка уходит за 220 мс, возвращается за 1100 мс."),
+            _ => Loc.T("Обычно: музыка уходит за 120 мс, возвращается за 450 мс.")
+        });
+
+        _mirror.Option(s => HoldKey(s) == "0", QsReturn0, StReturn0, PanelReturn0);
+        _mirror.Option(s => HoldKey(s) == "05", QsReturn05, StReturn05, PanelReturn05);
+        _mirror.Option(s => HoldKey(s) == "1", QsReturn1, StReturn1, PanelReturn1);
+        _mirror.Option(s => HoldKey(s) == "2", QsReturn2, StReturn2, PanelReturn2);
+
+        _mirror.Toggles(s => s.AutoStart, QsAutostart, StAutostart, PanelAutostart);
+        _mirror.Toggles(s => s.CloseToTray, QsTray, StTray, PanelTray);
+        _mirror.Toggles(s => s.AutoAddNewTargets, QsAutoAdd, AppsAutoAdd, PanelAutoAdd);
+        _mirror.Toggles(s => s.StartMinimized, StStartMin);
+        _mirror.Toggles(s => s.TriggerMode == TriggerMode.Microphone, StMicrophoneMode);
+        _mirror.Toggles(s => s.InverseMode, StInverseMode);
+
+        _mirror.Option(s => LanguageKey(s) != Loc.Russian && LanguageKey(s) != Loc.English, LangAuto);
+        _mirror.Option(s => LanguageKey(s) == Loc.Russian, LangRu);
+        _mirror.Option(s => LanguageKey(s) == Loc.English, LangEn);
+    }
+
+    /// <summary>Скорость приглушения как пресет: fast, soft или normal.</summary>
+    private static string SpeedKey(AppSettings s) => s.AttackMs <= 80 ? "fast" : (s.AttackMs >= 180 || s.ReleaseMs >= 900 ? "soft" : "normal");
+
+    /// <summary>Задержка возврата музыки как пресет: 0, 05, 1 или 2 секунды.</summary>
+    private static string HoldKey(AppSettings s) => s.HoldMs <= 100 ? "0" : s.HoldMs <= 700 ? "05" : s.HoldMs <= 1400 ? "1" : "2";
+
+    private static string LanguageKey(AppSettings s) => (s.Language ?? "auto").ToLowerInvariant();
 
     private void SetSensLabels(int threshold)
     {
