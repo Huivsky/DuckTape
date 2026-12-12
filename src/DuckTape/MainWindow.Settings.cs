@@ -223,6 +223,17 @@ public partial class MainWindow
             var sens = AddIntRow(VoiceRows, "Чувствительность к голосу", "Порог — пунктир на графике голоса в «Ленте», его можно тянуть мышью. Ниже порог — DuckTape реагирует на более тихую речь; тихий голос часто не доходит до 20%.",
                 1, 50, 1, 4, s => s.ThresholdPercent, (s, v) => s.ThresholdPercent = v,
                 v => v + "% · " + (v <= 5 ? Loc.T("очень чувствительно") : v <= 15 ? Loc.T("обычная") : v <= 30 ? Loc.T("спокойная") : Loc.T("только громкий голос")));
+            var calibrate = new Button
+            {
+                Content = Loc.T("Подобрать порог автоматически"),
+                Style = (Style)FindResource("GhostButton"),
+                Padding = new Thickness(10, 5, 10, 5),
+                Margin = new Thickness(0, 0, 0, 10),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                ToolTip = Loc.T("5 с тишины и 5 с голоса на «Ленте» — порог подберётся сам.")
+            };
+            calibrate.Click += (_, _) => StartCalibrationFromSettings();
+            VoiceRows.Children.Add(calibrate);
             AddIntRow(VoiceRows, "Игнорировать звуки короче", "Фильтр щелчков: звуки короче этого времени не считаются голосом.",
                 0, 1000, 10, 60, s => s.MinSignalMs, (s, v) => s.MinSignalMs = v, v => v + Loc.T(" мс"));
             AddIntRow(VoiceRows, "Фильтр щелчков и уведомлений", "Доля времени со звуком за 0,7 с: отсекает редкие всплески Discord в пустом войсе. 0 — выключено.",

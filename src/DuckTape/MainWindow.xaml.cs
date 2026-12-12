@@ -702,6 +702,7 @@ public partial class MainWindow : Window
         // пока идёт приглушение, пунктир у целей показывает, до какой громкости они убавлены.
         SourceWave.Threshold = WaveformView.Scale(_settingsStore.Current.ThresholdPercent / 100.0);
         SourceWave.Push(peak01);
+        CollectCalibrationSample(peak01);
         var targetPeak = snapshot.Sessions.Where(s => s.IsTarget).Select(s => (double)s.Peak).DefaultIfEmpty(0).Max();
         TargetWave.Ceiling = ducking ? WaveformView.Scale(musicVol / 100.0) : double.NaN;
         TargetWave.Push(targetPeak);

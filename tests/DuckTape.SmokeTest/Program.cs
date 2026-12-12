@@ -692,6 +692,22 @@ internal static class Program
             builtInClean && builtInModified && applied && scenarioModified && plainHasNoApps && autoOk,
             "встроенный " + builtInClean + "/" + builtInModified + ", применён " + applied + ", изменён " + scenarioModified +
             ", без приложений " + plainHasNoApps + ", авто " + d1.Action + "/" + d2.Action + "/" + d3.Action + "/" + d4.Action + "/" + d5.Action + "/" + d6.Action);
+
+        // Калибровка: тишина ~1% и голос ~14% дают порог между ними (как стандартные 4%), тихий голос —
+        // низкий порог; голос на уровне шума и пустой замер — отказ без смены порога.
+        var silenceSamples = Enumerable.Range(0, 50).Select(i => 0.004 + (i % 5) * 0.0015).ToList();
+        var voiceSamples = Enumerable.Range(0, 50).Select(i => i % 4 == 0 ? 0.02 : 0.12 + (i % 3) * 0.02).ToList();
+        var quietVoice = Enumerable.Range(0, 50).Select(i => i % 4 == 0 ? 0.005 : 0.05).ToList();
+        var normal = global::DuckTape.Settings.ThresholdCalibration.Suggest(silenceSamples, voiceSamples);
+        var quiet = global::DuckTape.Settings.ThresholdCalibration.Suggest(silenceSamples, quietVoice);
+        var flat = global::DuckTape.Settings.ThresholdCalibration.Suggest(silenceSamples, silenceSamples);
+        var empty = global::DuckTape.Settings.ThresholdCalibration.Suggest(new List<double>(), voiceSamples);
+        var calibrationOk = normal.Ok && normal.ThresholdPercent >= 3 && normal.ThresholdPercent <= 6
+                            && quiet.Ok && quiet.ThresholdPercent >= 1 && quiet.ThresholdPercent < normal.ThresholdPercent
+                            && !flat.Ok && flat.EnoughSamples && !empty.Ok && !empty.EnoughSamples;
+        failures += Check("57. Калибровка порога: тишина и голос дают порог между ними, плохой замер отклоняется", calibrationOk,
+            "обычный " + normal.ThresholdPercent + "% (шум " + normal.NoisePercent.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%, голос " +
+            normal.VoicePercent.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%), тихий " + quiet.ThresholdPercent + "%, ровный " + flat.Ok + ", пустой " + empty.Ok);
         return failures;
     }
 
