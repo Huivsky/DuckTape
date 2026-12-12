@@ -58,6 +58,8 @@ public partial class MainWindow : Window
         InitializeComponent();
         _loading = false;
         WindowIcons.Attach(this);
+        SourceWave.ThresholdDraggable = true;
+        SourceWave.ThresholdDragged += SourceWave_ThresholdDragged;
         // Окно ушло в фон или в трей посреди записи сочетания — запись отменяется, клавиши возвращаются.
         Deactivated += (_, _) => StopHotkeyRecording(save: false);
 
@@ -161,7 +163,8 @@ public partial class MainWindow : Window
 
     private void SetSensLabels(int threshold)
     {
-        var text = threshold <= 5 ? Loc.T("Очень чувствительно") : threshold <= 15 ? Loc.T("Обычная") : threshold <= 30 ? Loc.T("Спокойная") : Loc.T("Только громкий голос");
+        var text = threshold.ToString(CultureInfo.InvariantCulture) + "% · " +
+                   (threshold <= 5 ? Loc.T("Очень чувствительно") : threshold <= 15 ? Loc.T("Обычная") : threshold <= 30 ? Loc.T("Спокойная") : Loc.T("Только громкий голос"));
         if (QsSensOut != null) QsSensOut.Text = text;
         if (PanelSensOut != null) PanelSensOut.Text = text;
     }
@@ -1527,6 +1530,17 @@ public partial class MainWindow : Window
         SetSensLabels(value);
         if (SourceThresholdText != null) SourceThresholdText.Text = Loc.T("порог ") + value + "%";
         SaveSetting(s => s.ThresholdPercent = value);
+    }
+
+    // Пунктир порога на осциллограмме источника тянется мышью — это тот же порог, что «Чувствительность к голосу».
+    // Шкала графика — корень из уровня (WaveformView.Scale), поэтому процент = значение²; диапазон как у ползунка, 1–50 %.
+    private void SourceWave_ThresholdDragged(double display01, bool final)
+    {
+        var percent = Math.Clamp((int)Math.Round(display01 * display01 * 100), 1, 50);
+        SourceWave.Threshold = WaveformView.Scale(percent / 100.0);
+        if (PanelSens != null && (int)Math.Round(PanelSens.Value) != percent)
+            PanelSens.Value = percent; // → Sens_ValueChanged: Quick setup, подпись «порог N%» и сохранение
+        if (final) SyncSettingsRows();
     }
 
     private void Speed_Checked(object sender, RoutedEventArgs e)

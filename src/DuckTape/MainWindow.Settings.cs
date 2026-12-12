@@ -220,7 +220,7 @@ public partial class MainWindow
                 () => _settingsStore.Current.ReleaseMs <= 250 ? Loc.T("почти сразу") : _settingsStore.Current.ReleaseMs <= 800 ? Loc.T("плавно") : Loc.T("очень мягко"));
 
             // Распознавание голоса
-            var sens = AddIntRow(VoiceRows, "Чувствительность к голосу", "Ниже порог — DuckTape реагирует на более тихую речь.",
+            var sens = AddIntRow(VoiceRows, "Чувствительность к голосу", "Порог — пунктир на графике голоса в «Ленте», его можно тянуть мышью. Ниже порог — DuckTape реагирует на более тихую речь; тихий голос часто не доходит до 20%.",
                 1, 50, 1, 4, s => s.ThresholdPercent, (s, v) => s.ThresholdPercent = v,
                 v => v + "% · " + (v <= 5 ? Loc.T("очень чувствительно") : v <= 15 ? Loc.T("обычная") : v <= 30 ? Loc.T("спокойная") : Loc.T("только громкий голос")));
             AddIntRow(VoiceRows, "Игнорировать звуки короче", "Фильтр щелчков: звуки короче этого времени не считаются голосом.",
