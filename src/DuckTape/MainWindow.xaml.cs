@@ -725,7 +725,7 @@ public partial class MainWindow : Window
         if ((DateTime.UtcNow - _lastListRender).TotalMilliseconds < 1000) return;
         _lastListRender = DateTime.UtcNow;
 
-        if (PaneSettings.Visibility == Visibility.Visible && AdvBody.Visibility == Visibility.Visible)
+        if (PaneSettings.Visibility == Visibility.Visible && (DateTime.UtcNow - _lastDiagRender).TotalMilliseconds >= 500)
             RenderDiagnostics(snapshot);
         if (PaneApps.Visibility == Visibility.Visible)
         {
@@ -1032,8 +1032,11 @@ public partial class MainWindow : Window
 
     // ──────────────────────── lists ────────────────────────
 
+    private DateTime _lastDiagRender;
+
     private void RenderDiagnostics(EngineSnapshot snapshot)
     {
+        _lastDiagRender = DateTime.UtcNow;
         var items = new List<string>();
         foreach (var s in snapshot.Sessions.Take(25))
         {
@@ -1778,31 +1781,14 @@ public partial class MainWindow : Window
         MusicSubText.BeginAnimation(OpacityProperty, fade);
     }
 
-    private void OpenAdvanced_Click(object sender, RoutedEventArgs e)
+    /// <summary>«Точные параметры»: страница настроек с начала — там все регуляторы с числами.</summary>
+    private void OpenFineSettings_Click(object sender, RoutedEventArgs e)
     {
         if (_quickOpen) SetQuickPanel(false);
         NavSettings.IsChecked = true;
         SwitchPane(PaneSettings);
-        AdvBody.Visibility = Visibility.Visible;
-        SetChevron(true);
-        AdvGroup.BringIntoView();
-    }
-
-    private void ToggleAdvanced_Click(object sender, RoutedEventArgs e)
-    {
-        var open = AdvBody.Visibility != Visibility.Visible;
-        AdvBody.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        SetChevron(open);
-        if (open && _lastSnapshot != null) RenderDiagnostics(_lastSnapshot);
-    }
-
-    private void SetChevron(bool open)
-    {
-        var anim = new DoubleAnimation(open ? 180 : 0, TimeSpan.FromMilliseconds(170))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        };
-        AdvChevronRotate.BeginAnimation(RotateTransform.AngleProperty, anim);
+        PaneSettings.ScrollToTop();
+        if (_lastSnapshot != null) RenderDiagnostics(_lastSnapshot);
     }
 
     private void OpenSettingsFolder_Click(object sender, RoutedEventArgs e)

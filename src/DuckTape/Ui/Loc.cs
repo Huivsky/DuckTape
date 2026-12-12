@@ -258,7 +258,6 @@ public static class Loc
         ["+ в цели"] = "+ to targets",
 
         // настройки
-        ["Три простых регулятора. Всё остальное — в «Для продвинутых»."] = "Three simple controls. Everything else is under Advanced.",
         ["Приглушение"] = "Ducking",
         ["Насколько тише"] = "How much quieter",
         ["до 20%"] = "to 20%",
@@ -306,7 +305,7 @@ public static class Loc
         ["Язык"] = "Language",
         ["Язык интерфейса"] = "Interface language",
         ["Как в Windows"] = "Same as Windows",
-        ["Для продвинутых"] = "Advanced",
+        ["Интерфейс и запуск"] = "Interface and startup",
         ["Порог срабатывания"] = "Trigger threshold",
         ["Атака"] = "Attack",
         ["Релиз"] = "Release",
@@ -441,7 +440,7 @@ public static class Loc
         ["DuckTape выключен."] = "DuckTape is off.",
 
         // settings v4 UI: sections and friendly names
-        ["Разделы раскрываются по клику. У каждого регулятора есть подсказка и кнопка сброса."] = "Click a section to expand it. Every control has a hint and a reset button.",
+        ["У каждого регулятора есть подсказка и кнопка сброса."] = "Every control has a hint and a reset button.",
         ["Скорость одним щелчком"] = "Speed presets",
         ["Распознавание голоса"] = "Voice detection",
         ["Первая реакция на голос — примерно 150 мс."] = "First reaction to voice — about 150 ms.",

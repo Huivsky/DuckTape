@@ -20,7 +20,7 @@ using Path = System.Windows.Shapes.Path;
 namespace DuckTape;
 
 /// <summary>
-/// Страница «Настройки»: сворачиваемые разделы, ряды «подпись — подсказка — регулятор — сброс»,
+/// Страница «Настройки»: разделы-карточки без сворачивания, ряды «подпись — подсказка — регулятор — сброс»,
 /// устройства, профили, исключения и параметры интерфейса. Строится из модели <see cref="AppSettings"/>.
 /// </summary>
 public partial class MainWindow
@@ -45,32 +45,6 @@ public partial class MainWindow
     }
 
     private readonly List<IntRow> _intRows = new();
-
-    private void Section_Toggle(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button button) return;
-        // Тело раздела — следующий после заголовка элемент в StackPanel карточки.
-        if (button.Parent is not StackPanel cardStack) return;
-        var index = cardStack.Children.IndexOf(button);
-        if (index < 0 || index + 1 >= cardStack.Children.Count) return;
-        if (cardStack.Children[index + 1] is not FrameworkElement body) return;
-
-        var open = body.Visibility != Visibility.Visible;
-        body.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-
-        if (button.Content is Grid g)
-            foreach (var chevron in g.Children.OfType<Path>())
-                if (chevron.RenderTransform is RotateTransform rotate)
-                    AnimateChevron(rotate, open ? 0 : -90);
-    }
-
-    private void AnimateChevron(RotateTransform rotate, double to)
-    {
-        if (_settingsStore.Current.ReduceMotion) { rotate.Angle = to; return; }
-        rotate.BeginAnimation(RotateTransform.AngleProperty,
-            new System.Windows.Media.Animation.DoubleAnimation(to, TimeSpan.FromMilliseconds(170))
-            { EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut } });
-    }
 
     // ─── построение рядов ───
 
@@ -233,12 +207,9 @@ public partial class MainWindow
             VoiceRows.Children.Clear();
             ReturnRows.Children.Clear();
             InterfaceRows.Children.Clear();
-            AdvancedRows.Children.Clear();
             DeviceRows.Children.Clear();
 
             // Приглушение
-            AddIntRow(MuteRows, "Насколько тише, %", "Громкость целей во время разговора: 0% — полная тишина, 90% — почти без разницы.",
-                0, 90, 1, 20, s => s.DuckLevelPercent, (s, v) => s.DuckLevelPercent = v, v => Loc.T("до ") + v + "%");
             AddPickerRow(MuteRows, "Показывать", "Как подписывать уровень приглушения в интерфейсе.",
                 new[] { "до 20%", "на 80% тише" }, s => (int)s.DuckLevelDisplay, (s, v) => s.DuckLevelDisplay = (DuckLevelDisplay)v);
             AddIntRow(MuteSpeedRows, "Как быстро музыка затихает", "Время плавного опускания громкости. Меньше — резче, но быстрее.",
@@ -251,12 +222,12 @@ public partial class MainWindow
             // Распознавание голоса
             var sens = AddIntRow(VoiceRows, "Чувствительность к голосу", "Ниже порог — DuckTape реагирует на более тихую речь.",
                 1, 50, 1, 4, s => s.ThresholdPercent, (s, v) => s.ThresholdPercent = v,
-                v => v <= 5 ? Loc.T("очень чувствительно") : v <= 15 ? Loc.T("обычная") : v <= 30 ? Loc.T("спокойная") : Loc.T("только громкий голос"));
+                v => v + "% · " + (v <= 5 ? Loc.T("очень чувствительно") : v <= 15 ? Loc.T("обычная") : v <= 30 ? Loc.T("спокойная") : Loc.T("только громкий голос")));
             AddIntRow(VoiceRows, "Игнорировать звуки короче", "Фильтр щелчков: звуки короче этого времени не считаются голосом.",
                 0, 1000, 10, 60, s => s.MinSignalMs, (s, v) => s.MinSignalMs = v, v => v + Loc.T(" мс"));
             AddIntRow(VoiceRows, "Фильтр щелчков и уведомлений", "Доля времени со звуком за 0,7 с: отсекает редкие всплески Discord в пустом войсе. 0 — выключено.",
                 0, 90, 5, 35, s => s.VoiceDutyPercent, (s, v) => s.VoiceDutyPercent = v,
-                v => v <= 0 ? Loc.T("выкл") : v <= 20 ? Loc.T("мягкий") : v <= 50 ? Loc.T("обычный") : Loc.T("строгий"));
+                v => v <= 0 ? Loc.T("выкл") : v + "% · " + (v <= 20 ? Loc.T("мягкий") : v <= 50 ? Loc.T("обычный") : Loc.T("строгий")));
             AddIntRow(VoiceRows, "Задержка первой фразы после тишины", "Отсекает одиночные звуки входа/выхода Discord. 0 — музыка затихает сразу по первой фразе.",
                 0, 3000, 100, 0, s => s.FirstPhraseDelayMs, (s, v) => s.FirstPhraseDelayMs = v,
                 v => v <= 0 ? Loc.T("без задержки") : v + Loc.T(" мс"), null, "first-phrase");
@@ -297,21 +268,6 @@ public partial class MainWindow
                 s => s.NotifyOnError, (s, v) => s.NotifyOnError = v, true);
             AddToggleRow(InterfaceRows, "Уведомление при выключении", "Показывать уведомление, когда DuckTape выключают или ставят на паузу, например горячей клавишей.",
                 s => s.NotifyOnDisable, (s, v) => s.NotifyOnDisable = v, false);
-
-            // Для продвинутых
-            AddIntRow(AdvancedRows, "Порог срабатывания", "Точный минимальный пик источника, %.",
-                1, 50, 1, 4, s => s.ThresholdPercent, (s, v) => s.ThresholdPercent = v, v => v + "%");
-            AddIntRow(AdvancedRows, "Атака", "Точное время опускания громкости.",
-                10, 2000, 10, 120, s => s.AttackMs, (s, v) => s.AttackMs = v, v => v + Loc.T(" мс"));
-            AddIntRow(AdvancedRows, "Релиз", "Точное время возврата громкости.",
-                20, 5000, 10, 450, s => s.ReleaseMs, (s, v) => s.ReleaseMs = v, v => v + Loc.T(" мс"));
-            AddIntRow(AdvancedRows, "Мин. длительность сигнала", "Сколько подряд должен звучать сигнал.",
-                0, 1000, 10, 60, s => s.MinSignalMs, (s, v) => s.MinSignalMs = v, v => v + Loc.T(" мс"));
-            AddIntRow(AdvancedRows, "Плотность голоса", "Доля времени выше порога за 0,7 с. 0 — выключено.",
-                0, 90, 5, 35, s => s.VoiceDutyPercent, (s, v) => s.VoiceDutyPercent = v, v => v <= 0 ? Loc.T("выкл") : v + "%");
-
-            var diagLabel = new TextBlock { Text = Loc.T("Диагностика"), FontWeight = FontWeights.SemiBold, FontSize = 12, Margin = new Thickness(0, 6, 0, 6) };
-            AdvancedRows.Children.Add(diagLabel);
         }
         finally
         {
