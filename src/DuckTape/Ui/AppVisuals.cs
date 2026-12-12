@@ -192,7 +192,7 @@ public static class AppVisuals
     private static ImageSource? LoadIconFromFile(string path)
     {
         var jumbo = TryShellIcon(path);
-        if (jumbo != null) return jumbo;
+        if (jumbo != null) return TrimTransparent(jumbo);
 
         try
         {
@@ -279,6 +279,49 @@ public static class AppVisuals
         finally { if (hIcon != IntPtr.Zero) DestroyIcon(hIcon); }
     }
 
+    /// <summary>
+    /// Обрезает пустые прозрачные поля вокруг рисунка иконки до квадрата по центру, не трогая сами пиксели:
+    /// иконка занимает весь слот и выглядит ровно так, как её нарисовал автор приложения.
+    /// </summary>
+    private static ImageSource TrimTransparent(ImageSource image)
+    {
+        if (image is not BitmapSource src) return image;
+        try
+        {
+            var w = src.PixelWidth;
+            var h = src.PixelHeight;
+            if (w < 32 || h < 32) return src;
+
+            var converted = new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
+            var stride = w * 4;
+            var pixels = new byte[stride * h];
+            converted.CopyPixels(pixels, stride, 0);
+
+            int minX = w, minY = h, maxX = -1, maxY = -1;
+            for (var y = 0; y < h; y++)
+                for (var x = 0; x < w; x++)
+                {
+                    if (pixels[y * stride + x * 4 + 3] <= 8) continue;
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
+            if (maxX < 0) return src;
+
+            var side = Math.Max(maxX - minX + 1, maxY - minY + 1);
+            side = Math.Min(Math.Min(w, h), side + Math.Max(2, side / 32));
+            if (side >= Math.Min(w, h) * 0.94) return src;
+
+            var x0 = Math.Clamp((int)Math.Round((minX + maxX + 1) / 2.0 - side / 2.0), 0, w - side);
+            var y0 = Math.Clamp((int)Math.Round((minY + maxY + 1) / 2.0 - side / 2.0), 0, h - side);
+            var crop = new CroppedBitmap(src, new Int32Rect(x0, y0, side, side));
+            crop.Freeze();
+            return crop;
+        }
+        catch { return src; }
+    }
+
     /// <summary>Есть ли непрозрачные пиксели за пределами центральной доли кадра.</summary>
     private static bool HasContentBeyond(BitmapSource src, double innerFraction)
     {
@@ -340,8 +383,10 @@ public static class AppVisuals
         var size = host.Tag is double d ? d : host.Width;
         var image = new Image { Source = icon, Stretch = Stretch.Uniform };
         RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-        host.Background = Application.Current?.TryFindResource("PanelHover") as Brush ?? Brushes.Transparent;
-        host.Padding = new Thickness(size * 0.12);
+        // Настоящая иконка показывается как есть: без подложки и полей. Свой фон и форму
+        // (круг, скруглённый квадрат, прозрачный силуэт) она уже несёт сама.
+        host.Background = Brushes.Transparent;
+        host.Padding = new Thickness(Math.Max(0, size * 0.03));
         host.Child = image;
     }
 
