@@ -18,6 +18,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Linq;
 using System.Windows;
 using System.Windows.Forms;
 using DuckTape.Audio;
@@ -96,16 +97,8 @@ public sealed class TrayIconHost : IDisposable
             profileMenu.Font = new Font("Segoe UI", 9.5f);
             profileMenu.Padding = new Padding(4, 6, 4, 6);
         }
-        foreach (var profile in new[] { "Игры", "Работа", "Ночь" })
-        {
-            var name = profile; // идентификатор в settings.json остаётся русским, переводится только подпись
-            _profileItem.DropDownItems.Add(Item(name, (_, _) =>
-            {
-                _store.Current.ApplyProfile(name);
-                _store.NotifyChanged();
-                RunOnUi(() => _window.ReloadFromSettings());
-            }));
-        }
+        RebuildProfileMenu();
+        _profileItem.DropDownOpening += (_, _) => RebuildProfileMenu();
 
         menu.Items.Add(_pauseItem);
         menu.Items.Add(_profileItem);
@@ -120,8 +113,6 @@ public sealed class TrayIconHost : IDisposable
         menu.Items.Add(Item("Выход", (_, _) => RunOnUi(App.RequestExit)));
 
         foreach (ToolStripItem item in menu.Items)
-            if (item is ToolStripMenuItem mi) StyleItem(mi);
-        foreach (ToolStripItem item in _profileItem.DropDownItems)
             if (item is ToolStripMenuItem mi) StyleItem(mi);
 
         _icon = new NotifyIcon
@@ -145,6 +136,48 @@ public sealed class TrayIconHost : IDisposable
         _engine.SnapshotChanged += OnSnapshot;
         Loc.LanguageChanged += RetranslateMenu;
         UpdatePauseText();
+    }
+
+    /// <summary>
+    /// Подменю профилей: встроенные и свои, активный отмечен точкой (и «изменён», если после выбора что-то подвинули).
+    /// Пересобирается при каждом открытии, поэтому всегда совпадает с настройками.
+    /// </summary>
+    private void RebuildProfileMenu()
+    {
+        try
+        {
+            var s = _store.Current;
+            var names = AppSettings.BuiltInProfiles
+                .Concat((s.CustomProfiles ?? new System.Collections.Generic.List<ProfilePreset>()).Select(p => p.Name).OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase))
+                .ToList();
+            _profileItem.DropDownItems.Clear();
+            foreach (var profile in names)
+            {
+                var name = profile; // идентификатор в settings.json остаётся как есть, переводится только подпись встроенных
+                var item = Item(name, (_, _) =>
+                {
+                    _store.Current.ApplyProfile(name);
+                    _store.NotifyChanged();
+                    RunOnUi(() => _window.ReloadFromSettings());
+                });
+                StyleItem(item);
+                if (string.Equals(s.Profile, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    item.Text = Loc.T(name) + "  \u2022" + (s.IsProfileModified() ? " " + Loc.T("изменён") : "");
+                    item.ForeColor = DuckMenuColors.Amber;
+                }
+                _profileItem.DropDownItems.Add(item);
+            }
+        }
+        catch (Exception ex) { Log.Warn("tray.profiles", ex); }
+    }
+
+    /// <summary>Короткое уведомление Windows от трея (например, об автопереключении профиля).</summary>
+    public void ShowInfo(string text)
+    {
+        if (_disposed) return;
+        try { _icon.ShowBalloonTip(3000, "DuckTape", text, ToolTipIcon.Info); }
+        catch (Exception ex) { Log.Warn("tray.notify", ex); }
     }
 
     /// <summary>Пункт меню, помнящий свою русскую подпись в Tag, чтобы его можно было перевести на лету.</summary>

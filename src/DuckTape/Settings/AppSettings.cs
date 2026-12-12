@@ -26,6 +26,8 @@ public sealed class TargetRule
     public string Process { get; set; } = "";
     public bool Enabled { get; set; } = true;
     public int? LevelPercent { get; set; }
+
+    public TargetRule Clone() => new TargetRule { Process = Process, Enabled = Enabled, LevelPercent = LevelPercent };
 }
 
 public enum TriggerMode
@@ -62,7 +64,10 @@ public enum DuckLevelDisplay
     QuieterBy
 }
 
-/// <summary>Сохранённый пользователем набор параметров приглушения (свой профиль).</summary>
+/// <summary>
+/// Сохранённый пользователем набор параметров приглушения (свой профиль). Сценарий — профиль, который ещё хранит
+/// источники и цели (<see cref="Sources"/>, <see cref="Targets"/>) и может включаться сам по запущенному приложению.
+/// </summary>
 public sealed class ProfilePreset
 {
     public string Name { get; set; } = "";
@@ -79,7 +84,28 @@ public sealed class ProfilePreset
     public bool SoftReleaseEnabled { get; set; } = true;
     public int SoftReleaseMaxPercent { get; set; } = 250;
 
-    public ProfilePreset Clone() => (ProfilePreset)MemberwiseClone();
+    /// <summary>Сценарий: свои источники голоса. null — профиль не меняет источники.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Sources { get; set; }
+
+    /// <summary>Сценарий: свои цели (что приглушать) вместе с уровнями. null — профиль не меняет цели.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<TargetRule>? Targets { get; set; }
+
+    /// <summary>Включать профиль самостоятельно, пока запущен этот процесс (шаблон как у целей). Пусто — только вручную.</summary>
+    public string AutoProcess { get; set; } = "";
+
+    /// <summary>Профиль хранит приложения (источники или цели), то есть является сценарием.</summary>
+    [JsonIgnore]
+    public bool HasApps => (Sources != null && Sources.Count > 0) || (Targets != null && Targets.Count > 0);
+
+    public ProfilePreset Clone()
+    {
+        var copy = (ProfilePreset)MemberwiseClone();
+        copy.Sources = Sources == null ? null : new List<string>(Sources);
+        copy.Targets = Targets?.Select(t => t.Clone()).ToList();
+        return copy;
+    }
 }
 
 public sealed class HotkeyBinding
@@ -367,9 +393,56 @@ public sealed class AppSettings
     public static bool IsBuiltInProfile(string? name) =>
         BuiltInProfiles.Any(p => string.Equals(p, name, System.StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Снимок текущих параметров как свой профиль.</summary>
-    public ProfilePreset CaptureProfile(string name) => new ProfilePreset
+    /// <summary>Значения встроенного профиля. Меняются только явным решением — см. WORK_RULES.</summary>
+    public static (int DuckLevel, int Hold, int Attack, int Release, int Threshold) BuiltInValues(string? profile) => profile switch
     {
+        "Работа" => (30, 1200, 150, 600, 5),
+        "Ночь" => (8, 1500, 90, 700, 3),
+        _ => (18, 800, 110, 420, 4)
+    };
+
+    /// <summary>Свой профиль по имени; для встроенного или неизвестного имени — null.</summary>
+    public ProfilePreset? FindCustomProfile(string? name) =>
+        IsBuiltInProfile(name) ? null : (CustomProfiles ?? new List<ProfilePreset>())
+            .FirstOrDefault(p => string.Equals(p.Name, name, System.StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Текущие параметры отличаются от активного профиля: после выбора что-то подвинули. У встроенных сравниваются
+    /// их пять значений, у своих — все числа и, если профиль хранит приложения, источники и цели. Чистая функция.
+    /// </summary>
+    public bool IsProfileModified()
+    {
+        if (IsBuiltInProfile(Profile))
+        {
+            var v = BuiltInValues(Profile);
+            return DuckLevelPercent != v.DuckLevel || HoldMs != v.Hold || AttackMs != v.Attack || ReleaseMs != v.Release || ThresholdPercent != v.Threshold;
+        }
+
+        var p = FindCustomProfile(Profile);
+        if (p == null) return false;
+        if (p.ThresholdPercent != ThresholdPercent || p.DuckLevelPercent != DuckLevelPercent || p.AttackMs != AttackMs ||
+            p.ReleaseMs != ReleaseMs || p.HoldMs != HoldMs || p.MinSignalMs != MinSignalMs || p.VoiceDutyPercent != VoiceDutyPercent ||
+            p.FirstPhraseDelayMs != FirstPhraseDelayMs || p.TalkHoldEnabled != TalkHoldEnabled || p.TalkHoldMaxMs != TalkHoldMaxMs ||
+            p.SoftReleaseEnabled != SoftReleaseEnabled || p.SoftReleaseMaxPercent != SoftReleaseMaxPercent)
+            return true;
+        if (p.Sources != null && p.Sources.Count > 0 &&
+            !new HashSet<string>(p.Sources, System.StringComparer.OrdinalIgnoreCase).SetEquals(EffectiveSources))
+            return true;
+        if (p.Targets != null && p.Targets.Count > 0 &&
+            !new HashSet<string>(p.Targets.Select(TargetKey)).SetEquals((Targets ?? new List<TargetRule>()).Select(TargetKey)))
+            return true;
+        return false;
+    }
+
+    private static string TargetKey(TargetRule t) =>
+        (t.Process ?? "").Trim().ToLowerInvariant() + "|" + t.Enabled + "|" +
+        (t.LevelPercent.HasValue ? t.LevelPercent.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "");
+
+    /// <summary>Снимок текущих параметров как свой профиль. С <paramref name="includeApps"/> — сценарий: ещё источники и цели.</summary>
+    public ProfilePreset CaptureProfile(string name, bool includeApps = false) => new ProfilePreset
+    {
+        Sources = includeApps ? EffectiveSources.ToList() : null,
+        Targets = includeApps ? (this.Targets ?? DefaultTargets()).Select(t => t.Clone()).ToList() : null,
         Name = (name ?? "").Trim(),
         ThresholdPercent = ThresholdPercent,
         DuckLevelPercent = DuckLevelPercent,
@@ -400,6 +473,8 @@ public sealed class AppSettings
         TalkHoldMaxMs = preset.TalkHoldMaxMs;
         SoftReleaseEnabled = preset.SoftReleaseEnabled;
         SoftReleaseMaxPercent = preset.SoftReleaseMaxPercent;
+        if (preset.Sources != null && preset.Sources.Count > 0) SetSources(preset.Sources);
+        if (preset.Targets != null && preset.Targets.Count > 0) Targets = preset.Targets.Select(t => t.Clone()).ToList();
         Normalize();
     }
 
@@ -460,6 +535,28 @@ public sealed class AppSettings
             preset.FirstPhraseDelayMs = Clamp(preset.FirstPhraseDelayMs, 0, 3000);
             preset.TalkHoldMaxMs = Clamp(preset.TalkHoldMaxMs, 0, 5000);
             preset.SoftReleaseMaxPercent = Clamp(preset.SoftReleaseMaxPercent, 100, 500);
+
+            preset.AutoProcess = (preset.AutoProcess ?? "").Trim();
+            if (preset.AutoProcess.EndsWith(".exe", System.StringComparison.OrdinalIgnoreCase)) preset.AutoProcess = preset.AutoProcess[..^4];
+            if (preset.Sources != null)
+                preset.Sources = preset.Sources
+                    .Select(n => (n ?? "").Trim())
+                    .Where(n => n.Length > 0)
+                    .Distinct(System.StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            if (preset.Targets != null)
+            {
+                preset.Targets = preset.Targets
+                    .Where(t => t != null && !string.IsNullOrWhiteSpace(t.Process))
+                    .GroupBy(t => t.Process.Trim(), System.StringComparer.OrdinalIgnoreCase)
+                    .Select(g => g.First())
+                    .ToList();
+                foreach (var target in preset.Targets)
+                {
+                    target.Process = target.Process.Trim();
+                    if (target.LevelPercent.HasValue) target.LevelPercent = Clamp(target.LevelPercent.Value, 0, 100);
+                }
+            }
         }
         return fixes;
     }
@@ -475,14 +572,7 @@ public sealed class AppSettings
         }
 
         Profile = profile;
-        switch (profile)
-        {
-            case "Работа":
-                DuckLevelPercent = 30; HoldMs = 1200; AttackMs = 150; ReleaseMs = 600; ThresholdPercent = 5; break;
-            case "Ночь":
-                DuckLevelPercent = 8; HoldMs = 1500; AttackMs = 90; ReleaseMs = 700; ThresholdPercent = 3; break;
-            default:
-                DuckLevelPercent = 18; HoldMs = 800; AttackMs = 110; ReleaseMs = 420; ThresholdPercent = 4; break;
-        }
+        var v = BuiltInValues(profile);
+        DuckLevelPercent = v.DuckLevel; HoldMs = v.Hold; AttackMs = v.Attack; ReleaseMs = v.Release; ThresholdPercent = v.Threshold;
     }
 }

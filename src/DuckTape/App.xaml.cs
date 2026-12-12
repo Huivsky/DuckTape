@@ -32,6 +32,7 @@ public partial class App : Application
     private Mutex? _singleInstance;
     private TrayIconHost? _tray;
     private GlobalHotkeys? _hotkeys;
+    private ProfileAutoSwitcher? _autoSwitcher;
 
     public static SettingsStore Store { get; private set; } = new SettingsStore();
     public static AudioDuckingEngine? Engine { get; private set; }
@@ -132,6 +133,11 @@ public partial class App : Application
         _hotkeys = new GlobalHotkeys(action => Dispatcher.Invoke(() => ExecuteHotkey(action, window)));
         ApplyHotkeys();
         Store.Changed += OnSettingsChanged;
+        _autoSwitcher = new ProfileAutoSwitcher(Store, Dispatcher, message =>
+        {
+            window.ReloadFromSettings();
+            _tray?.ShowInfo(message);
+        });
 
         var silentStart = Store.Current.StartMinimized || e.Args.Any(a => string.Equals(a, "--tray", StringComparison.OrdinalIgnoreCase));
         if (!silentStart)
@@ -178,6 +184,7 @@ public partial class App : Application
         try
         {
             Store.Changed -= OnSettingsChanged;
+            _autoSwitcher?.Dispose();
             _hotkeys?.Dispose();
             Engine?.Dispose();
             _tray?.Dispose();

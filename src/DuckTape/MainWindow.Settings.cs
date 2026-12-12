@@ -359,14 +359,27 @@ public partial class MainWindow
         if (string.IsNullOrEmpty(_selectedProfile) || !(AppSettings.IsBuiltInProfile(_selectedProfile) || (s.CustomProfiles ?? new List<ProfilePreset>()).Any(p => p.Name == _selectedProfile)))
             _selectedProfile = s.Profile;
 
+        var modified = s.IsProfileModified();
+
         void Chip(string name, bool builtIn)
         {
             var selected = string.Equals(_selectedProfile, name, StringComparison.OrdinalIgnoreCase);
             var active = string.Equals(s.Profile, name, StringComparison.OrdinalIgnoreCase);
+            var preset = builtIn ? null : s.FindCustomProfile(name);
             var text = new StackPanel { Orientation = Orientation.Horizontal };
             text.Children.Add(new TextBlock { Text = Loc.T(name), VerticalAlignment = VerticalAlignment.Center });
             if (active)
                 text.Children.Add(new TextBlock { Text = " •", Foreground = (Brush)FindResource("Good"), FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
+            if (active && modified)
+                text.Children.Add(new TextBlock { Text = " " + Loc.T("изменён"), Foreground = (Brush)FindResource("TextDim"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
+            if (preset != null && !string.IsNullOrWhiteSpace(preset.AutoProcess))
+                text.Children.Add(new Path { Data = (Geometry)FindResource("IconRefresh"), Fill = (Brush)FindResource("TextDim"), Stretch = Stretch.Uniform, Width = 10, Height = 10, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+
+            var tip = builtIn ? Loc.T("Встроенный профиль") : preset?.HasApps == true ? Loc.T("Сценарий: параметры, источники и цели") : Loc.T("Свой профиль");
+            if (preset != null && !string.IsNullOrWhiteSpace(preset.AutoProcess))
+                tip += "\n" + string.Format(Loc.T("Включается сам, пока запущено {0}"), AppVisuals.DisplayName(preset.AutoProcess));
+            if (active && modified)
+                tip += "\n" + Loc.T("Параметры изменены после выбора. Нажмите на профиль, чтобы вернуть его значения, или сохраните как свой.");
             var chip = new Button
             {
                 Style = (Style)FindResource("GhostButton"),
@@ -376,7 +389,7 @@ public partial class MainWindow
                 Padding = new Thickness(11, 6, 11, 6),
                 BorderBrush = (Brush)FindResource(selected ? "Amber" : "Line"),
                 Background = (Brush)FindResource(selected ? "AmberSoft" : "PanelSoft"),
-                ToolTip = builtIn ? Loc.T("Встроенный профиль") : Loc.T("Свой профиль")
+                ToolTip = tip
             };
             chip.Click += (_, _) =>
             {
@@ -394,6 +407,42 @@ public partial class MainWindow
         var custom = (s.CustomProfiles ?? new List<ProfilePreset>()).Any(p => p.Name == _selectedProfile);
         RenameProfileButton.IsEnabled = custom;
         DeleteProfileButton.IsEnabled = custom;
+
+        // Автопереключение настраивается только у своих профилей: встроенные не меняются.
+        var selectedPreset = s.FindCustomProfile(_selectedProfile);
+        ProfileAutoBlock.Visibility = selectedPreset != null ? Visibility.Visible : Visibility.Collapsed;
+        if (selectedPreset != null)
+        {
+            var auto = !string.IsNullOrWhiteSpace(selectedPreset.AutoProcess);
+            ProfileAutoText.Text = auto
+                ? string.Format(Loc.T("«{0}» включается сам, пока запущено {1}, а когда его закроют, возвращает прежние настройки."), selectedPreset.Name, AppVisuals.DisplayName(selectedPreset.AutoProcess))
+                : string.Format(Loc.T("«{0}» включается только вручную. Можно выбрать приложение, пока запущено которое он будет включаться сам."), selectedPreset.Name);
+            ProfileAutoClearButton.Visibility = auto ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    private void ProfileAutoPick_Click(object sender, RoutedEventArgs e)
+    {
+        var preset = _settingsStore.Current.FindCustomProfile(_selectedProfile);
+        if (preset == null) return;
+        var picker = new SourcePickerWindow(_settingsStore, _lastSnapshot, SourcePickerWindow.PickerMode.Trigger) { Owner = this };
+        if (picker.ShowDialog() != true || string.IsNullOrWhiteSpace(picker.SelectedProcess)) return;
+        preset.AutoProcess = picker.SelectedProcess.Trim();
+        _settingsStore.Current.Normalize();
+        _settingsStore.NotifyChanged();
+        Log.Info("ui.profile-auto", preset.Name + " → " + preset.AutoProcess);
+        SetProfileStatus(string.Format(Loc.T("«{0}» будет включаться, пока запущено {1}."), preset.Name, AppVisuals.DisplayName(preset.AutoProcess)));
+        ReloadFromSettings();
+    }
+
+    private void ProfileAutoClear_Click(object sender, RoutedEventArgs e)
+    {
+        var preset = _settingsStore.Current.FindCustomProfile(_selectedProfile);
+        if (preset == null) return;
+        preset.AutoProcess = "";
+        _settingsStore.NotifyChanged();
+        SetProfileStatus(string.Format(Loc.T("«{0}» теперь включается только вручную."), preset.Name));
+        ReloadFromSettings();
     }
 
     private void SaveProfile_Click(object sender, RoutedEventArgs e) => SaveProfileFromBox();
@@ -411,14 +460,18 @@ public partial class MainWindow
         var s = _settingsStore.Current;
         s.CustomProfiles ??= new List<ProfilePreset>();
         var existing = s.CustomProfiles.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
-        var preset = s.CaptureProfile(name);
+        // Перезапись сценария оставляет его сценарием и сохраняет правило автопереключения.
+        var includeApps = ProfileIncludeApps.IsChecked == true || existing?.HasApps == true;
+        var preset = s.CaptureProfile(name, includeApps);
+        if (existing != null) preset.AutoProcess = existing.AutoProcess;
         if (existing != null) s.CustomProfiles[s.CustomProfiles.IndexOf(existing)] = preset;
         else s.CustomProfiles.Add(preset);
         s.Profile = name;
         _selectedProfile = name;
         _settingsStore.NotifyChanged();
-        SetProfileStatus(Loc.T("Профиль сохранён: ") + name);
+        SetProfileStatus((includeApps ? Loc.T("Сценарий сохранён: ") : Loc.T("Профиль сохранён: ")) + name);
         ProfileNameBox.Clear();
+        ProfileIncludeApps.IsChecked = false;
         ReloadFromSettings();
     }
 

@@ -13,6 +13,7 @@
     <Compile Include="..\..\src\DuckTape\Audio\*.cs" LinkBase="Audio" />
     <Compile Include="..\..\src\DuckTape\Settings\AppSettings.cs" LinkBase="Settings" />
     <Compile Include="..\..\src\DuckTape\Settings\SettingsStore.cs" LinkBase="Settings" />
+    <Compile Include="..\..\src\DuckTape\Settings\ProfileAutoRules.cs" LinkBase="Settings" />
     <Compile Include="..\..\src\DuckTape\Diagnostics\Log.cs" LinkBase="Diagnostics" />
     <Compile Include="..\..\src\DuckTape\Ui\Loc.cs" LinkBase="Ui" />
     <Compile Include="..\..\src\DuckTape\Tray\GlobalHotkeys.cs" LinkBase="Tray" />

@@ -31,7 +31,8 @@ namespace DuckTape;
 
 public partial class SourcePickerWindow : Window
 {
-    public enum PickerMode { Source, Target }
+    /// <summary>Source — откуда слушать голос, Target — что приглушать, Trigger — при каком приложении включать сценарий.</summary>
+    public enum PickerMode { Source, Target, Trigger }
 
     private static readonly (string Process, string Hint)[] PopularSources =
     {
@@ -54,6 +55,15 @@ public partial class SourcePickerWindow : Window
         ("vlc", "VLC"),
         ("AIMP", Loc.T("плеер")),
         ("foobar2000", Loc.T("плеер")),
+    };
+
+    private static readonly (string Process, string Hint)[] PopularTriggers =
+    {
+        ("obs64", "OBS Studio"),
+        ("steam", "Steam"),
+        ("Discord", Loc.T("голосовые каналы и звонки")),
+        ("ms-teams", "Microsoft Teams"),
+        ("Zoom", Loc.T("конференции")),
     };
 
     private readonly SettingsStore _store;
@@ -86,6 +96,12 @@ public partial class SourcePickerWindow : Window
             TitleText.Text = Loc.T("Что делать тише?");
             SubtitleText.Text = Loc.T("Выбранное приложение будет приглушаться во время разговора.");
             HintText.Text = Loc.T("Совет: выбирайте из «Сейчас звучат», тогда имя процесса совпадёт точно.");
+        }
+        else if (mode == PickerMode.Trigger)
+        {
+            TitleText.Text = Loc.T("Когда включать профиль?");
+            SubtitleText.Text = Loc.T("Профиль включится, пока запущено выбранное приложение, и вернёт прежние настройки, когда его закроют.");
+            HintText.Text = Loc.T("Подойдёт любое приложение, даже беззвучное. Если его нет в списке, введите имя процесса.");
         }
 
         Build();
@@ -126,7 +142,12 @@ public partial class SourcePickerWindow : Window
         }
 
         PopularList.Children.Clear();
-        var popular = _mode == PickerMode.Source ? PopularSources : PopularTargets;
+        var popular = _mode switch
+        {
+            PickerMode.Source => PopularSources,
+            PickerMode.Trigger => PopularTriggers,
+            _ => PopularTargets
+        };
         foreach (var (process, hint) in popular)
         {
             if (sessions.Any(s => AudioDuckingEngine.IsProcessMatch(s.Process, process))) continue;
@@ -217,7 +238,7 @@ public partial class SourcePickerWindow : Window
     private void Choice_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button b || b.Tag is not string process) return;
-        if (_mode == PickerMode.Target)
+        if (_mode != PickerMode.Source)
         {
             Finish(process);
             return;

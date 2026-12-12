@@ -644,6 +644,54 @@ internal static class Program
                  && !AudioDuckingEngine.IsNeverDuck(never, "Spotify");
         failures += Check("52. Settings: старый файл получает новые значения по умолчанию, исключения совпадают по шаблону", ok,
             "задержка первой фразы " + v3.FirstPhraseDelayMs + " мс");
+
+        // Сценарии: профиль с приложениями переключает источники и цели, Clone глубокий, «изменён» видно,
+        // автопереключение включает, возвращает и не спорит с ручным выбором.
+        var sc = new AppSettings();
+        sc.SetSources(new[] { "Discord" });
+        sc.Targets = new List<TargetRule> { new() { Process = "Spotify", LevelPercent = 10 } };
+        var scenario = sc.CaptureProfile("Стрим", includeApps: true);
+        scenario.AutoProcess = " obs64.exe ";
+        sc.CustomProfiles.Add(scenario);
+        sc.Normalize();
+        var scenarioCopy = scenario.Clone();
+        scenarioCopy.Targets![0].LevelPercent = 50;
+        scenarioCopy.Sources!.Add("Zoom");
+        sc.ApplyProfile("Работа");
+        var builtInClean = !sc.IsProfileModified();
+        sc.ThresholdPercent += 1;
+        var builtInModified = sc.IsProfileModified();
+        sc.SetSources(new[] { "Telegram" });
+        sc.Targets = new List<TargetRule> { new() { Process = "chrome" } };
+        sc.ApplyProfile("Стрим");
+        var applied = sc.EffectiveSources.SequenceEqual(new[] { "Discord" }) && sc.Targets.Count == 1 && sc.Targets[0].Process == "Spotify"
+                      && sc.Targets[0].LevelPercent == 10 && !sc.IsProfileModified() && scenario.AutoProcess == "obs64";
+        sc.Targets[0].LevelPercent = 30;
+        var scenarioModified = sc.IsProfileModified();
+        var plain = new AppSettings().CaptureProfile("Тихо");
+        var plainHasNoApps = plain.Sources == null && plain.Targets == null && !plain.HasApps;
+
+        var rules = new List<ProfilePreset> { scenario };
+        var noObs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "explorer" };
+        var withObs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "explorer", "obs64" };
+        var nobody = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var refused = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Стрим" };
+        var d1 = global::DuckTape.Settings.ProfileAutoRules.Decide("Игры", rules, withObs, null, nobody);
+        var d2 = global::DuckTape.Settings.ProfileAutoRules.Decide("Стрим", rules, withObs, "Стрим", nobody);
+        var d3 = global::DuckTape.Settings.ProfileAutoRules.Decide("Стрим", rules, noObs, "Стрим", nobody);
+        var d4 = global::DuckTape.Settings.ProfileAutoRules.Decide("Ночь", rules, withObs, "Стрим", nobody);
+        var d5 = global::DuckTape.Settings.ProfileAutoRules.Decide("Ночь", rules, withObs, null, refused);
+        var d6 = global::DuckTape.Settings.ProfileAutoRules.Decide("Игры", rules, noObs, null, nobody);
+        var autoOk = d1.Action == global::DuckTape.Settings.AutoAction.SwitchTo && ReferenceEquals(d1.Rule, scenario)
+                     && d2.Action == global::DuckTape.Settings.AutoAction.None
+                     && d3.Action == global::DuckTape.Settings.AutoAction.Return
+                     && d4.Action == global::DuckTape.Settings.AutoAction.Forget
+                     && d5.Action == global::DuckTape.Settings.AutoAction.None
+                     && d6.Action == global::DuckTape.Settings.AutoAction.None;
+        failures += Check("56. Сценарии: профиль хранит приложения, «изменён» и автопереключение работают",
+            builtInClean && builtInModified && applied && scenarioModified && plainHasNoApps && autoOk,
+            "встроенный " + builtInClean + "/" + builtInModified + ", применён " + applied + ", изменён " + scenarioModified +
+            ", без приложений " + plainHasNoApps + ", авто " + d1.Action + "/" + d2.Action + "/" + d3.Action + "/" + d4.Action + "/" + d5.Action + "/" + d6.Action);
         return failures;
     }
 
