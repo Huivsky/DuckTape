@@ -171,6 +171,21 @@
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
 
+                                    <!-- лента: полоса через центр узла (.tape-line из design/concepts/ducktape-v2.html). Видна в просветах между карточками и узлом;
+                                         при приглушении становится ярче и ползёт от источника к целям (SetTapeDucked). Центр полосы = центр узла: 4 + 76/2 = 42 -->
+                                    <Border x:Name="TapeBand" Grid.ColumnSpan="3" Height="14" Margin="40,35,40,0" VerticalAlignment="Top" Opacity="0.35" IsHitTestVisible="False"
+                                            BorderBrush="#66B8781F" BorderThickness="0,1">
+                                        <Border.Background>
+                                            <LinearGradientBrush MappingMode="Absolute" StartPoint="0,0" EndPoint="26,0" SpreadMethod="Repeat">
+                                                <LinearGradientBrush.Transform><TranslateTransform x:Name="TapeBandShift" /></LinearGradientBrush.Transform>
+                                                <GradientStop Color="#EFA93A" Offset="0" />
+                                                <GradientStop Color="#EFA93A" Offset="0.5" />
+                                                <GradientStop Color="#FFC867" Offset="0.5" />
+                                                <GradientStop Color="#FFC867" Offset="1" />
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                    </Border>
+
                                     <!-- source -->
                                     <Border Grid.Column="0" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="12">
                                         <StackPanel>
@@ -196,24 +211,26 @@
                                         </StackPanel>
                                     </Border>
 
-                                    <!-- node + fader -->
+                                    <!-- node + fader: узел и фейдер из design/concepts/ducktape-v2.html (.node, .fader) -->
                                     <StackPanel Grid.Column="1" HorizontalAlignment="Center" Margin="0,4,0,0">
-                                        <Grid Width="74" Height="74">
-                                            <Border x:Name="DuckNode" CornerRadius="37" Background="{StaticResource PanelDeep}"
-                                                    BorderBrush="{StaticResource LineStrong}" BorderThickness="3" RenderTransformOrigin="0.5,0.5">
-                                                <Border.RenderTransform><ScaleTransform x:Name="DuckNodePulse" ScaleX="1" ScaleY="1" /></Border.RenderTransform>
-                                                <Border.Effect><DropShadowEffect x:Name="DuckNodeGlow" Color="#F0AD42" BlurRadius="18" ShadowDepth="0" Opacity="0" /></Border.Effect>
-                                            </Border>
-                                            <Border CornerRadius="34" Margin="3" ClipToBounds="True">
+                                        <!-- узел 62 px: янтарное кольцо 8 px и внешнее кольцо 7 px; при приглушении заливается янтарём, волна темнеет -->
+                                        <Grid Width="76" Height="76" RenderTransformOrigin="0.5,0.5">
+                                            <Grid.RenderTransform><ScaleTransform x:Name="DuckNodePulse" ScaleX="1" ScaleY="1" /></Grid.RenderTransform>
+                                            <Ellipse>
+                                                <Ellipse.Fill><SolidColorBrush x:Name="DuckNodeHalo" Color="#1E2A34" /></Ellipse.Fill>
+                                                <Ellipse.Effect><DropShadowEffect x:Name="DuckNodeGlow" Color="#EFAA3D" BlurRadius="24" ShadowDepth="0" Opacity="0" /></Ellipse.Effect>
+                                            </Ellipse>
+                                            <Border x:Name="DuckNode" Width="62" Height="62" CornerRadius="31" BorderThickness="8" BorderBrush="{StaticResource Amber}">
+                                                <Border.Background><SolidColorBrush x:Name="DuckNodeFill" Color="#17222D" /></Border.Background>
                                                 <Grid>
-                                                    <Path x:Name="DuckNodeDuck" Data="{StaticResource IconDuck}" Stroke="{StaticResource TextDim}" StrokeThickness="1.6" Fill="{StaticResource AmberSoft}" Stretch="Uniform" Width="34" Height="34" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" RenderTransformOrigin="0.5,0.5">
+                                                    <Path x:Name="DuckNodeDuck" Data="{StaticResource IconDuck}" Stroke="{StaticResource Amber}" StrokeThickness="1.5" Fill="{StaticResource AmberSoft}" Stretch="Uniform" Width="26" Height="26" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" RenderTransformOrigin="0.5,0.5">
                                                         <Path.RenderTransform><ScaleTransform x:Name="DuckNodeDuckScale" ScaleX="1" ScaleY="1" /></Path.RenderTransform>
                                                     </Path>
-                                                    <Polyline x:Name="DuckWave" Width="58" Height="34" Stroke="{StaticResource Amber}" StrokeThickness="2.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0" HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="None" />
+                                                    <Polyline x:Name="DuckWave" Width="40" Height="26" StrokeThickness="2.4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0" HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="None">
+                                                        <Polyline.Stroke><SolidColorBrush x:Name="DuckNodeInk" Color="#F0AD42" /></Polyline.Stroke>
+                                                    </Polyline>
                                                 </Grid>
                                             </Border>
-                                            <TextBlock x:Name="DuckNodeLabel" Text="DUCK" FontSize="8" FontWeight="Bold" Foreground="{StaticResource Amber}"
-                                                       HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,7" Opacity="0" />
                                         </Grid>
                                         <Border Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="10,10,10,8" Margin="0,10,0,0" Width="124">
                                             <StackPanel>

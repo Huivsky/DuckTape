@@ -731,6 +731,7 @@ public partial class MainWindow : Window
     {
         _isVisibleCached = IsVisible && WindowState != WindowState.Minimized;
         _engine.SetUiVisible(_isVisibleCached);
+        SetTapeDucked(_tapeDucked); // лента не ползёт, пока окно скрыто
         if (_isVisibleCached && _lastSnapshot != null)
             Dispatcher.BeginInvoke(() => ApplySnapshot(_lastSnapshot));
     }
@@ -928,6 +929,7 @@ public partial class MainWindow : Window
 
     private void UpdateDuckNode(bool voice, double peak01, bool ducking)
     {
+        SetTapeDucked(ducking);
         // Пульс круга DUCK в такт голосу: короткие толчки масштаба при каждой заметной «волне».
         var pulseStrength = Math.Clamp(_settingsStore.Current.DuckPulsePercent, 0, 100) / 100.0;
         if (_settingsStore.Current.ReduceMotion) pulseStrength = 0;
@@ -951,11 +953,8 @@ public partial class MainWindow : Window
             DuckNodeDuckScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(voice ? 1.55 : 1, d) { EasingFunction = ease });
             DuckNodeDuckScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(voice ? 0.12 : 1, d) { EasingFunction = ease });
             DuckWave.BeginAnimation(OpacityProperty, new DoubleAnimation(voice ? 1 : 0, d) { EasingFunction = ease });
-            DuckNodeLabel.BeginAnimation(OpacityProperty, new DoubleAnimation(voice ? 1 : 0, d));
-            DuckNodeGlow.BeginAnimation(System.Windows.Media.Effects.DropShadowEffect.OpacityProperty, new DoubleAnimation(voice ? 0.55 : 0, d));
         }
 
-        DuckNode.BorderBrush = (Brush)FindResource(ducking || voice ? "Amber" : "LineStrong");
         if (!voice)
         {
             _waveAmp *= 0.72;
@@ -963,18 +962,49 @@ public partial class MainWindow : Window
         }
 
         // амплитуда плавно тянется к громкости источника, без резких скачков
-        var targetAmp = 2 + Math.Min(1, peak01 * 4.5) * 12;
+        var targetAmp = 1.5 + Math.Min(1, peak01 * 4.5) * 9;
         _waveAmp += (targetAmp - _waveAmp) * 0.3;
         _wavePhase += 0.5;
-        const int n = 28;
+        const int n = 24;
         var points = new PointCollection(n + 1);
         for (var i = 0; i <= n; i++)
         {
-            var x = i * (58.0 / n);
+            var x = i * (40.0 / n);
             var env = Math.Sin(Math.PI * i / n);
-            points.Add(new Point(x, 17 + Math.Sin(_wavePhase + i * 0.55) * _waveAmp * env));
+            points.Add(new Point(x, 13 + Math.Sin(_wavePhase + i * 0.65) * _waveAmp * env));
         }
         DuckWave.Points = points;
+    }
+
+    // Узел и лента в состоянии «приглушено», как .ducked в design/concepts/ducktape-v2.html: янтарная заливка узла,
+    // тёмная волна, свечение, яркая лента, которая ползёт от источника к целям.
+    private bool _tapeDucked;
+    private bool _tapeCrawling;
+
+    private void SetTapeDucked(bool ducked)
+    {
+        var reduce = _settingsStore.Current.ReduceMotion;
+        if (ducked != _tapeDucked)
+        {
+            _tapeDucked = ducked;
+            var d = TimeSpan.FromMilliseconds(reduce ? 1 : 300);
+            DuckNodeFill.BeginAnimation(SolidColorBrush.ColorProperty,
+                new ColorAnimation(ducked ? Color.FromRgb(0xF0, 0xAD, 0x42) : Color.FromRgb(0x17, 0x22, 0x2D), d));
+            DuckNodeHalo.BeginAnimation(SolidColorBrush.ColorProperty,
+                new ColorAnimation(ducked ? Color.FromRgb(0x3A, 0x2F, 0x1A) : Color.FromRgb(0x1E, 0x2A, 0x34), d));
+            DuckNodeInk.BeginAnimation(SolidColorBrush.ColorProperty,
+                new ColorAnimation(ducked ? Color.FromRgb(0x17, 0x20, 0x2A) : Color.FromRgb(0xF0, 0xAD, 0x42), d));
+            DuckNodeGlow.BeginAnimation(System.Windows.Media.Effects.DropShadowEffect.OpacityProperty, new DoubleAnimation(ducked ? 0.55 : 0, d));
+            TapeBand.BeginAnimation(OpacityProperty, new DoubleAnimation(ducked ? 0.9 : 0.35, TimeSpan.FromMilliseconds(reduce ? 1 : 400)));
+        }
+
+        // ползёт только пока окно на экране и анимации не отключены; сдвиг на один период полос (26 px) за 0.6 с
+        var crawl = ducked && !reduce && _isVisibleCached;
+        if (crawl == _tapeCrawling) return;
+        _tapeCrawling = crawl;
+        TapeBandShift.BeginAnimation(TranslateTransform.XProperty, crawl
+            ? new DoubleAnimation(0, 26, TimeSpan.FromMilliseconds(600)) { RepeatBehavior = RepeatBehavior.Forever }
+            : null);
     }
 
     // ──────────────────── power / sources ────────────────────
