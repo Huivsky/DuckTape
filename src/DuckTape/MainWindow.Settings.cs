@@ -48,8 +48,7 @@ public partial class MainWindow
 
     private void Section_Toggle(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Content: Grid grid } || grid.Parent is not Grid) { }
-        var button = (Button)sender;
+        if (sender is not Button button) return;
         // Тело раздела — следующий после заголовка элемент в StackPanel карточки.
         if (button.Parent is not StackPanel cardStack) return;
         var index = cardStack.Children.IndexOf(button);

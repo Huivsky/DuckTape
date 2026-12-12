@@ -1026,10 +1026,13 @@ public partial class MainWindow : Window
         _quickOpen = open;
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         var d = TimeSpan.FromMilliseconds(220);
+        QuickPanel.IsHitTestVisible = open;
+        QuickPanel.IsEnabled = open;
         QuickPanelTransform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(open ? 0 : 330, d) { EasingFunction = ease });
         QuickChevronRotate.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(open ? 90 : -90, d) { EasingFunction = ease });
         if (open)
         {
+            QuickPanel.Visibility = Visibility.Visible;
             QuickOverlay.Opacity = 0;
             QuickOverlay.Visibility = Visibility.Visible;
             QuickOverlay.BeginAnimation(OpacityProperty, new DoubleAnimation(1, d));
@@ -1037,7 +1040,12 @@ public partial class MainWindow : Window
         else
         {
             var fade = new DoubleAnimation(0, d);
-            fade.Completed += (_, _) => { if (!_quickOpen) QuickOverlay.Visibility = Visibility.Collapsed; };
+            fade.Completed += (_, _) =>
+            {
+                if (_quickOpen) return;
+                QuickOverlay.Visibility = Visibility.Collapsed;
+                QuickPanel.Visibility = Visibility.Collapsed;
+            };
             QuickOverlay.BeginAnimation(OpacityProperty, fade);
         }
     }

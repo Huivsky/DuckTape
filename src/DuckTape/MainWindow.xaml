@@ -135,7 +135,9 @@
                 </Border>
 
                 <!-- CONTENT -->
-                <Grid Grid.Column="1">
+                <!-- ClipToBounds: закрытая выезжающая Quick-панель стоит за правым краем (X=330)
+                     и без обрезки рисуется поверх соседних окон и ломает проверку вёрстки. -->
+                <Grid Grid.Column="1" ClipToBounds="True">
 
                     <!-- =================== TAPE =================== -->
                     <ScrollViewer x:Name="PaneTape" VerticalScrollBarVisibility="Auto" Padding="30,24">
@@ -362,7 +364,7 @@
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconActivity}" /><TextBlock Text="Сейчас звучат" Style="{StaticResource SectionTitle}" /></StackPanel>
-                                    <TextBlock Text="Аудиосессии, которые Windows видит прямо сейчас. Под каждой указано совпавшее правило; кликните свободную сессию, чтобы добавить." Style="{StaticResource Caption}" Margin="0,2,0,10" />
+                                    <TextBlock Text="Аудиосессии, которые Windows видит прямо сейчас. Под каждой указано совпавшее правило; кликните свободную сессию, чтобы добавить." Style="{StaticResource Caption}" Margin="0,2,0,10" TextWrapping="Wrap" HorizontalAlignment="Left" />
                                     <WrapPanel x:Name="NowPlayingPanel" />
                                 </StackPanel>
                             </Border>
@@ -617,7 +619,7 @@
 
                     <!-- Slide-out Quick Setup -->
                     <Border x:Name="QuickOverlay" Background="#66000000" Visibility="Collapsed" Panel.ZIndex="20" MouseLeftButtonDown="QuickOverlay_Click" />
-                    <Border x:Name="QuickPanel" Width="330" HorizontalAlignment="Right" Background="{StaticResource Panel}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1,0,0,0" Padding="22" Panel.ZIndex="21">
+                    <Border x:Name="QuickPanel" Width="330" HorizontalAlignment="Right" Visibility="Collapsed" IsHitTestVisible="False" IsEnabled="False" Background="{StaticResource Panel}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1,0,0,0" Padding="22" Panel.ZIndex="21">
                         <Border.RenderTransform><TranslateTransform x:Name="QuickPanelTransform" X="330" /></Border.RenderTransform>
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <StackPanel>
