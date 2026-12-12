@@ -237,7 +237,7 @@ public partial class MainWindow
             DeviceRows.Children.Clear();
 
             // Приглушение
-            AddIntRow(MuteRows, "Насколько тише, %", "Громкость музыки во время разговора: 0% — полная тишина, 90% — почти без разницы.",
+            AddIntRow(MuteRows, "Насколько тише, %", "Громкость целей во время разговора: 0% — полная тишина, 90% — почти без разницы.",
                 0, 90, 1, 20, s => s.DuckLevelPercent, (s, v) => s.DuckLevelPercent = v, v => Loc.T("до ") + v + "%");
             AddPickerRow(MuteRows, "Показывать", "Как подписывать уровень приглушения в интерфейсе.",
                 new[] { "до 20%", "на 80% тише" }, s => (int)s.DuckLevelDisplay, (s, v) => s.DuckLevelDisplay = (DuckLevelDisplay)v);

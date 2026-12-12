@@ -34,14 +34,8 @@ namespace DuckTape;
 
 public partial class MainWindow : Window
 {
-    private const int VuBars = 6;
-
     private readonly SettingsStore _settingsStore;
     private readonly AudioDuckingEngine _engine;
-    private readonly List<Border> _sourceBars = new();
-    private readonly List<Border> _musicBars = new();
-    private readonly double[] _sourceVuLevels = new double[VuBars];
-    private readonly double[] _musicVuLevels = new double[VuBars];
     private bool _quickOpen;
     private bool _waveShown;
     private double _wavePhase;
@@ -69,64 +63,12 @@ public partial class MainWindow : Window
         Loc.TranslateTree(this);
         Loc.LanguageChanged += OnLanguageChanged;
 
-        BuildVuBars();
-
         _engine.SnapshotChanged += OnSnapshot;
 
         Loaded += (_, _) => { ReloadFromSettings(); StartMascotIdle(); };
         Closing += MainWindow_Closing;
         IsVisibleChanged += (_, _) => UpdateEngineUiState();
         StateChanged += (_, _) => UpdateEngineUiState();
-    }
-
-    // ───────────────────────── VU ─────────────────────────
-
-    private void BuildVuBars()
-    {
-        foreach (var (panel, list, color) in new (Panel, List<Border>, Color)[]
-                 {
-                     (SourceVuPanel, _sourceBars, Color.FromRgb(0xFF, 0xC8, 0x67)),
-                     (MusicVuPanel, _musicBars, Color.FromRgb(0x5A, 0xD3, 0x8F))
-                 })
-        {
-            panel.Children.Clear();
-            list.Clear();
-            for (var i = 0; i < VuBars; i++)
-            {
-                var bar = new Border
-                {
-                    Width = 9,
-                    Height = 10,
-                    Margin = new Thickness(2.5, 0, 2.5, 0),
-                    CornerRadius = new CornerRadius(4),
-                    VerticalAlignment = VerticalAlignment.Bottom,
-                    Background = new LinearGradientBrush(
-                        Color.FromRgb((byte)(color.R * 0.55), (byte)(color.G * 0.55), (byte)(color.B * 0.55)),
-                        color, new Point(0, 1), new Point(0, 0))
-                };
-                panel.Children.Add(bar);
-                list.Add(bar);
-            }
-        }
-    }
-
-    private void UpdateVu(List<Border> bars, double[] levels, double level01, bool animate)
-    {
-        var target = Math.Clamp(level01, 0, 1) * 96;
-        var t = Environment.TickCount64 / 1000.0;
-        for (var i = 0; i < bars.Count; i++)
-        {
-            // форма «колокола» и мягкая синусоидальная жизнь вместо случайного джиттера
-            var shape = 0.55 + 0.45 * Math.Sin(Math.PI * (i + 0.5) / bars.Count);
-            var motion = animate && target > 6 ? 0.9 + 0.1 * Math.Sin(t * 5.2 + i * 1.15) : 1.0;
-            var desired = Math.Clamp(target * shape * motion, 6, 96);
-            // быстрое нарастание, плавный спад
-            var k = desired > levels[i] ? 0.45 : 0.18;
-            levels[i] += (desired - levels[i]) * k;
-            if (levels[i] < 6) levels[i] = 6;
-            bars[i].Height = levels[i];
-            bars[i].Opacity = 0.35 + 0.65 * Math.Clamp((levels[i] - 6) / 20.0, 0, 1);
-        }
     }
 
     // ──────────────────── settings <-> ui ────────────────────
@@ -155,6 +97,7 @@ public partial class MainWindow : Window
             AppsSourceSub.Text = sources.Count <= 1 ? first + Loc.T(".exe · источник") : Loc.T("любой из них включает приглушение");
             SourceIconHost.Content = AppVisuals.CreateIcon(first, 36, 10);
             AppsSourceIconHost.Content = AppVisuals.CreateIcon(first, 36, 10);
+            UpdateTargetIcon();
             RenderSourceChips(sources);
 
             DuckFaderSlider.Value = s.DuckLevelPercent;
@@ -751,10 +694,13 @@ public partial class MainWindow : Window
         musicVol = Math.Clamp(musicVol, snapshot.TargetLevelPercent, 100);
         MusicVolumeText.Text = musicVol.ToString("0", CultureInfo.InvariantCulture) + "%";
 
-        // VU: источник — реальный пик; музыка — сжимается пропорционально приглушению
-        UpdateVu(_sourceBars, _sourceVuLevels, Math.Min(1, peak01 * 3.2), snapshot.Speaking);
-        var musicPlaying = snapshot.Sessions.Any(s => s.IsTarget && s.Peak > 0.005);
-        UpdateVu(_musicBars, _musicVuLevels, musicPlaying ? 0.85 * (musicVol / 100.0) : 0.06, musicPlaying);
+        // Осциллограммы — реальные пики: источник — голос (пунктир — порог), цели — самая громкая из целей;
+        // пока идёт приглушение, пунктир у целей показывает, до какой громкости они убавлены.
+        SourceWave.Threshold = WaveformView.Scale(_settingsStore.Current.ThresholdPercent / 100.0);
+        SourceWave.Push(peak01);
+        var targetPeak = snapshot.Sessions.Where(s => s.IsTarget).Select(s => (double)s.Peak).DefaultIfEmpty(0).Max();
+        TargetWave.Ceiling = ducking ? WaveformView.Scale(musicVol / 100.0) : double.NaN;
+        TargetWave.Push(targetPeak);
 
         UpdateDuckNode(snapshot.Speaking || ducking, peak01, ducking);
 
@@ -1105,8 +1051,41 @@ public partial class MainWindow : Window
         }).ToList();
     }
 
+    private string? _targetIconProcess;
+
+    /// <summary>Иконка карточки «Цели» — первое включённое приложение списка (шаблоны с * пропускаются);
+    /// если таких нет — наушники.</summary>
+    private void UpdateTargetIcon()
+    {
+        var first = _settingsStore.Current.ActiveTargets
+            .FirstOrDefault(t => t.Enabled && !string.IsNullOrWhiteSpace(t.Process) && !t.Process.Contains('*'))?.Process ?? string.Empty;
+        if (first == _targetIconProcess && TargetIconHost.Content != null) return;
+        _targetIconProcess = first;
+        TargetIconHost.Content = first.Length > 0 ? AppVisuals.CreateIcon(first, 36, 10) : HeadphonesTile();
+        TargetIconHost.ToolTip = first.Length > 0 ? AppVisuals.DisplayName(first) : null;
+    }
+
+    private FrameworkElement HeadphonesTile() => new Border
+    {
+        Width = 36,
+        Height = 36,
+        CornerRadius = new CornerRadius(10),
+        Background = (Brush)FindResource("GoodSoft"),
+        BorderBrush = (Brush)FindResource("Good"),
+        BorderThickness = new Thickness(1),
+        Child = new Path
+        {
+            Data = (Geometry)FindResource("IconHeadphones"),
+            Fill = (Brush)FindResource("Good"),
+            Stretch = Stretch.Uniform,
+            Width = 19,
+            Height = 19
+        }
+    };
+
     private void RenderTapeTargets(EngineSnapshot? snapshot = null)
     {
+        UpdateTargetIcon();
         var settings = _settingsStore.Current;
         var active = snapshot?.Sessions ?? _lastSnapshot?.Sessions ?? new List<SessionInfo>();
         var rules = settings.ActiveTargets.Where(t => t.Enabled)
