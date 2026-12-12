@@ -574,9 +574,14 @@
                                     <StackPanel Margin="0,12,0,0">
                                         <TextBlock Text="Работают во всей системе, даже когда окно спрятано в трей. Одна клавиша может выполнять несколько действий по порядку." Style="{StaticResource Caption}" Margin="0,0,0,10" TextWrapping="Wrap" />
                                         <StackPanel x:Name="HotkeysPanel" />
-                                        <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Margin="0,4,0,0" Click="AddHotkey_Click">
-                                            <StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconPlus}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="11" Height="11" Margin="0,0,7,0" /><TextBlock Text="Добавить горячую клавишу" /></StackPanel>
-                                        </Button>
+                                        <WrapPanel Margin="0,4,0,0">
+                                            <Button Style="{StaticResource GhostButton}" Margin="0,0,8,4" Click="AddHotkey_Click">
+                                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconPlus}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="11" Height="11" Margin="0,0,7,0" /><TextBlock Text="Добавить горячую клавишу" /></StackPanel>
+                                            </Button>
+                                            <Button x:Name="AddDefaultHotkeysButton" Style="{StaticResource GhostButton}" Margin="0,0,0,4" Click="AddDefaultHotkeys_Click" ToolTip="Ctrl+Alt+P — пауза, Ctrl+Alt+D — тише на 10 секунд. Уже назначенные клавиши не меняются.">
+                                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconKeyboard}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="13" Height="13" Margin="0,0,7,0" /><TextBlock Text="Добавить стандартные" /></StackPanel>
+                                            </Button>
+                                        </WrapPanel>
                                     </StackPanel>
                                 </StackPanel>
                             </Border>

@@ -347,6 +347,49 @@ public sealed class AppSettings
         return migrated;
     }
 
+    /// <summary>
+    /// Стандартные горячие клавиши: пауза и «тише на 10 секунд». Выдаются только при первом запуске
+    /// (нет settings.json) или по кнопке «Добавить стандартные»: в существующие настройки молча не добавляются.
+    /// Буквы P и D выбраны так, чтобы Ctrl+Alt (= AltGr) не перехватывал символы немецкой и польской раскладок.
+    /// </summary>
+    public static List<HotkeyBinding> DefaultHotkeys() => new List<HotkeyBinding>
+    {
+        new HotkeyBinding { Gesture = "Ctrl+Alt+P", Actions = new List<HotkeyAction> { HotkeyAction.TogglePause } },
+        new HotkeyBinding { Gesture = "Ctrl+Alt+D", Actions = new List<HotkeyAction> { HotkeyAction.ForceDuck } }
+    };
+
+    /// <summary>Запасные комбинации, если стандартная уже занята другой клавишей пользователя.</summary>
+    private static string[] DefaultHotkeyAlternatives(string gesture) => new[] { gesture, gesture.Replace("Ctrl+Alt+", "Ctrl+Alt+Shift+") };
+
+    /// <summary>Нет ли уже всех стандартных действий у каких-нибудь клавиш (тогда кнопка «Добавить стандартные» не нужна).</summary>
+    public static bool HasDefaultHotkeys(List<HotkeyBinding>? hotkeys) =>
+        hotkeys != null && DefaultHotkeys().All(d => hotkeys.Any(h => h?.Actions != null && h.Actions.Contains(d.Actions[0])));
+
+    /// <summary>
+    /// Добавляет недостающие стандартные клавиши. Пропускает действие, которое уже есть у какой-либо клавиши;
+    /// если комбинация занята, берёт запасную с Shift, а если занята и она — не добавляет. Существующие
+    /// клавиши не меняются. <paramref name="normalizeGesture"/> приводит строку к единому виду (порядок модификаторов).
+    /// Возвращает число добавленных. Чистая функция — проверяется тестом.
+    /// </summary>
+    public static int AddMissingDefaultHotkeys(List<HotkeyBinding> hotkeys, System.Func<string?, string> normalizeGesture)
+    {
+        var added = 0;
+        foreach (var def in DefaultHotkeys())
+        {
+            var action = def.Actions[0];
+            if (hotkeys.Any(h => h?.Actions != null && h.Actions.Contains(action))) continue;
+
+            var free = DefaultHotkeyAlternatives(def.Gesture).FirstOrDefault(candidate =>
+                !hotkeys.Any(h => h != null && string.Equals(normalizeGesture(h.Gesture), normalizeGesture(candidate), System.StringComparison.OrdinalIgnoreCase)));
+            if (free == null) continue;
+
+            def.Gesture = free;
+            hotkeys.Add(def);
+            added++;
+        }
+        return added;
+    }
+
     public AppSettings Clone() => new AppSettings
     {
         SettingsVersion = SettingsVersion,

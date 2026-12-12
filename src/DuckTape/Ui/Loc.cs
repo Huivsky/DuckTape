@@ -293,6 +293,8 @@ public static class Loc
         ["Работают во всей системе, даже когда окно спрятано в трей. Одна клавиша может выполнять несколько действий по порядку."] = "They work system-wide, even when the window is hidden in the tray. One hotkey can run several actions in order.",
         ["Добавить горячую клавишу"] = "Add hotkey",
         ["Пока нет ни одной горячей клавиши."] = "No hotkeys yet.",
+        ["Добавить стандартные"] = "Add defaults",
+        ["Ctrl+Alt+P — пауза, Ctrl+Alt+D — тише на 10 секунд. Уже назначенные клавиши не меняются."] = "Ctrl+Alt+P — pause, Ctrl+Alt+D — quieter for 10 seconds. Existing hotkeys are not changed.",
         ["Нажмите сочетание… Esc — отмена"] = "Press a combo… Esc to cancel",
         ["Отменить запись"] = "Stop recording",
         ["Записать новое сочетание"] = "Record a new combo",

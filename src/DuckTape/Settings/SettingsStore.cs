@@ -100,6 +100,13 @@ public sealed class SettingsStore
                     Current = loaded;
                 }
             }
+            else
+            {
+                // Первый запуск: стандартные горячие клавиши (пауза и «тише на 10 с»). В существующие
+                // настройки они не добавляются — только кнопкой «Добавить стандартные».
+                Current = new AppSettings { Hotkeys = AppSettings.DefaultHotkeys() };
+                Log.Info("settings.defaults", "Первый запуск: стандартные горячие клавиши Ctrl+Alt+P и Ctrl+Alt+D");
+            }
         }
         catch (Exception ex)
         {

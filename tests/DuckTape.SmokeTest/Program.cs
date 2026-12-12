@@ -708,6 +708,24 @@ internal static class Program
         failures += Check("57. Калибровка порога: тишина и голос дают порог между ними, плохой замер отклоняется", calibrationOk,
             "обычный " + normal.ThresholdPercent + "% (шум " + normal.NoisePercent.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%, голос " +
             normal.VoicePercent.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%), тихий " + quiet.ThresholdPercent + "%, ровный " + flat.Ok + ", пустой " + empty.Ok);
+
+        // Стандартные горячие клавиши: две разные корректные комбинации; добавление не меняет свои клавиши,
+        // не дублирует действие при повторе, а занятую комбинацию заменяет запасной с Shift.
+        Func<string?, string> hkNorm = g => GlobalHotkeys.TryParse(g, out _, out _, out var n) ? n : (g ?? "");
+        var hkDefaults = AppSettings.DefaultHotkeys();
+        var hkValid = hkDefaults.Count == 2
+                      && hkDefaults.All(d => d.Enabled && d.Actions.Count == 1 && GlobalHotkeys.TryParse(d.Gesture, out _, out _, out _))
+                      && hkDefaults.Select(d => hkNorm(d.Gesture)).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 2
+                      && hkDefaults.Select(d => d.Actions[0]).Distinct().Count() == 2;
+        var hkUser = new List<HotkeyBinding> { new HotkeyBinding { Gesture = "alt+ctrl+p", Actions = new List<HotkeyAction> { HotkeyAction.OpenWindow } } };
+        var hkAddedFirst = AppSettings.AddMissingDefaultHotkeys(hkUser, hkNorm);
+        var hkAddedAgain = AppSettings.AddMissingDefaultHotkeys(hkUser, hkNorm);
+        var hkUserKept = hkUser[0].Gesture == "alt+ctrl+p" && hkUser[0].Actions.Count == 1 && hkUser[0].Actions[0] == HotkeyAction.OpenWindow;
+        var hkPause = hkUser.FirstOrDefault(h => h.Actions.Contains(HotkeyAction.TogglePause))?.Gesture;
+        var hkOk = hkValid && hkAddedFirst == 2 && hkAddedAgain == 0 && hkUserKept && hkPause == "Ctrl+Alt+Shift+P"
+                   && AppSettings.HasDefaultHotkeys(hkUser) && !AppSettings.HasDefaultHotkeys(new List<HotkeyBinding>());
+        failures += Check("58. Стандартные горячие клавиши: корректны, не дублируются и не трогают свои клавиши", hkOk,
+            "стандартных " + hkDefaults.Count + " (корректны " + hkValid + "), добавлено " + hkAddedFirst + "/" + hkAddedAgain + ", своя цела " + hkUserKept + ", пауза " + hkPause);
         return failures;
     }
 

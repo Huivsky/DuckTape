@@ -240,6 +240,8 @@ public partial class MainWindow : Window
         if (HotkeysPanel == null) return;
         HotkeysPanel.Children.Clear();
         var list = _settingsStore.Current.Hotkeys ??= new List<HotkeyBinding>();
+        if (AddDefaultHotkeysButton != null)
+            AddDefaultHotkeysButton.Visibility = AppSettings.HasDefaultHotkeys(list) ? Visibility.Collapsed : Visibility.Visible;
 
         if (list.Count == 0)
         {
@@ -509,6 +511,19 @@ public partial class MainWindow : Window
         list.Add(binding);
         SaveHotkeys();
     }
+
+    /// <summary>«Добавить стандартные»: пауза и «тише на 10 с», если их ещё нет. Существующие клавиши не меняются.</summary>
+    private void AddDefaultHotkeys_Click(object sender, RoutedEventArgs e)
+    {
+        StopHotkeyRecording(save: false);
+        var list = _settingsStore.Current.Hotkeys ??= new List<HotkeyBinding>();
+        var added = AppSettings.AddMissingDefaultHotkeys(list, NormalizeGesture);
+        Log.Info("hotkeys", "Добавлены стандартные клавиши: " + added);
+        SaveHotkeys();
+    }
+
+    private static string NormalizeGesture(string? gesture) =>
+        Tray.GlobalHotkeys.TryParse(gesture, out _, out _, out var normalized) ? normalized : (gesture ?? "").Trim();
 
     /// <summary>Подбирает свободную комбинацию, чтобы новая строка не дублировала существующую.</summary>
     private static string SuggestGesture(List<HotkeyBinding> list)
