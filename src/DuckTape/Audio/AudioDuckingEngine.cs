@@ -51,6 +51,9 @@ public sealed class AudioDuckingEngine : IDisposable
     private double _duckAmount;
     private double _conversationPeakActivity;
     private bool _pendingRestoreLoaded;
+    // Сбой устройства пишется в лог один раз на смену состояния, а не каждые 2 с (0x80070490 и т. п.).
+    private bool _deviceFailing;
+    private bool _microphoneFailing;
     private string _lastRestoreSignature = "";
     private DateTime _lastSnapshotSentAt = DateTime.MinValue;
     private EngineStatus _lastSnapshotStatus = (EngineStatus)(-1);
@@ -208,7 +211,11 @@ public sealed class AudioDuckingEngine : IDisposable
         }
         catch (Exception ex)
         {
-            Log.Warn("audio.device", ex);
+            if (!_deviceFailing)
+            {
+                _deviceFailing = true;
+                Log.Warn("audio.device", ex);
+            }
             _cachedDevice = null; // устройство сменилось или пропало — переспросим на следующем тике
             _knownSessions.Clear();
             lock (_gate)
@@ -218,6 +225,12 @@ public sealed class AudioDuckingEngine : IDisposable
                 _deviceName = "";
             }
             return;
+        }
+
+        if (_deviceFailing)
+        {
+            _deviceFailing = false;
+            Log.Info("audio.device", "устройство вывода снова доступно");
         }
 
         var settings = _settingsStore.Current;
@@ -317,11 +330,20 @@ public sealed class AudioDuckingEngine : IDisposable
                         var microphone = GetCaptureDevice();
                         sourceFound = true;
                         sourcePeak = microphone.AudioMeterInformation.MasterPeakValue;
+                        if (_microphoneFailing)
+                        {
+                            _microphoneFailing = false;
+                            Log.Info("audio.microphone", "микрофон снова доступен");
+                        }
                     }
                     catch (Exception ex)
                     {
                         _captureDevice = null;
-                        Log.Warn("audio.microphone", ex);
+                        if (!_microphoneFailing)
+                        {
+                            _microphoneFailing = true;
+                            Log.Warn("audio.microphone", ex);
+                        }
                     }
                 }
                 var activeTargets = new List<CachedSession>();
