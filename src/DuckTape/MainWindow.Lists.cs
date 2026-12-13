@@ -115,7 +115,7 @@ public partial class MainWindow
         // Заголовок строки целей — как у источников: имя активной цели и число остальных, тултип со списком.
         TargetNameText.Text = liveNames.Count == 0 ? Loc.T("Цели")
             : liveNames[0] + (liveNames.Count > 1 ? " +" + (liveNames.Count - 1) : "");
-        TargetNameText.ToolTip = liveNames.Count > 1 ? string.Join(", ", liveNames) : null;
+        TargetNameText.ToolTip = liveNames.Count > 0 ? string.Join(", ", liveNames) : null;
 
         var tapeSig = string.Join(";", rules.Select(r =>
         {
