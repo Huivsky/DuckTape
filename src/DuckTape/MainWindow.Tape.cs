@@ -349,7 +349,7 @@ public partial class MainWindow
     private void SetMasterText(bool on)
     {
         if (MasterLabel != null) MasterLabel.Text = on ? Loc.T("Работает") : Loc.T("Выключен");
-        if (MasterSub != null) MasterSub.Text = on ? Loc.T("нажми, чтобы выключить") : Loc.T("нажми, чтобы включить");
+        if (MasterSub != null) MasterSub.Text = on ? Loc.T("Выключить") : Loc.T("Включить");
         if (DisabledBanner != null) DisabledBanner.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
     }
 

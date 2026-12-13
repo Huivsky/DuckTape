@@ -160,8 +160,7 @@ public static class Loc
         ["Включить или выключить DuckTape"] = "Turn DuckTape on or off",
         ["Работает"] = "Running",
         ["Выключен"] = "Off",
-        ["нажми, чтобы выключить"] = "click to turn off",
-        ["нажми, чтобы включить"] = "click to turn on",
+        ["Выключить"] = "Turn off",
 
         // маскот
         ["Утка слушает"] = "Duck is listening",

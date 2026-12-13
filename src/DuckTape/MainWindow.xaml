@@ -62,7 +62,7 @@
                                       Checked="MasterSwitch_Checked" Unchecked="MasterSwitch_Unchecked" ToolTip="Включить или выключить DuckTape">
                                 <StackPanel>
                                     <TextBlock x:Name="MasterLabel" Text="Работает" FontSize="13" FontWeight="Bold" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=CheckBox}}" />
-                                    <TextBlock x:Name="MasterSub" Text="нажми, чтобы выключить" FontSize="10.5" Opacity=".75" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=CheckBox}}" />
+                                    <TextBlock x:Name="MasterSub" Text="Выключить" FontSize="10.5" Opacity=".75" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=CheckBox}}" />
                                 </StackPanel>
                             </CheckBox>
                         </StackPanel>
