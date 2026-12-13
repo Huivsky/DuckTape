@@ -62,6 +62,7 @@ public partial class MainWindow : Window
         WindowIcons.Attach(this);
         BindMirrors();
         BuildSectionsToc();
+        ApplySearchFilter(); // стартовый режим разделов: видна только первая карточка
         SourceWave.ThresholdDraggable = true;
         SourceWave.ThresholdDragged += SourceWave_ThresholdDragged;
         // Окно ушло в фон или в трей посреди записи сочетания — запись отменяется, клавиши возвращаются.

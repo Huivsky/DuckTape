@@ -334,8 +334,8 @@
                                     <!-- targets compact -->
                                     <Border Grid.Column="0" Grid.ColumnSpan="3" Style="{StaticResource Card}">
                                         <StackPanel>
-                                            <TextBlock Text="Что становится тише" Style="{StaticResource SectionTitle}" />
-                                            <TextBlock Text="Включённые приложения приглушаются до duck level." Style="{StaticResource Caption}" Margin="0,2,0,8" />
+                                            <TextBlock x:Name="TapeTargetsTitle" Text="Что становится тише" Style="{StaticResource SectionTitle}" />
+                                            <TextBlock x:Name="TapeTargetsSubtitle" Text="Цели" Style="{StaticResource Caption}" Margin="0,2,0,8" />
                                             <StackPanel x:Name="TapeTargetsPanel" />
                                             <Button Style="{StaticResource PrimaryButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,12,0,0" Click="GotoApps_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconPlus}" Fill="{StaticResource Bg}" Stretch="Uniform" Width="12" Height="12" Margin="0,0,7,0" /><TextBlock Text="Добавить приложение" Foreground="{StaticResource Bg}" FontWeight="Bold" FontSize="12" /></StackPanel></Button>
                                         </StackPanel>

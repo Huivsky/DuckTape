@@ -30,18 +30,17 @@ public partial class MainWindow
     private readonly SettingsMirror _settingsSync = new();
     private string? _selectedProfile;
 
-    /// <summary>Оглавление настроек: прокручивает страницу так, чтобы карточка раздела (имя в Tag) оказалась сверху.</summary>
+    /// <summary>Оглавление настроек: показывает только карточку выбранного раздела, как в макете.</summary>
     private void SettingsToc_Click(object sender, RoutedEventArgs e)
     {
         var source = e.OriginalSource is FrameworkElement fe ? fe : sender as FrameworkElement;
         string? name = null;
         if (source is System.Windows.Controls.MenuItem { Tag: string menuCard }) name = menuCard;
         else if (sender is FrameworkElement { Tag: string tag }) name = tag;
-        if (name == null || FindName(name) is not FrameworkElement card) return;
-        if (!card.IsVisible || !PaneSettings.IsAncestorOf(card)) return;
-        var top = card.TransformToAncestor(PaneSettings).Transform(new System.Windows.Point(0, 0)).Y;
-        // Верхний отступ ScrollViewer (Padding 24) остаётся над карточкой.
-        SettingsScroll.ScrollToVerticalOffset(Math.Max(0, SettingsScroll.VerticalOffset + top - SettingsScroll.Padding.Top));
+        if (name == null) return;
+        _activeSectionCard = name;
+        if (SettingsSearch.Text.Length == 0) ApplySearchFilter();
+        else SettingsSearch.Clear(); // выход из поиска вернёт режим разделов
     }
 
     // ─── элементы ряда ───
@@ -220,7 +219,9 @@ public partial class MainWindow
             MuteRows.Children.Clear();
             MuteSpeedRows.Children.Clear();
             VoiceRows.Children.Clear();
+            AdvancedVoiceRows.Children.Clear();
             ReturnRows.Children.Clear();
+            AdvancedReturnRows.Children.Clear();
             InterfaceRows.Children.Clear();
             DeviceRows.Children.Clear();
 
@@ -249,29 +250,29 @@ public partial class MainWindow
             };
             calibrate.Click += (_, _) => StartCalibrationFromSettings();
             VoiceRows.Children.Add(calibrate);
-            AddIntRow(VoiceRows, "Игнорировать звуки короче", "Фильтр щелчков: звуки короче этого времени не считаются голосом.",
+            AddIntRow(AdvancedVoiceRows, "Игнорировать звуки короче", "Фильтр щелчков: звуки короче этого времени не считаются голосом.",
                 0, 1000, 10, 60, s => s.MinSignalMs, (s, v) => s.MinSignalMs = v, v => v + Loc.T(" мс"));
-            AddIntRow(VoiceRows, "Фильтр щелчков и уведомлений", "Доля времени со звуком за 0,7 с: отсекает редкие всплески Discord в пустом войсе. 0 — выключено.",
+            AddIntRow(AdvancedVoiceRows, "Фильтр щелчков и уведомлений", "Доля времени со звуком за 0,7 с: отсекает редкие всплески Discord в пустом войсе. 0 — выключено.",
                 0, 90, 5, 35, s => s.VoiceDutyPercent, (s, v) => s.VoiceDutyPercent = v,
                 v => v <= 0 ? Loc.T("выкл") : v + "% · " + (v <= 20 ? Loc.T("мягкий") : v <= 50 ? Loc.T("обычный") : Loc.T("строгий")));
-            AddIntRow(VoiceRows, "Задержка первой фразы после тишины", "Отсекает одиночные звуки входа/выхода Discord. 0 — музыка затихает сразу по первой фразе.",
+            AddIntRow(AdvancedVoiceRows, "Задержка первой фразы после тишины", "Отсекает одиночные звуки входа/выхода Discord. 0 — музыка затихает сразу по первой фразе.",
                 0, 3000, 100, 0, s => s.FirstPhraseDelayMs, (s, v) => s.FirstPhraseDelayMs = v,
                 v => v <= 0 ? Loc.T("без задержки") : v + Loc.T(" мс"), null, "first-phrase");
 
             // Возврат музыки
             AddIntRow(ReturnRows, "Сколько ждать тишины перед возвратом", "Базовая пауза после последней реплики, прежде чем вернуть музыку.",
                 0, 5000, 100, 900, s => s.HoldMs, (s, v) => s.HoldMs = v, v => v <= 0 ? Loc.T("сразу") : (v / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + Loc.T(" с"));
-            AddToggleRow(ReturnRows, "Не возвращать музыку в паузах разговора", "Пока разговор продолжается, короткие паузы между фразами не поднимают громкость.",
+            AddToggleRow(AdvancedReturnRows, "Не возвращать музыку в паузах разговора", "Пока разговор продолжается, короткие паузы между фразами не поднимают громкость.",
                 s => s.TalkHoldEnabled, (s, v) => s.TalkHoldEnabled = v, true);
-            AddIntRow(ReturnRows, "…максимальная добавка к паузе", "Насколько дольше ждать тишины в разгар разговора, сверх базовой паузы.",
+            AddIntRow(AdvancedReturnRows, "…максимальная добавка к паузе", "Насколько дольше ждать тишины в разгар разговора, сверх базовой паузы.",
                 0, 5000, 100, 1800, s => s.TalkHoldMaxMs, (s, v) => s.TalkHoldMaxMs = v, v => v + Loc.T(" мс"));
-            AddToggleRow(ReturnRows, "Мягкий возврат после долгого разговора", "После длинного разговора музыка возвращается медленнее, чтобы не было скачка.",
+            AddToggleRow(AdvancedReturnRows, "Мягкий возврат после долгого разговора", "После длинного разговора музыка возвращается медленнее, чтобы не было скачка.",
                 s => s.SoftReleaseEnabled, (s, v) => s.SoftReleaseEnabled = v, true);
-            AddIntRow(ReturnRows, "…во сколько раз дольше", "Во сколько раз медленнее возврат после полноценного разговора.",
+            AddIntRow(AdvancedReturnRows, "…во сколько раз дольше", "Во сколько раз медленнее возврат после полноценного разговора.",
                 100, 500, 10, 250, s => s.SoftReleaseMaxPercent, (s, v) => s.SoftReleaseMaxPercent = v, v => (v / 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "×");
-            AddToggleRow(ReturnRows, "Не трогать громкость, если я поменял её сам", "Если во время приглушения вы подвинули ползунок приложения, DuckTape не будет его перезаписывать.",
+            AddToggleRow(AdvancedReturnRows, "Не трогать громкость, если я поменял её сам", "Если во время приглушения вы подвинули ползунок приложения, DuckTape не будет его перезаписывать.",
                 s => s.RespectManualVolume, (s, v) => s.RespectManualVolume = v, true);
-            AddIntRow(ReturnRows, "…порог ручного изменения", "На сколько процентных пунктов надо сдвинуть громкость, чтобы считаться ручным изменением.",
+            AddIntRow(AdvancedReturnRows, "…порог ручного изменения", "На сколько процентных пунктов надо сдвинуть громкость, чтобы считаться ручным изменением.",
                 1, 50, 1, 3, s => s.ManualChangePercent, (s, v) => s.ManualChangePercent = v, v => v + Loc.T(" п.п."));
 
             // Устройства

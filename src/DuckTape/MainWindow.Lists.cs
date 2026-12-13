@@ -102,6 +102,16 @@ public partial class MainWindow
             .OrderByDescending(t => active.Any(s => AudioDuckingEngine.IsProcessMatch(s.Process, t.Process)))
             .ThenBy(t => t.Process).Take(5).ToList();
 
+        // Заголовок карточки целей — как в макете: состояние списка или имя активной цели.
+        var liveNames = active.Where(s => settings.Targets.Any(t => t.Enabled && AudioDuckingEngine.IsProcessMatch(s.Process, t.Process)))
+            .Select(s => AppVisuals.DisplayName(s.Process)).Distinct().ToList();
+        TapeTargetsTitle.Text = settings.Targets.Count == 0 ? Loc.T("Нет выбранных целей")
+            : settings.Targets.Count(t => t.Enabled) == 0 ? Loc.T("Все цели выключены")
+            : liveNames.Count == 0 ? Loc.T("Нет запущенных целей")
+            : liveNames[0] + (liveNames.Count > 1 ? " +" + (liveNames.Count - 1) : "");
+        TapeTargetsTitle.ToolTip = liveNames.Count > 1 ? string.Join(", ", liveNames) : null;
+        TapeTargetsSubtitle.Text = Loc.T("Цели");
+
         var tapeSig = string.Join(";", rules.Select(r =>
         {
             var l = active.FirstOrDefault(s => AudioDuckingEngine.IsProcessMatch(s.Process, r.Process));

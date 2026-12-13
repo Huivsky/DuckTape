@@ -195,6 +195,9 @@ public static class Loc
         ["порог "] = "threshold ",
         ["громкость целей во время разговора"] = "target volume while someone talks",
         ["Цели"] = "Targets",
+        ["Нет выбранных целей"] = "No targets selected",
+        ["Все цели выключены"] = "All targets disabled",
+        ["Нет запущенных целей"] = "No targets running",
         ["Пики голоса за последние секунды. Пунктир — порог: когда голос выше него, цели приглушаются. Пунктир можно тянуть мышью."] = "Voice peaks over the last few seconds. The dashed line is the threshold: when the voice goes above it, targets get ducked. Drag the dashed line to change it.",
         ["Пики целей за последние секунды. Пунктир во время приглушения — до какой громкости они убавлены"] = "Target peaks over the last few seconds. While ducking, the dashed line shows how far they are turned down",
         ["Вернуть звук"] = "Restore sound",
@@ -221,7 +224,6 @@ public static class Loc
         ["2 с"] = "2 s",
         ["Автозапуск вместе с Windows"] = "Start with Windows",
         ["Что становится тише"] = "What gets quieter",
-        ["Включённые приложения приглушаются до duck level."] = "Enabled apps are lowered to the duck level.",
         ["Добавить приложение"] = "Add app",
         ["до "] = "to ",
 
