@@ -4,7 +4,8 @@
   [int]$Width = 980,
   [int]$Height = 580,
   [string]$Tag = "min-ru",
-  [string]$Lang = ""
+  [ValidateSet('', 'ru', 'en')][string]$Lang = "",
+  [switch]$TextOnly
 )
 # Проверка вёрстки на обрезание: ищет элементы, выходящие за правый/левый край окна,
 # и видимые элементы с нулевой шириной/высотой. Исключает содержимое QuickPanel,
@@ -16,6 +17,14 @@
 $ErrorActionPreference = 'Stop'
 if (-not $Exe) { $Exe = Join-Path (Split-Path $PSScriptRoot -Parent) 'dist\DuckTape-win-x64\DuckTape.exe' }
 if (-not $OutDir) { $OutDir = Join-Path $env:TEMP 'ducktape-layout' }
+# Измеряем TextBlock в настоящем дереве WPF из Release-сборки решения, не из произвольного -Exe.
+# -TextOnly не открывает окно и не требует завершения рабочего DuckTape.
+$probe = Join-Path (Split-Path $PSScriptRoot -Parent) 'tests\DuckTape.LayoutTest\bin\Release\net10.0-windows\DuckTape.LayoutTest.dll'
+if (-not (Test-Path -LiteralPath $probe)) { Write-Output 'Build DuckTape.slnx -c Release first'; exit 2 }
+if (-not $Lang) { $Lang = if ($Tag -match '-en($|-)') { 'en' } else { 'ru' } }
+& dotnet $probe $Lang $Width $Height
+$textExit = $LASTEXITCODE
+if ($TextOnly -or $textExit -notin @(0, 4)) { exit $textExit }
 $script:Problems = 0
 Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type @'
@@ -25,7 +34,6 @@ public static class L {
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RR r);
   [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool repaint);
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [StructLayout(LayoutKind.Sequential)] public struct RR { public int L, T, R, B; }
 }
 '@
@@ -160,8 +168,8 @@ function Warmup-Quick($root) {
   if (Toggle-Quick $root) { [void](Toggle-Quick $root); Start-Sleep -Milliseconds 400 }
 }
 
-Get-Process DuckTape -ErrorAction SilentlyContinue | Stop-Process -Force
-Start-Sleep -Milliseconds 700
+if (Get-Process DuckTape -ErrorAction SilentlyContinue) { Write-Output 'Close DuckTape from the tray first or use -TextOnly'; exit 3 }
+if (Test-Path (Join-Path $env:APPDATA 'DuckTape\pending-restore.json')) { Write-Output 'Pending audio restore; skipping UIA'; exit 3 }
 # Настройки временно меняются ради проверки, поэтому резервная копия восстанавливается
 # в finally: раньше при NO_WINDOW скрипт выходил и оставлял чужие значения на диске.
 # Запись только UTF-8 без BOM: Set-Content -Encoding UTF8 добавляет BOM и ломает чтение.
@@ -225,6 +233,6 @@ finally {
     Write-Output 'SETTINGS restored'
   }
 }
-Write-Output ("TOTAL $Tag problems=" + $script:Problems)
-if ($script:ExitCode -eq 0 -and $script:Problems -gt 0) { $script:ExitCode = 4 }
+Write-Output ("TOTAL $Tag geometry=" + $script:Problems + " textExit=$textExit")
+if ($script:ExitCode -eq 0 -and ($script:Problems -gt 0 -or $textExit -eq 4)) { $script:ExitCode = 4 }
 exit $script:ExitCode

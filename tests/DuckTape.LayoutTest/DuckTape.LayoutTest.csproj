@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="../../src/DuckTape/Assets/DuckTape.ico" Link="Assets/DuckTape.ico" />
+    <ProjectReference Include="../../src/DuckTape/DuckTape.csproj" />
+  </ItemGroup>
+</Project>

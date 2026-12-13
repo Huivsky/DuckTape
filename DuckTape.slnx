@@ -4,5 +4,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/DuckTape.SmokeTest/DuckTape.SmokeTest.csproj" />
+    <Project Path="tests/DuckTape.LayoutTest/DuckTape.LayoutTest.csproj" />
   </Folder>
 </Solution>
