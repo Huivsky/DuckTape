@@ -112,6 +112,11 @@ public partial class MainWindow
         TapeTargetsTitle.ToolTip = liveNames.Count > 1 ? string.Join(", ", liveNames) : null;
         TapeTargetsSubtitle.Text = Loc.T("Цели");
 
+        // Заголовок строки целей — как у источников: имя активной цели и число остальных, тултип со списком.
+        TargetNameText.Text = liveNames.Count == 0 ? Loc.T("Цели")
+            : liveNames[0] + (liveNames.Count > 1 ? " +" + (liveNames.Count - 1) : "");
+        TargetNameText.ToolTip = liveNames.Count > 1 ? string.Join(", ", liveNames) : null;
+
         var tapeSig = string.Join(";", rules.Select(r =>
         {
             var l = active.FirstOrDefault(s => AudioDuckingEngine.IsProcessMatch(s.Process, r.Process));
