@@ -40,8 +40,14 @@ namespace DuckTape.SmokeTest;
 // Ничего слышимого не воспроизводится; громкость цели возвращается в конце.
 internal static class Program
 {
-    private static int Main()
+    private static int Main(string[] args)
     {
+        if (args.Length > 1 || (args.Length == 1 && args[0] != "--no-audio"))
+        {
+            Console.Error.WriteLine("Usage: DuckTape.SmokeTest [--no-audio]");
+            return 3;
+        }
+        var noAudio = args.Length == 1;
         // Собственная папка данных до первого обращения к SettingsStore: настоящие duck.log и
         // pending-restore.json в %APPDATA%\DuckTape тест не трогает.
         var dataDir = Path.Combine(Path.GetTempPath(), "ducktape-smoke-" + Environment.ProcessId);
@@ -50,6 +56,29 @@ internal static class Program
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DuckTape", "duck.log"));
         var realLogBefore = realLog.Exists ? (realLog.Length, realLog.LastWriteTimeUtc) : (0L, DateTime.MinValue);
 
+        try
+        {
+            var failures = 0;
+            if (noAudio) Console.WriteLine("PARTIAL: 11-58 only; Core Audio 1-10 not run");
+            else
+            {
+                failures = RunAudioTests();
+                if (failures < 0) return 2;
+            }
+            failures += RunOfflineTests();
+            realLog.Refresh();
+            var realLogAfter = realLog.Exists ? (realLog.Length, realLog.LastWriteTimeUtc) : (0L, DateTime.MinValue);
+            failures += Check("53. Smoke пишет лог во временную папку, настоящий duck.log не тронут",
+                Log.FilePath.StartsWith(dataDir, StringComparison.OrdinalIgnoreCase) && realLogAfter == realLogBefore,
+                Log.FilePath);
+            Console.WriteLine((noAudio ? "OFFLINE: " : "RESULT: ") + (failures == 0 ? "OK" : "FAILED (" + failures + ")"));
+            return failures == 0 ? 0 : 1;
+        }
+        finally { try { Directory.Delete(dataDir, true); } catch { } }
+    }
+
+    private static int RunAudioTests()
+    {
         var failures = 0;
         var wav = Path.Combine(Path.GetTempPath(), "ducktape-silence.wav");
         WriteSilentWav(wav, seconds: 2);
@@ -82,7 +111,7 @@ internal static class Program
             if (childSession == null)
             {
                 Console.WriteLine("SKIP: аудиосессия дочернего процесса не появилась");
-                return 2;
+                return -1;
             }
 
             childOriginal = childSession.SimpleAudioVolume.Volume;
@@ -203,7 +232,12 @@ internal static class Program
             try { File.Delete(wav); } catch { }
         }
 
-        failures += RunVoiceGateTests();
+        return failures;
+    }
+
+    private static int RunOfflineTests()
+    {
+        var failures = RunVoiceGateTests();
         failures += RunTalkHoldTests();
         failures += RunProcessMatchTests();
         failures += RunUserVolumeTests();
@@ -215,16 +249,7 @@ internal static class Program
         failures += RunHotkeyModelTests();
         failures += RunSettingsV4Tests();
         failures += RunLocalizationCoverageTests();
-
-        realLog.Refresh();
-        var realLogAfter = realLog.Exists ? (realLog.Length, realLog.LastWriteTimeUtc) : (0L, DateTime.MinValue);
-        failures += Check("53. Smoke пишет лог во временную папку, настоящий duck.log не тронут",
-            Log.FilePath.StartsWith(dataDir, StringComparison.OrdinalIgnoreCase) && realLogAfter == realLogBefore,
-            Log.FilePath);
-        try { Directory.Delete(dataDir, true); } catch { }
-
-        Console.WriteLine(failures == 0 ? "RESULT: OK" : "RESULT: FAILED (" + failures + ")");
-        return failures == 0 ? 0 : 1;
+        return failures;
     }
 
     // Синтетические сценарии VoiceGate: имитируем тики по 50 мс без звука и COM.
