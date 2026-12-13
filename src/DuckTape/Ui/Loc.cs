@@ -173,6 +173,7 @@ public static class Loc
         ["пауза"] = "paused",
         ["DuckTape выключен"] = "DuckTape is off",
         ["Музыка не приглушается, пока его не включить."] = "Music is not ducked until you turn it on.",
+        ["Сначала добавьте приложения со звуком — без них приглушать нечего."] = "Add sound apps first — there is nothing to duck yet.",
         ["Включить"] = "Turn on",
         ["нет устройства вывода"] = "no output device",
         [" не найдены"] = " not found",
@@ -196,7 +197,6 @@ public static class Loc
         ["Цели"] = "Targets",
         ["Пики голоса за последние секунды. Пунктир — порог: когда голос выше него, цели приглушаются. Пунктир можно тянуть мышью."] = "Voice peaks over the last few seconds. The dashed line is the threshold: when the voice goes above it, targets get ducked. Drag the dashed line to change it.",
         ["Пики целей за последние секунды. Пунктир во время приглушения — до какой громкости они убавлены"] = "Target peaks over the last few seconds. While ducking, the dashed line shows how far they are turned down",
-        ["приложения-цели"] = "target apps",
         ["Вернуть звук"] = "Restore sound",
         ["Немедленно восстановить исходную громкость всех приложений"] = "Restore the original volume of all apps right now",
         ["громкость возвращена"] = "volume restored",
@@ -205,7 +205,6 @@ public static class Loc
         ["цель 20%"] = "target 20%",
         ["целей не слышно"] = "no targets playing",
         [" приложения в эфире"] = " apps playing",
-        ["Главное в одном месте. Точные числа — в настройках."] = "The essentials in one place. Exact numbers are in Settings.",
         ["Чувствительность к голосу"] = "Voice sensitivity",
         ["Очень чувствительно"] = "Very sensitive",
         ["Обычная"] = "Normal",
@@ -221,9 +220,6 @@ public static class Loc
         ["1 с"] = "1 s",
         ["2 с"] = "2 s",
         ["Автозапуск вместе с Windows"] = "Start with Windows",
-        ["Закрывать в трей"] = "Close to tray",
-        ["Предлагать приложения со звуком"] = "Suggest apps that play sound",
-        ["Точные параметры"] = "Exact settings",
         ["Что становится тише"] = "What gets quieter",
         ["Включённые приложения приглушаются до duck level."] = "Enabled apps are lowered to the duck level.",
         ["Добавить приложение"] = "Add app",
@@ -336,9 +332,7 @@ public static class Loc
         ["Главные параметры без лишних чисел"] = "Key settings without extra numbers",
         ["Закрыть"] = "Close",
         ["Порог — пунктир на графике голоса. Тихая речь часто не доходит до 20% — тогда снизь порог."] = "The threshold is the dashed line on the voice graph. Quiet speech often stays below 20% — lower the threshold then.",
-        ["Автозапуск с Windows"] = "Start with Windows",
         ["Предлагать новые цели"] = "Suggest new targets",
-        ["Открыть точные настройки"] = "Open exact settings",
 
         // окно выбора
         ["Выбор приложения"] = "Choose an app",
@@ -441,7 +435,6 @@ public static class Loc
         ["DuckTape выключен."] = "DuckTape is off.",
 
         // settings v4 UI: sections and friendly names
-        ["У каждого регулятора есть подсказка и кнопка сброса."] = "Every control has a hint and a reset button.",
         ["Скорость одним щелчком"] = "Speed presets",
         ["Распознавание голоса"] = "Voice detection",
         ["Первая реакция на голос — примерно 150 мс."] = "First reaction to voice — about 150 ms.",
@@ -452,7 +445,6 @@ public static class Loc
         ["Игровые цели"] = "Game targets",
         ["Обычные цели"] = "Regular targets",
         ["Неизвестная версия настроек. Файл не изменён."] = "Unsupported settings version. The file was not modified.",
-        ["Режимы и профили"] = "Modes and profiles",
         ["Профили"] = "Profiles",
         ["Профиль заменяет параметры приглушения, распознавания и возврата. Сценарий — профиль, который ещё помнит источники и цели и может включаться сам, пока запущено нужное приложение. Встроенные «Игры», «Работа», «Ночь» не меняются; свои можно сохранить, переименовать, удалить и перенести файлом."] = "A profile replaces ducking, detection and return settings. A scenario is a profile that also remembers sources and targets and can turn on by itself while a chosen app is running. Built-in Gaming, Work and Night profiles cannot be edited; custom profiles can be saved, renamed, deleted and transferred as a file.",
         ["изменён"] = "modified",
@@ -522,6 +514,25 @@ public static class Loc
         ["Чьи аудиосессии приглушать. По умолчанию — устройство Windows."] = "Audio sessions to duck. The Windows default device is used by default.",
         ["Микрофон"] = "Microphone",
         ["С какого микрофона брать сигнал в режиме «когда говорю я»."] = "Microphone used in the 'when I speak' mode.",
+
+        // settings v6 UI: разделы, поиск, панель профилей
+        ["Поиск настроек"] = "Search settings",
+        ["Ничего не найдено"] = "Nothing found",
+        ["Расширенные · возврат"] = "Advanced · return",
+        ["Расширенные · фильтр сигнала"] = "Advanced · signal filter",
+        ["Приложения и правила"] = "Apps and rules",
+        ["Использовать профили"] = "Use profiles",
+        ["Выбор появится внизу окна. При отключении вернутся обычные настройки."] = "The picker appears at the bottom of the window. Turning it off brings back the regular settings.",
+        ["Назад"] = "Back",
+        ["Сохранить"] = "Save",
+        ["Сохранить как…"] = "Save as…",
+        ["Управление"] = "Manage",
+        ["Приглушение и возврат"] = "Ducking and return",
+        ["Сигнал и устройства"] = "Signal and devices",
+        ["Музыка возвращается сразу после тишины."] = "Music returns as soon as it is quiet.",
+        ["Музыка возвращается через полсекунды тишины."] = "Music returns after half a second of silence.",
+        ["Музыка возвращается через секунду тишины."] = "Music returns after a second of silence.",
+        ["Музыка возвращается через две секунды тишины."] = "Music returns after two seconds of silence.",
     };
 
     /// <summary>Для smoke-теста: все ли ключи из списка имеют английский перевод.</summary>
