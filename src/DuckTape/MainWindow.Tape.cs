@@ -350,7 +350,14 @@ public partial class MainWindow
     {
         if (MasterLabel != null) MasterLabel.Text = on ? Loc.T("Работает") : Loc.T("Выключен");
         if (MasterSub != null) MasterSub.Text = on ? Loc.T("Выключить") : Loc.T("Включить");
-        if (DisabledBanner != null) DisabledBanner.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        if (DisabledBanner == null) return;
+        if (on) { DisabledBanner.Visibility = Visibility.Collapsed; return; }
+        // Баннер различает «выключен» и «выключен и настраивать нечего»: без активных целей включать нечего.
+        var hasTargets = _settingsStore.Current.Targets.Any(t => t.Enabled);
+        if (BannerSubtitle != null) BannerSubtitle.Text = hasTargets
+            ? Loc.T("Музыка не приглушается, пока его не включить.")
+            : Loc.T("Сначала добавьте приложения со звуком — без них приглушать нечего.");
+        DisabledBanner.Visibility = Visibility.Visible;
     }
 
     private void EnableFromBanner_Click(object sender, RoutedEventArgs e) => MasterSwitch.IsChecked = true;
