@@ -248,6 +248,7 @@ public partial class MainWindow
         {
             Loc.TranslateTree(this);
             BuildSectionsToc();
+            BuildSettingsRows(); // строки настроек заново на новом языке
             _lastTargetsRender = DateTime.MinValue;
             _lastListRender = DateTime.MinValue;
             ReloadFromSettings();

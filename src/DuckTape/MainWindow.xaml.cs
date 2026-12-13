@@ -61,6 +61,7 @@ public partial class MainWindow : Window
         _loading = false;
         WindowIcons.Attach(this);
         BindMirrors();
+        BuildSettingsRows(); // строки всех разделов настроек, включая «Расширенные»
         BuildSectionsToc();
         ApplySearchFilter(); // стартовый режим разделов: видна только первая карточка
         SourceWave.ThresholdDraggable = true;
