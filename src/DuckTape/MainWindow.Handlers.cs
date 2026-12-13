@@ -21,6 +21,7 @@ using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -86,6 +87,27 @@ public partial class MainWindow
         }
         if (StLevelOut != null) StLevelOut.Text = DuckLevelCaption(value);
         if (MusicTargetText != null) MusicTargetText.Text = DuckLevelCaption(value);
+        if (LevelInput != null && !LevelInput.IsKeyboardFocused) LevelInput.Text = value.ToString(CultureInfo.InvariantCulture);
+        SaveSetting(s => s.DuckLevelPercent = value);
+    }
+
+    /// <summary>Ручной ввод уровня приглушения числом: «20» = до 20%.</summary>
+    private void LevelInput_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_loading || LevelInput == null || !LevelInput.IsKeyboardFocused) return;
+        if (!int.TryParse(LevelInput.Text.Trim(), out var value)) return;
+        value = Math.Clamp(value, 0, 100);
+
+        _loading = true;
+        try
+        {
+            if (DuckFaderSlider != null) DuckFaderSlider.Value = value;
+            if (StLevel != null) StLevel.Value = value;
+        }
+        finally { _loading = false; }
+
+        if (StLevelOut != null) StLevelOut.Text = DuckLevelCaption(value);
+        if (MusicTargetText != null) MusicTargetText.Text = DuckLevelCaption(value);
         SaveSetting(s => s.DuckLevelPercent = value);
     }
 
@@ -97,7 +119,6 @@ public partial class MainWindow
         _loading = true;
         try
         {
-            if (!ReferenceEquals(sender, QsSens) && QsSens != null) QsSens.Value = value;
             if (!ReferenceEquals(sender, PanelSens) && PanelSens != null) PanelSens.Value = value;
         }
         finally { _loading = false; }
@@ -121,8 +142,8 @@ public partial class MainWindow
     private void Speed_Checked(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        var fast = ReferenceEquals(sender, QsSpeedFast) || ReferenceEquals(sender, StSpeedFast) || ReferenceEquals(sender, PanelSpeedFast);
-        var soft = ReferenceEquals(sender, QsSpeedSoft) || ReferenceEquals(sender, StSpeedSoft) || ReferenceEquals(sender, PanelSpeedSoft);
+        var fast = ReferenceEquals(sender, StSpeedFast) || ReferenceEquals(sender, PanelSpeedFast);
+        var soft = ReferenceEquals(sender, StSpeedSoft) || ReferenceEquals(sender, PanelSpeedSoft);
 
         if (fast) SaveSetting(s => { s.AttackMs = 70; s.ReleaseMs = 220; });
         else if (soft) SaveSetting(s => { s.AttackMs = 220; s.ReleaseMs = 1100; });
@@ -135,10 +156,10 @@ public partial class MainWindow
     {
         if (_loading) return;
         var ms = 900;
-        if (ReferenceEquals(sender, QsReturn0) || ReferenceEquals(sender, StReturn0) || ReferenceEquals(sender, PanelReturn0)) ms = 100;
-        else if (ReferenceEquals(sender, QsReturn05) || ReferenceEquals(sender, StReturn05) || ReferenceEquals(sender, PanelReturn05)) ms = 500;
-        else if (ReferenceEquals(sender, QsReturn1) || ReferenceEquals(sender, StReturn1) || ReferenceEquals(sender, PanelReturn1)) ms = 1000;
-        else if (ReferenceEquals(sender, QsReturn2) || ReferenceEquals(sender, StReturn2) || ReferenceEquals(sender, PanelReturn2)) ms = 2000;
+        if (ReferenceEquals(sender, StReturn0) || ReferenceEquals(sender, PanelReturn0)) ms = 100;
+        else if (ReferenceEquals(sender, StReturn05) || ReferenceEquals(sender, PanelReturn05)) ms = 500;
+        else if (ReferenceEquals(sender, StReturn1) || ReferenceEquals(sender, PanelReturn1)) ms = 1000;
+        else if (ReferenceEquals(sender, StReturn2) || ReferenceEquals(sender, PanelReturn2)) ms = 2000;
 
         SaveSetting(s => s.HoldMs = ms);
         ReloadFromSettings();
@@ -151,9 +172,7 @@ public partial class MainWindow
         _loading = true;
         try
         {
-            if (QsAutostart != null) QsAutostart.IsChecked = on;
             if (StAutostart != null) StAutostart.IsChecked = on;
-            if (PanelAutostart != null) PanelAutostart.IsChecked = on;
         }
         finally { _loading = false; }
 
@@ -165,9 +184,7 @@ public partial class MainWindow
             _loading = true;
             try
             {
-                if (QsAutostart != null) QsAutostart.IsChecked = on;
                 if (StAutostart != null) StAutostart.IsChecked = on;
-                if (PanelAutostart != null) PanelAutostart.IsChecked = on;
             }
             finally { _loading = false; }
         }
@@ -181,9 +198,7 @@ public partial class MainWindow
         _loading = true;
         try
         {
-            if (QsTray != null) QsTray.IsChecked = on;
             if (StTray != null) StTray.IsChecked = on;
-            if (PanelTray != null) PanelTray.IsChecked = on;
         }
         finally { _loading = false; }
 
@@ -197,9 +212,8 @@ public partial class MainWindow
         _loading = true;
         try
         {
-            if (QsAutoAdd != null) QsAutoAdd.IsChecked = on;
             if (AppsAutoAdd != null) AppsAutoAdd.IsChecked = on;
-            if (PanelAutoAdd != null) PanelAutoAdd.IsChecked = on;
+            if (RulesAutoAdd != null) RulesAutoAdd.IsChecked = on;
         }
         finally { _loading = false; }
 
@@ -233,6 +247,7 @@ public partial class MainWindow
         Dispatcher.Invoke(() =>
         {
             Loc.TranslateTree(this);
+            BuildSectionsToc();
             _lastTargetsRender = DateTime.MinValue;
             _lastListRender = DateTime.MinValue;
             ReloadFromSettings();
@@ -422,7 +437,7 @@ public partial class MainWindow
         if (_quickOpen) SetQuickPanel(false);
         NavSettings.IsChecked = true;
         SwitchPane(PaneSettings);
-        PaneSettings.ScrollToTop();
+        SettingsScroll.ScrollToTop();
         if (_lastSnapshot != null) RenderDiagnostics(_lastSnapshot);
     }
 
@@ -552,5 +567,194 @@ public partial class MainWindow
             WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
         else
             DragMove();
+    }
+
+    // ──────────────────── разделы настроек: поиск и оглавление ────────────────────
+
+    /// <summary>Разделы страницы «Настройки»: имя раздела и его карточка (x:Name в Tag).</summary>
+    private static readonly (string Title, string Card)[] SettingsSections =
+    {
+        ("Приглушение", "SettingsCardDuck"),
+        ("Возврат музыки", "SettingsCardRelease"),
+        ("Распознавание голоса", "SettingsCardVoice"),
+        ("Устройства", "SettingsCardDevices"),
+        ("Приложения и правила", "SettingsCardRules"),
+        ("Горячие клавиши", "SettingsCardHotkeys"),
+        ("Интерфейс и запуск", "SettingsCardUi"),
+        ("Диагностика", "SettingsCardDiagnostics"),
+        ("Профили", "ProfileManager"),
+    };
+
+    /// <summary>Оглавление слева: кнопки-разделы, поиск подсвечивает активный раздел и прячет пустые.</summary>
+    private void BuildSectionsToc()
+    {
+        if (SectionList == null) return;
+        SectionList.Children.Clear();
+        foreach (var (title, card) in SettingsSections)
+        {
+            var button = new Button
+            {
+                Style = (Style)FindResource("GhostButton"),
+                Content = Loc.T(title),
+                Tag = card,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Padding = new Thickness(10, 6, 10, 6),
+                Margin = new Thickness(0, 0, 0, 2)
+            };
+            button.Click += SettingsToc_Click;
+            SectionList.Children.Add(button);
+        }
+    }
+
+    /// <summary>Поиск по настройкам: карточки без совпадений в тексте прячутся, «Ничего не найдено» — когда пусто.</summary>
+    private void Search_Changed(object sender, TextChangedEventArgs e) => ApplySearchFilter();
+
+    private void ApplySearchFilter()
+    {
+        if (SearchPlaceholder != null) SearchPlaceholder.Visibility = SettingsSearch.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (SectionList == null) return; // ещё идёт InitializeComponent
+
+        var query = SettingsSearch.Text.Trim();
+        var visible = 0;
+        foreach (var (title, card) in SettingsSections)
+        {
+            if (FindName(card) is not FrameworkElement element) continue;
+            var match = query.Length == 0 || TextOf(element).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        Loc.T(title).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+            element.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
+            if (match) visible++;
+        }
+        if (NoMatches != null) NoMatches.Visibility = visible == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>Весь текст карточки в одну строку: подписи, подсказки, значения рядов.</summary>
+    private static string TextOf(DependencyObject root)
+    {
+        var text = new System.Text.StringBuilder();
+        CollectText(root, text);
+        return text.ToString();
+    }
+
+    private static void CollectText(DependencyObject node, System.Text.StringBuilder text)
+    {
+        if (node is System.Windows.Controls.TextBlock block) { text.AppendLine(block.Text); return; }
+        var count = System.Windows.Media.VisualTreeHelper.GetChildrenCount(node);
+        for (var i = 0; i < count; i++) CollectText(System.Windows.Media.VisualTreeHelper.GetChild(node, i), text);
+    }
+
+    /// <summary>Кнопка-раздел в узкой колонке: показывает только активный раздел, раскрывает меню со списком.</summary>
+    private void SectionMenu_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = (UIElement)sender, Placement = PlacementMode.Bottom };
+        foreach (var (title, card) in SettingsSections)
+        {
+            var item = new MenuItem { Header = Loc.T(title), Tag = card };
+            item.Click += SettingsToc_Click;
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
+    }
+
+    /// <summary>«Назад» из менеджера профилей: вернуть полный список разделов.</summary>
+    private void BackToSection_Click(object sender, RoutedEventArgs e)
+    {
+        SettingsSearch.Clear();
+        ApplySearchFilter();
+    }
+
+    /// <summary>Сброс уровня приглушения к значению активного профиля (кнопка ↺ у ползунка).</summary>
+    private void LevelReset_Click(object sender, RoutedEventArgs e)
+    {
+        var s = _settingsStore.Current;
+        var preset = s.FindCustomProfile(s.Profile);
+        var def = preset?.DuckLevelPercent ?? AppSettings.BuiltInValues(s.Profile).DuckLevel;
+        SaveSetting(x => x.DuckLevelPercent = def);
+        ReloadFromSettings();
+    }
+
+    // ──────────────────── профили: включение панели ────────────────────
+
+    /// <summary>Переключатель «Использовать профили»: панель выбора профиля внизу окна.</summary>
+    private void UseProfiles_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        SaveSetting(s => s.ShowProfiles = UseProfiles.IsChecked == true);
+        ReloadFromSettings();
+    }
+
+    /// <summary>«Сохранить» в панели профилей: сохранить изменения в активный профиль.</summary>
+    private void ProfileSave_Click(object sender, RoutedEventArgs e)
+    {
+        var s = _settingsStore.Current;
+        if (AppSettings.IsBuiltInProfile(s.Profile))
+        {
+            var name = s.Profile + " (мой)";
+            var preset = s.CaptureProfile(name, includeApps: true);
+            s.CustomProfiles ??= new List<ProfilePreset>();
+            var existing = s.CustomProfiles.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (existing != null) s.CustomProfiles[s.CustomProfiles.IndexOf(existing)] = preset;
+            else s.CustomProfiles.Add(preset);
+            s.Profile = name;
+            SetProfileStatus(Loc.T("Профиль сохранён: ") + name);
+        }
+        else
+        {
+            s.CustomProfiles ??= new List<ProfilePreset>();
+            var existing = s.FindCustomProfile(s.Profile);
+            if (existing == null)
+            {
+                // Имя активно, но пресета нет (файл правили руками) — создаём по текущим значениям.
+                s.CustomProfiles.Add(s.CaptureProfile(s.Profile, includeApps: true));
+            }
+            else
+            {
+                var preset = s.CaptureProfile(s.Profile, existing.HasApps);
+                preset.AutoProcess = existing.AutoProcess;
+                s.CustomProfiles[s.CustomProfiles.IndexOf(existing)] = preset;
+            }
+            SetProfileStatus(Loc.T("Профиль сохранён: ") + s.Profile);
+        }
+
+        _settingsStore.NotifyChanged();
+        ReloadFromSettings();
+    }
+
+    /// <summary>«Сохранить как…» и «Управление»: карточка профилей на странице настроек.</summary>
+    private void ManageProfiles_Click(object sender, RoutedEventArgs e)
+    {
+        SettingsSearch.Clear(); // поиск мог спрятать карточку профилей
+        NavSettings.IsChecked = true;
+        SwitchPane(PaneSettings);
+        if (FindName("ProfileManager") is FrameworkElement card)
+        {
+            if (!card.IsVisible || !PaneSettings.IsAncestorOf(card)) return;
+            var top = card.TransformToAncestor(PaneSettings).Transform(new System.Windows.Point(0, 0)).Y;
+            SettingsScroll.ScrollToVerticalOffset(Math.Max(0, SettingsScroll.VerticalOffset + top - SettingsScroll.Padding.Top));
+        }
+        _selectedProfile = _settingsStore.Current.Profile;
+        BuildProfilesPanel();
+    }
+
+    /// <summary>Выбор профиля в панели внизу окна: меню со списком встроенных и своих.</summary>
+    private void ProfilePicker_Click(object sender, RoutedEventArgs e)
+    {
+        var s = _settingsStore.Current;
+        var menu = new ContextMenu { PlacementTarget = (UIElement)sender, Placement = PlacementMode.Bottom };
+        foreach (var name in AppSettings.BuiltInProfiles
+                     .Concat((s.CustomProfiles ?? new List<ProfilePreset>()).Select(p => p.Name).OrderBy(n => n, StringComparer.CurrentCulture)))
+        {
+            var item = new MenuItem { Header = Loc.T(name), Tag = name };
+            if (string.Equals(s.Profile, name, StringComparison.OrdinalIgnoreCase))
+                item.Icon = new Path { Data = (Geometry)FindResource("IconActivity"), Fill = (Brush)FindResource("Amber"), Stretch = Stretch.Uniform, Width = 12, Height = 12 };
+            item.Click += (_, _) =>
+            {
+                s.ApplyProfile(name);
+                _settingsStore.NotifyChanged();
+                ReloadFromSettings();
+            };
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
     }
 }

@@ -33,11 +33,15 @@ public partial class MainWindow
     /// <summary>Оглавление настроек: прокручивает страницу так, чтобы карточка раздела (имя в Tag) оказалась сверху.</summary>
     private void SettingsToc_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { Tag: string name } || FindName(name) is not FrameworkElement card) return;
+        var source = e.OriginalSource is FrameworkElement fe ? fe : sender as FrameworkElement;
+        string? name = null;
+        if (source is System.Windows.Controls.MenuItem { Tag: string menuCard }) name = menuCard;
+        else if (sender is FrameworkElement { Tag: string tag }) name = tag;
+        if (name == null || FindName(name) is not FrameworkElement card) return;
         if (!card.IsVisible || !PaneSettings.IsAncestorOf(card)) return;
         var top = card.TransformToAncestor(PaneSettings).Transform(new System.Windows.Point(0, 0)).Y;
         // Верхний отступ ScrollViewer (Padding 24) остаётся над карточкой.
-        PaneSettings.ScrollToVerticalOffset(System.Math.Max(0, PaneSettings.VerticalOffset + top - PaneSettings.Padding.Top));
+        SettingsScroll.ScrollToVerticalOffset(Math.Max(0, SettingsScroll.VerticalOffset + top - SettingsScroll.Padding.Top));
     }
 
     // ─── элементы ряда ───

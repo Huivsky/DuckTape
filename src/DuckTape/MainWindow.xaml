@@ -143,412 +143,463 @@
                 <!-- ClipToBounds: закрытая выезжающая Quick-панель стоит за правым краем (X=330)
                      и без обрезки рисуется поверх соседних окон и ломает проверку вёрстки. -->
                 <Grid Grid.Column="1" ClipToBounds="True">
-
-                    <!-- =================== TAPE =================== -->
-                    <ScrollViewer x:Name="PaneTape" VerticalScrollBarVisibility="Auto" Padding="30,24">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,18">
-                                <StackPanel>
-                                    <TextBlock Text="Звуковая лента" FontSize="26" FontWeight="Bold" />
-                                    <TextBlock Text="Голос слева, музыка справа. Между ними работает DuckTape." Foreground="{StaticResource TextDim}" FontSize="13" Margin="0,4,0,0" />
-                                </StackPanel>
-                                <Button x:Name="QuickToggleButton" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,3,0" Click="QuickPanel_Toggle" ToolTip="Quick setup" Padding="12,8">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Path Data="{StaticResource IconSettings}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="14" Height="14" Margin="0,0,8,0" />
-                                        <TextBlock Text="Quick setup" FontSize="12" FontWeight="SemiBold" />
-                                        <Path x:Name="QuickChevron" Data="{StaticResource IconChevronDown}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="11" Height="11" Margin="8,1,0,0" RenderTransformOrigin="0.5,0.5">
-                                            <Path.RenderTransform><RotateTransform x:Name="QuickChevronRotate" Angle="-90" /></Path.RenderTransform>
-                                        </Path>
-                                    </StackPanel>
-                                </Button>
-                            </Grid>
-
-                            <!-- выключенный DuckTape: заметная плашка, чтобы не гадать, почему музыка не приглушается (SetMasterText) -->
-                            <Border x:Name="DisabledBanner" Visibility="Collapsed" Background="{StaticResource AmberSoft}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,14">
-                                <Grid>
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                    <Path Data="{StaticResource IconPower}" Fill="{StaticResource Amber}" Stretch="Uniform" Width="18" Height="18" VerticalAlignment="Center" />
-                                    <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
-                                        <TextBlock Text="DuckTape выключен" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                        <TextBlock Text="Музыка не приглушается, пока его не включить." Style="{StaticResource Caption}" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                    <Button Grid.Column="2" Content="Включить" Style="{StaticResource PrimaryButton}" Padding="14,7" VerticalAlignment="Center" Click="EnableFromBanner_Click" />
-                                </Grid>
-                            </Border>
-
-                            <!-- новое приложение со звуком: спрашиваем, а не добавляем молча (MaybeAutoAddTargets) -->
-                            <Border x:Name="AutoAddBanner" Visibility="Collapsed" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,14">
-                                <Grid>
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                    <Path Data="{StaticResource IconPlus}" Fill="{StaticResource Amber}" Stretch="Uniform" Width="14" Height="14" VerticalAlignment="Center" />
-                                    <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
-                                        <TextBlock x:Name="AutoAddTitle" Text="Добавить приложение в цели?" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                        <TextBlock Text="В нём играет звук. Цели приглушаются, когда звучит голос." Style="{StaticResource Caption}" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Button Content="Не добавлять" Style="{StaticResource GhostButton}" Padding="12,7" Margin="0,0,8,0" Click="AutoAddDecline_Click" />
-                                        <Button Content="Добавить" Style="{StaticResource PrimaryButton}" Padding="14,7" Click="AutoAddAccept_Click" />
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
-
-                            <!-- tape -->
-                            <Border Background="{StaticResource PanelSoft}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="15" Padding="22,20">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="150" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-
-                                    <!-- лента: полоса через центр узла (.tape-line из design/concepts/ducktape-v2.html). Видна в просветах между карточками и узлом;
-                                         при приглушении становится ярче и ползёт от источника к целям (SetTapeDucked). Центр полосы = центр узла: 4 + 76/2 = 42 -->
-                                    <Border x:Name="TapeBand" Grid.ColumnSpan="3" Height="14" Margin="40,35,40,0" VerticalAlignment="Top" Opacity="0.35" IsHitTestVisible="False"
-                                            BorderBrush="#66B8781F" BorderThickness="0,1">
-                                        <Border.Background>
-                                            <LinearGradientBrush MappingMode="Absolute" StartPoint="0,0" EndPoint="26,0" SpreadMethod="Repeat">
-                                                <LinearGradientBrush.Transform><TranslateTransform x:Name="TapeBandShift" /></LinearGradientBrush.Transform>
-                                                <GradientStop Color="#EFA93A" Offset="0" />
-                                                <GradientStop Color="#EFA93A" Offset="0.5" />
-                                                <GradientStop Color="#FFC867" Offset="0.5" />
-                                                <GradientStop Color="#FFC867" Offset="1" />
-                                            </LinearGradientBrush>
-                                        </Border.Background>
-                                    </Border>
-
-                                    <!-- source: шапка и чипы сверху; осциллограмма с подписью прижата к низу — на одном уровне с карточкой целей -->
-                                    <Border Grid.Column="0" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="12">
-                                        <Grid>
-                                            <Grid.RowDefinitions>
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="*" />
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
-                                            </Grid.RowDefinitions>
-                                            <!-- иконка | имя (сжимается) | кнопка, прижатая к правому краю карточки -->
-                                            <Grid>
-                                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                                <ContentControl x:Name="SourceIconHost" Width="36" Height="36" Focusable="False" VerticalAlignment="Center" />
-                                                <StackPanel Grid.Column="1" Margin="12,0,8,0" VerticalAlignment="Center">
-                                                    <TextBlock x:Name="SourceNameText" Text="Discord" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock x:Name="SourceSubText" Text="источник голоса" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" />
-                                                </StackPanel>
-                                                <Button Grid.Column="2" Content="Выбрать" Style="{StaticResource GhostButton}" VerticalAlignment="Center" Padding="8,5"
-                                                        Click="ChangeSource_Click" />
-                                            </Grid>
-                                            <WrapPanel x:Name="SourceChipsPanel" Grid.Row="1" Margin="0,10,0,0" />
-                                            <!-- осциллограмма: реальные пики голоса, пунктир — порог срабатывания -->
-                                            <ui:WaveformView x:Name="SourceWave" Grid.Row="3" Height="80" Margin="0,12,0,8" Accent="#FFC867"
-                                                             ToolTip="Пики голоса за последние секунды. Пунктир — порог: когда голос выше него, цели приглушаются. Пунктир можно тянуть мышью." />
-                                            <Border Grid.Row="4" Height="1" Background="{StaticResource Line}" Margin="0,0,0,8" />
-                                            <Grid Grid.Row="5">
-                                                <TextBlock Text="Сигнал" Style="{StaticResource Caption}" HorizontalAlignment="Left" />
-                                                <TextBlock x:Name="SourcePeakText" Text="0%" FontSize="11" FontWeight="Bold" Foreground="{StaticResource Text}" HorizontalAlignment="Center" />
-                                                <TextBlock x:Name="SourceThresholdText" Text="порог 4%" Style="{StaticResource Caption}" HorizontalAlignment="Right" />
-                                            </Grid>
-                                        </Grid>
-                                    </Border>
-
-                                    <!-- node + fader: узел и фейдер из design/concepts/ducktape-v2.html (.node, .fader) -->
-                                    <StackPanel Grid.Column="1" HorizontalAlignment="Center" Margin="0,4,0,0">
-                                        <!-- узел 62 px: янтарное кольцо 8 px и внешнее кольцо 7 px; при приглушении заливается янтарём, волна темнеет -->
-                                        <Grid Width="76" Height="76" RenderTransformOrigin="0.5,0.5">
-                                            <Grid.RenderTransform><ScaleTransform x:Name="DuckNodePulse" ScaleX="1" ScaleY="1" /></Grid.RenderTransform>
-                                            <Ellipse>
-                                                <Ellipse.Fill><SolidColorBrush x:Name="DuckNodeHalo" Color="#1E2A34" /></Ellipse.Fill>
-                                                <Ellipse.Effect><DropShadowEffect x:Name="DuckNodeGlow" Color="#EFAA3D" BlurRadius="24" ShadowDepth="0" Opacity="0" /></Ellipse.Effect>
-                                            </Ellipse>
-                                            <Border x:Name="DuckNode" Width="62" Height="62" CornerRadius="31" BorderThickness="8" BorderBrush="{StaticResource Amber}">
-                                                <Border.Background><SolidColorBrush x:Name="DuckNodeFill" Color="#17222D" /></Border.Background>
-                                                <Grid>
-                                                    <Path x:Name="DuckNodeDuck" Data="{StaticResource IconDuck}" Stroke="{StaticResource Amber}" StrokeThickness="1.5" Fill="{StaticResource AmberSoft}" Stretch="Uniform" Width="26" Height="26" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" RenderTransformOrigin="0.5,0.5">
-                                                        <Path.RenderTransform><ScaleTransform x:Name="DuckNodeDuckScale" ScaleX="1" ScaleY="1" /></Path.RenderTransform>
-                                                    </Path>
-                                                    <Polyline x:Name="DuckWave" Width="40" Height="26" StrokeThickness="2.4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0" HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="None">
-                                                        <Polyline.Stroke><SolidColorBrush x:Name="DuckNodeInk" Color="#F0AD42" /></Polyline.Stroke>
-                                                    </Polyline>
-                                                </Grid>
-                                            </Border>
-                                        </Grid>
-                                        <Border Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="10,10,10,8" Margin="0,10,0,0" Width="124">
-                                            <StackPanel>
-                                                <TextBlock Text="DUCK LEVEL" Style="{StaticResource Caption}" HorizontalAlignment="Center" FontSize="9" />
-                                                <Grid Height="92" Margin="0,6,0,2">
-                                                    <Slider x:Name="DuckFaderSlider" Orientation="Vertical" Minimum="5" Maximum="70" Value="20"
-                                                            HorizontalAlignment="Center" Height="88" ValueChanged="DuckFader_ValueChanged" />
-                                                </Grid>
-                                                <TextBlock x:Name="DuckFaderLabel" Text="20%" FontSize="14" FontWeight="Bold" Foreground="{StaticResource Amber}" HorizontalAlignment="Center" RenderTransformOrigin="0.5,0.5">
-                                                    <TextBlock.RenderTransform><ScaleTransform x:Name="DuckFaderLabelScale" ScaleX="1" ScaleY="1" /></TextBlock.RenderTransform>
-                                                </TextBlock>
-                                                <TextBlock Text="громкость целей во время разговора" Style="{StaticResource Caption}" FontSize="10" TextAlignment="Center" TextWrapping="Wrap" Margin="0,2,0,0" />
-                                            </StackPanel>
-                                        </Border>
-                                    </StackPanel>
-
-                                    <!-- targets: «Цели» (раньше «Музыка», но там не только музыка), иконка первого выбранного приложения (UpdateTargetIcon) -->
-                                    <Border Grid.Column="2" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="12">
-                                        <Grid>
-                                            <Grid.RowDefinitions>
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="*" />
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
-                                            </Grid.RowDefinitions>
-                                            <Grid>
-                                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                                <ContentControl x:Name="TargetIconHost" Width="36" Height="36" Focusable="False" VerticalAlignment="Center" />
-                                                <StackPanel Grid.Column="1" Margin="12,0,8,0" VerticalAlignment="Center">
-                                                    <TextBlock Text="Цели" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock x:Name="MusicSubText" Text="приложения-цели" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" />
-                                                </StackPanel>
-                                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <Button Content="Вернуть звук" Style="{StaticResource GhostButton}" Padding="8,5" Click="RestoreVolume_Click" ToolTip="Немедленно восстановить исходную громкость всех приложений" />
-                                                    <Button Content="Список" Style="{StaticResource GhostButton}" Padding="8,5" Click="GotoApps_Click" Margin="8,0,0,0" />
-                                                </StackPanel>
-                                            </Grid>
-                                            <!-- осциллограмма: реальные пики целей; при приглушении пунктир — до какой громкости их убавили -->
-                                            <ui:WaveformView x:Name="TargetWave" Grid.Row="2" Height="80" Margin="0,12,0,8" Accent="#5AD38F"
-                                                             ToolTip="Пики целей за последние секунды. Пунктир во время приглушения — до какой громкости они убавлены" />
-                                            <Border Grid.Row="3" Height="1" Background="{StaticResource Line}" Margin="0,0,0,8" />
-                                            <Grid Grid.Row="4">
-                                                <TextBlock Text="Громкость" Style="{StaticResource Caption}" HorizontalAlignment="Left" />
-                                                <TextBlock x:Name="MusicVolumeText" Text="100%" FontSize="11" FontWeight="Bold" Foreground="{StaticResource Text}" HorizontalAlignment="Center" />
-                                                <TextBlock x:Name="MusicTargetText" Text="цель 20%" Style="{StaticResource Caption}" HorizontalAlignment="Right" />
-                                            </Grid>
-                                        </Grid>
-                                    </Border>
-                                </Grid>
-                            </Border>
-
-                            <!-- cards row -->
-                            <Grid Margin="0,15,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="1.15*" />
-                                    <ColumnDefinition Width="15" />
-                                    <ColumnDefinition Width="0.85*" />
-                                </Grid.ColumnDefinitions>
-
-                                <!-- quick setup moved to slide-out panel; compact targets use the full row -->
-                                <Border Grid.Column="0" Style="{StaticResource Card}" Visibility="Collapsed">
+                    <Grid.RowDefinitions><RowDefinition /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                    <Grid>
+                        <!-- =================== TAPE =================== -->
+                        <ScrollViewer x:Name="PaneTape" VerticalScrollBarVisibility="Auto" Padding="30,24">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,18">
                                     <StackPanel>
-                                        <TextBlock Text="Quick setup" Style="{StaticResource SectionTitle}" />
-                                        <TextBlock Text="Главное в одном месте. Точные числа — в настройках." Style="{StaticResource Caption}" Margin="0,2,0,12" />
-
-                                        <Grid Margin="0,4">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="150" /><ColumnDefinition Width="*" /><ColumnDefinition Width="70" /></Grid.ColumnDefinitions>
-                                            <TextBlock Text="Чувствительность к голосу" Foreground="{StaticResource TextSoft}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                            <Slider x:Name="QsSens" Grid.Column="1" Minimum="1" Maximum="50" Value="4" VerticalAlignment="Center" Margin="12,0" ValueChanged="Sens_ValueChanged" />
-                                            <TextBlock x:Name="QsSensOut" Grid.Column="2" Text="Обычная" Foreground="{StaticResource Amber}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                                        </Grid>
-
-                                        <Grid Margin="0,10,0,4">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="150" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                            <TextBlock Text="Как быстро" Foreground="{StaticResource TextSoft}" FontSize="12" VerticalAlignment="Center" />
-                                            <Border Grid.Column="1" Background="{StaticResource PanelDeep}" CornerRadius="9" Padding="4">
-                                                <UniformGrid Columns="3">
-                                                    <RadioButton x:Name="QsSpeedFast" GroupName="QsSpeed" Style="{StaticResource SegmentButton}" Content="Быстро" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Speed_Checked" />
-                                                    <RadioButton x:Name="QsSpeedNormal" GroupName="QsSpeed" Style="{StaticResource SegmentButton}" Content="Обычно" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsChecked="True" Checked="Speed_Checked" />
-                                                    <RadioButton x:Name="QsSpeedSoft" GroupName="QsSpeed" Style="{StaticResource SegmentButton}" Content="Мягко" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Speed_Checked" />
-                                                </UniformGrid>
-                                            </Border>
-                                        </Grid>
-
-                                        <Grid Margin="0,10,0,4">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="150" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                            <TextBlock Text="Вернуть музыку через" Foreground="{StaticResource TextSoft}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                            <Border Grid.Column="1" Background="{StaticResource PanelDeep}" CornerRadius="9" Padding="4">
-                                                <UniformGrid Columns="4">
-                                                    <RadioButton x:Name="QsReturn0" GroupName="QsReturn" Style="{StaticResource SegmentButton}" Content="Сразу" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Return_Checked" />
-                                                    <RadioButton x:Name="QsReturn05" GroupName="QsReturn" Style="{StaticResource SegmentButton}" Content="0,5 с" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsChecked="True" Checked="Return_Checked" />
-                                                    <RadioButton x:Name="QsReturn1" GroupName="QsReturn" Style="{StaticResource SegmentButton}" Content="1 с" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Return_Checked" />
-                                                    <RadioButton x:Name="QsReturn2" GroupName="QsReturn" Style="{StaticResource SegmentButton}" Content="2 с" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Return_Checked" />
-                                                </UniformGrid>
-                                            </Border>
-                                        </Grid>
-
-                                        <Border Height="1" Background="{StaticResource Line}" Margin="0,12,0,4" />
-                                        <Grid Margin="0,7"><TextBlock Text="Автозапуск вместе с Windows" FontSize="12" VerticalAlignment="Center" /><CheckBox x:Name="QsAutostart" Style="{StaticResource Switch}" HorizontalAlignment="Right" Checked="Autostart_Changed" Unchecked="Autostart_Changed" RenderTransformOrigin="1,0.5"><CheckBox.RenderTransform><ScaleTransform ScaleX="0.82" ScaleY="0.82" /></CheckBox.RenderTransform></CheckBox></Grid>
-                                        <Border Height="1" Background="{StaticResource Line}" />
-                                        <Grid Margin="0,7"><TextBlock Text="Закрывать в трей" FontSize="12" VerticalAlignment="Center" /><CheckBox x:Name="QsTray" Style="{StaticResource Switch}" HorizontalAlignment="Right" Checked="Tray_Changed" Unchecked="Tray_Changed" RenderTransformOrigin="1,0.5"><CheckBox.RenderTransform><ScaleTransform ScaleX="0.82" ScaleY="0.82" /></CheckBox.RenderTransform></CheckBox></Grid>
-                                        <Border Height="1" Background="{StaticResource Line}" />
-                                        <Grid Margin="0,7"><TextBlock Text="Предлагать приложения со звуком" FontSize="12" VerticalAlignment="Center" /><CheckBox x:Name="QsAutoAdd" Style="{StaticResource Switch}" HorizontalAlignment="Right" Checked="AutoAdd_Changed" Unchecked="AutoAdd_Changed" RenderTransformOrigin="1,0.5"><CheckBox.RenderTransform><ScaleTransform ScaleX="0.82" ScaleY="0.82" /></CheckBox.RenderTransform></CheckBox></Grid>
-                                        <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Stretch" Margin="0,8,0,0" Click="OpenFineSettings_Click"><StackPanel Orientation="Horizontal"><TextBlock Text="Точные параметры" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="12" FontWeight="SemiBold" /><Path Data="{StaticResource IconChevronDown}" Fill="{StaticResource TextDim}" Stretch="Uniform" Width="11" Height="11" Margin="7,1,0,0" /></StackPanel></Button>
+                                        <TextBlock Text="Звуковая лента" FontSize="26" FontWeight="Bold" />
+                                        <TextBlock Text="Голос слева, музыка справа. Между ними работает DuckTape." Foreground="{StaticResource TextDim}" FontSize="13" Margin="0,4,0,0" />
                                     </StackPanel>
-                                </Border>
+                                    <Button x:Name="QuickToggleButton" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,3,0" Click="QuickPanel_Toggle" ToolTip="Quick Setup" Padding="12,8">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Path Data="{StaticResource IconSettings}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="14" Height="14" Margin="0,0,8,0" />
+                                            <TextBlock Text="Quick Setup" FontSize="12" FontWeight="SemiBold" />
+                                            <Path x:Name="QuickChevron" Data="{StaticResource IconChevronDown}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="11" Height="11" Margin="8,1,0,0" RenderTransformOrigin="0.5,0.5">
+                                                <Path.RenderTransform><RotateTransform x:Name="QuickChevronRotate" Angle="-90" /></Path.RenderTransform>
+                                            </Path>
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
 
-                                <!-- targets compact -->
-                                <Border Grid.Column="0" Grid.ColumnSpan="3" Style="{StaticResource Card}">
-                                    <StackPanel>
-                                        <TextBlock Text="Что становится тише" Style="{StaticResource SectionTitle}" />
-                                        <TextBlock Text="Включённые приложения приглушаются до duck level." Style="{StaticResource Caption}" Margin="0,2,0,8" />
-                                        <StackPanel x:Name="TapeTargetsPanel" />
-                                        <Button Style="{StaticResource PrimaryButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,12,0,0" Click="GotoApps_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconPlus}" Fill="{StaticResource Bg}" Stretch="Uniform" Width="12" Height="12" Margin="0,0,7,0" /><TextBlock Text="Добавить приложение" Foreground="{StaticResource Bg}" FontWeight="Bold" FontSize="12" /></StackPanel></Button>
-                                    </StackPanel>
-                                </Border>
-                            </Grid>
-                        </StackPanel>
-                    </ScrollViewer>
-
-                    <!-- =================== APPS =================== -->
-                    <ScrollViewer x:Name="PaneApps" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="30,24">
-                        <StackPanel>
-                            <TextBlock Text="Приложения" FontSize="26" FontWeight="Bold" />
-                            <TextBlock Text="Кого слушаем и кого делаем тише." Foreground="{StaticResource TextDim}" FontSize="13" Margin="0,4,0,18" />
-
-                            <Border Style="{StaticResource Card}" Margin="0,0,0,14">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconMic}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Источники голоса" Style="{StaticResource SectionTitle}" /></StackPanel>
-                                    <TextBlock Text="Когда звук идёт из любого выбранного приложения, утка ныряет." Style="{StaticResource Caption}" Margin="0,2,0,10" />
+                                <!-- выключенный DuckTape: заметная плашка, чтобы не гадать, почему музыка не приглушается (SetMasterText) -->
+                                <Border x:Name="DisabledBanner" Visibility="Collapsed" Background="{StaticResource AmberSoft}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,14">
                                     <Grid>
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <ContentControl x:Name="AppsSourceIconHost" Width="36" Height="36" Focusable="False" />
-                                        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
-                                            <TextBlock x:Name="AppsSourceName" Text="Discord" FontWeight="SemiBold" FontSize="13" />
-                                            <TextBlock x:Name="AppsSourceSub" Text="Discord.exe · источник" Style="{StaticResource Caption}" />
+                                        <Path Data="{StaticResource IconPower}" Fill="{StaticResource Amber}" Stretch="Uniform" Width="18" Height="18" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
+                                            <TextBlock Text="DuckTape выключен" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            <TextBlock x:Name="BannerSubtitle" Text="Музыка не приглушается, пока его не включить." Style="{StaticResource Caption}" TextWrapping="Wrap" />
                                         </StackPanel>
-                                        <Button Grid.Column="2" Content="Выбрать источники" Style="{StaticResource GhostButton}" VerticalAlignment="Center" Click="ChangeSource_Click" />
+                                        <Button Grid.Column="2" Content="Включить" Style="{StaticResource PrimaryButton}" Padding="14,7" VerticalAlignment="Center" Click="EnableFromBanner_Click" />
                                     </Grid>
-                                </StackPanel>
-                            </Border>
+                                </Border>
 
-                            <Border Style="{StaticResource Card}" Margin="0,0,0,14">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconHeadphones}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Что становится тише" Style="{StaticResource SectionTitle}" /></StackPanel>
-                                    <TextBlock Text="Можно задать свой уровень для приложения. По умолчанию — общий duck level." Style="{StaticResource Caption}" Margin="0,2,0,2" />
-                                    <TextBlock Text="Имя без * совпадает точно. * заменяет любой кусок: opera* поймает opera_gx, *browser* — любой Browser." Style="{StaticResource Caption}" Foreground="{StaticResource Amber}" Margin="0,0,0,10" TextWrapping="Wrap" />
-                                    <ItemsControl x:Name="AppListBox" />
-                                    <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-                                        <Button Style="{StaticResource PrimaryButton}" Click="AddTarget_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconPlus}" Fill="{StaticResource Bg}" Stretch="Uniform" Width="12" Height="12" Margin="0,0,7,0" /><TextBlock Text="Добавить приложение" Foreground="{StaticResource Bg}" FontWeight="Bold" FontSize="12" /></StackPanel></Button>
-                                        <Button Content="Указать имя процесса…" Style="{StaticResource GhostButton}" Margin="10,0,0,0" Click="AddTarget_Click" />
-                                    </StackPanel>
-                                    <Grid Margin="0,12,0,0">
-                                        <StackPanel>
-                                            <TextBlock Text="Предлагать новые приложения со звуком" FontSize="12" />
-                                            <TextBlock Text="Плееры и браузеры: на «Ленте» появится вопрос «Добавить?». Игры и системные звуки не предлагаются" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,0,56,0" />
+                                <!-- новое приложение со звуком: спрашиваем, а не добавляем молча (MaybeAutoAddTargets) -->
+                                <Border x:Name="AutoAddBanner" Visibility="Collapsed" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,14">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <Path Data="{StaticResource IconPlus}" Fill="{StaticResource Amber}" Stretch="Uniform" Width="14" Height="14" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
+                                            <TextBlock x:Name="AutoAddTitle" Text="Добавить приложение в цели?" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            <TextBlock Text="В нём играет звук. Цели приглушаются, когда звучит голос." Style="{StaticResource Caption}" TextWrapping="Wrap" />
                                         </StackPanel>
-                                        <CheckBox x:Name="AppsAutoAdd" Style="{StaticResource Switch}" HorizontalAlignment="Right" VerticalAlignment="Center" Checked="AutoAdd_Changed" Unchecked="AutoAdd_Changed" />
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Content="Не добавлять" Style="{StaticResource GhostButton}" Padding="12,7" Margin="0,0,8,0" Click="AutoAddDecline_Click" />
+                                            <Button Content="Добавить" Style="{StaticResource PrimaryButton}" Padding="14,7" Click="AutoAddAccept_Click" />
+                                        </StackPanel>
                                     </Grid>
-                                </StackPanel>
-                            </Border>
+                                </Border>
 
-                            <Border Style="{StaticResource Card}">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconActivity}" /><TextBlock Text="Сейчас звучат" Style="{StaticResource SectionTitle}" /></StackPanel>
-                                    <TextBlock Text="Аудиосессии, которые Windows видит прямо сейчас. Под каждой указано совпавшее правило; кликните свободную сессию, чтобы добавить." Style="{StaticResource Caption}" Margin="0,2,0,10" TextWrapping="Wrap" HorizontalAlignment="Left" />
-                                    <WrapPanel x:Name="NowPlayingPanel" />
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
-                    </ScrollViewer>
+                                <!-- tape -->
+                                <Border Background="{StaticResource PanelSoft}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="15" Padding="22,20">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="150" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
 
-                    <!-- =================== SETTINGS =================== -->
-                    <ScrollViewer x:Name="PaneSettings" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="30,24">
-                        <StackPanel MaxWidth="680" HorizontalAlignment="Left">
-                            <TextBlock Text="Настройки" FontSize="26" FontWeight="Bold" />
-                            <TextBlock Text="У каждого регулятора есть подсказка и кнопка сброса." Foreground="{StaticResource TextDim}" FontSize="13" Margin="0,4,0,12" TextWrapping="Wrap" />
-
-                            <!-- оглавление: переход к разделу без долгой прокрутки (SettingsToc_Click, Tag — имя карточки) -->
-                            <WrapPanel x:Name="SettingsToc" Margin="0,0,0,12">
-                                <WrapPanel.Resources>
-                                    <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
-                                        <Setter Property="Padding" Value="9,4" /><Setter Property="FontSize" Value="12" /><Setter Property="Margin" Value="0,0,6,6" />
-                                    </Style>
-                                </WrapPanel.Resources>
-                                <Button Content="Приглушение" Tag="SettingsCardDuck" Click="SettingsToc_Click" />
-                                <Button Content="Распознавание голоса" Tag="SettingsCardVoice" Click="SettingsToc_Click" />
-                                <Button Content="Возврат музыки" Tag="SettingsCardRelease" Click="SettingsToc_Click" />
-                                <Button Content="Устройства" Tag="SettingsCardDevices" Click="SettingsToc_Click" />
-                                <Button Content="Режимы и профили" Tag="SettingsCardModes" Click="SettingsToc_Click" />
-                                <Button Content="Горячие клавиши" Tag="SettingsCardHotkeys" Click="SettingsToc_Click" />
-                                <Button Content="Интерфейс и запуск" Tag="SettingsCardUi" Click="SettingsToc_Click" />
-                                <Button Content="Диагностика" Tag="SettingsCardDiagnostics" Click="SettingsToc_Click" />
-                            </WrapPanel>
-
-                            <!-- Приглушение -->
-                            <Border x:Name="SettingsCardDuck" Style="{StaticResource Card}" Margin="0,0,0,14">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconDuck}" /><TextBlock Text="Приглушение" Style="{StaticResource SectionTitle}" /></StackPanel>
-                                    <StackPanel Margin="0,12,0,0">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                            <TextBlock Text="Насколько тише" Foreground="{StaticResource TextSoft}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                            <Slider x:Name="StLevel" Grid.Column="1" Minimum="0" Maximum="90" Value="20" VerticalAlignment="Center" Margin="12,0" ValueChanged="DuckFader_ValueChanged" />
-                                            <TextBlock x:Name="StLevelOut" Grid.Column="2" Text="до 20%" Foreground="{StaticResource Amber}" FontSize="12" FontWeight="SemiBold" MinWidth="108" TextAlignment="Right" VerticalAlignment="Center" />
-                                        </Grid>
-                                        <TextBlock Text="Громкость целей во время разговора. 20% — слышно, что играет, но не мешает." Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" />
-                                        <StackPanel x:Name="MuteRows" Margin="0,4,0,0" />
-
-                                        <Grid Margin="0,12,0,0">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                            <TextBlock Text="Скорость одним щелчком" Foreground="{StaticResource TextSoft}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                            <Border Grid.Column="1" Background="{StaticResource PanelDeep}" CornerRadius="9" Padding="4" Margin="12,0,0,0">
-                                                <UniformGrid Columns="3">
-                                                    <RadioButton x:Name="StSpeedFast" GroupName="StSpeed" Style="{StaticResource SegmentButton}" Content="Быстро" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Speed_Checked" />
-                                                    <RadioButton x:Name="StSpeedNormal" GroupName="StSpeed" Style="{StaticResource SegmentButton}" Content="Обычно" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsChecked="True" Checked="Speed_Checked" />
-                                                    <RadioButton x:Name="StSpeedSoft" GroupName="StSpeed" Style="{StaticResource SegmentButton}" Content="Мягко" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Speed_Checked" />
-                                                </UniformGrid>
-                                            </Border>
-                                        </Grid>
-                                        <TextBlock x:Name="SpeedHint" Text="Обычно: музыка уходит за 120 мс, возвращается за 450 мс." Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" />
-                                        <StackPanel x:Name="MuteSpeedRows" Margin="0,4,0,0" />
-                                    </StackPanel>
-                                </StackPanel>
-                            </Border>
-
-                            <!-- Распознавание голоса -->
-                            <Border x:Name="SettingsCardVoice" Style="{StaticResource Card}" Margin="0,0,0,14">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconActivity}" /><TextBlock Text="Распознавание голоса" Style="{StaticResource SectionTitle}" /></StackPanel>
-                                    <StackPanel Margin="0,12,0,0">
-                                        <Border Background="{StaticResource AmberSoft}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="9" Padding="12,8" Margin="0,0,0,6">
-                                            <TextBlock x:Name="FirstReactionText" Text="Первая реакция на голос — примерно 150 мс." Foreground="{StaticResource AmberBright}" FontSize="12" TextWrapping="Wrap" />
+                                        <!-- лента: полоса через центр узла (.tape-line из design/concepts/ducktape-v2.html). Видна в просветах между карточками и узлом;
+                                             при приглушении становится ярче и ползёт от источника к целям (SetTapeDucked). Центр полосы = центр узла: 4 + 76/2 = 42 -->
+                                        <Border x:Name="TapeBand" Grid.ColumnSpan="3" Height="14" Margin="40,35,40,0" VerticalAlignment="Top" Opacity="0.35" IsHitTestVisible="False"
+                                                BorderBrush="#66B8781F" BorderThickness="0,1">
+                                            <Border.Background>
+                                                <LinearGradientBrush MappingMode="Absolute" StartPoint="0,0" EndPoint="26,0" SpreadMethod="Repeat">
+                                                    <LinearGradientBrush.Transform><TranslateTransform x:Name="TapeBandShift" /></LinearGradientBrush.Transform>
+                                                    <GradientStop Color="#EFA93A" Offset="0" />
+                                                    <GradientStop Color="#EFA93A" Offset="0.5" />
+                                                    <GradientStop Color="#FFC867" Offset="0.5" />
+                                                    <GradientStop Color="#FFC867" Offset="1" />
+                                                </LinearGradientBrush>
+                                            </Border.Background>
                                         </Border>
-                                        <StackPanel x:Name="VoiceRows" />
-                                    </StackPanel>
-                                </StackPanel>
-                            </Border>
 
-                            <!-- Возврат музыки -->
-                            <Border x:Name="SettingsCardRelease" Style="{StaticResource Card}" Margin="0,0,0,14">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconVolumeUp}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Возврат музыки" Style="{StaticResource SectionTitle}" /></StackPanel>
-                                    <StackPanel Margin="0,12,0,0">
+                                        <!-- source: шапка и чипы сверху; осциллограмма с подписью прижата к низу — на одном уровне с карточкой целей -->
+                                        <Border Grid.Column="0" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="12">
+                                            <Grid>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="*" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <!-- иконка | имя (сжимается) | кнопка, прижатая к правому краю карточки -->
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                    <ContentControl x:Name="SourceIconHost" Width="36" Height="36" Focusable="False" VerticalAlignment="Center" />
+                                                    <StackPanel Grid.Column="1" Margin="12,0,8,0" VerticalAlignment="Center">
+                                                        <TextBlock x:Name="SourceNameText" Text="Discord" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock x:Name="SourceSubText" Text="источник голоса" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
+                                                    <Button Grid.Column="2" Content="Выбрать" Style="{StaticResource GhostButton}" VerticalAlignment="Center" Padding="8,5"
+                                                            Click="ChangeSource_Click" />
+                                                </Grid>
+                                                <WrapPanel x:Name="SourceChipsPanel" Grid.Row="1" Margin="0,10,0,0" />
+                                                <!-- осциллограмма: реальные пики голоса, пунктир — порог срабатывания -->
+                                                <ui:WaveformView x:Name="SourceWave" Grid.Row="3" Height="80" Margin="0,12,0,8" Accent="#FFC867"
+                                                                 ToolTip="Пики голоса за последние секунды. Пунктир — порог: когда голос выше него, цели приглушаются. Пунктир можно тянуть мышью." />
+                                                <Border Grid.Row="4" Height="1" Background="{StaticResource Line}" Margin="0,0,0,8" />
+                                                <Grid Grid.Row="5">
+                                                    <TextBlock Text="Сигнал" Style="{StaticResource Caption}" HorizontalAlignment="Left" />
+                                                    <TextBlock x:Name="SourcePeakText" Text="0%" FontSize="11" FontWeight="Bold" Foreground="{StaticResource Text}" HorizontalAlignment="Center" />
+                                                    <TextBlock x:Name="SourceThresholdText" Text="порог 4%" Style="{StaticResource Caption}" HorizontalAlignment="Right" />
+                                                </Grid>
+                                            </Grid>
+                                        </Border>
+
+                                        <!-- node + fader: узел и фейдер из design/concepts/ducktape-v2.html (.node, .fader) -->
+                                        <StackPanel Grid.Column="1" HorizontalAlignment="Center" Margin="0,4,0,0">
+                                            <!-- узел 62 px: янтарное кольцо 8 px и внешнее кольцо 7 px; при приглушении заливается янтарём, волна темнеет -->
+                                            <Grid Width="76" Height="76" RenderTransformOrigin="0.5,0.5">
+                                                <Grid.RenderTransform><ScaleTransform x:Name="DuckNodePulse" ScaleX="1" ScaleY="1" /></Grid.RenderTransform>
+                                                <Ellipse>
+                                                    <Ellipse.Fill><SolidColorBrush x:Name="DuckNodeHalo" Color="#1E2A34" /></Ellipse.Fill>
+                                                    <Ellipse.Effect><DropShadowEffect x:Name="DuckNodeGlow" Color="#EFAA3D" BlurRadius="24" ShadowDepth="0" Opacity="0" /></Ellipse.Effect>
+                                                </Ellipse>
+                                                <Border x:Name="DuckNode" Width="62" Height="62" CornerRadius="31" BorderThickness="8" BorderBrush="{StaticResource Amber}">
+                                                    <Border.Background><SolidColorBrush x:Name="DuckNodeFill" Color="#17222D" /></Border.Background>
+                                                    <Grid>
+                                                        <Path x:Name="DuckNodeDuck" Data="{StaticResource IconDuck}" Stroke="{StaticResource Amber}" StrokeThickness="1.5" Fill="{StaticResource AmberSoft}" Stretch="Uniform" Width="26" Height="26" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" RenderTransformOrigin="0.5,0.5">
+                                                            <Path.RenderTransform><ScaleTransform x:Name="DuckNodeDuckScale" ScaleX="1" ScaleY="1" /></Path.RenderTransform>
+                                                        </Path>
+                                                        <Polyline x:Name="DuckWave" Width="40" Height="26" StrokeThickness="2.4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0" HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="None">
+                                                            <Polyline.Stroke><SolidColorBrush x:Name="DuckNodeInk" Color="#F0AD42" /></Polyline.Stroke>
+                                                        </Polyline>
+                                                    </Grid>
+                                                </Border>
+                                            </Grid>
+                                            <Border Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="10,10,10,8" Margin="0,10,0,0" Width="124">
+                                                <StackPanel>
+                                                    <TextBlock Text="DUCK LEVEL" Style="{StaticResource Caption}" HorizontalAlignment="Center" FontSize="9" />
+                                                    <Grid Height="92" Margin="0,6,0,2">
+                                                        <Slider x:Name="DuckFaderSlider" Orientation="Vertical" Minimum="0" Maximum="100" Value="20"
+                                                                HorizontalAlignment="Center" Height="88" ValueChanged="DuckFader_ValueChanged" />
+                                                    </Grid>
+                                                    <TextBlock x:Name="DuckFaderLabel" Text="20%" FontSize="14" FontWeight="Bold" Foreground="{StaticResource Amber}" HorizontalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                                                        <TextBlock.RenderTransform><ScaleTransform x:Name="DuckFaderLabelScale" ScaleX="1" ScaleY="1" /></TextBlock.RenderTransform>
+                                                    </TextBlock>
+                                                    <TextBlock Text="громкость целей во время разговора" Style="{StaticResource Caption}" FontSize="10" TextAlignment="Center" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+
+                                        <!-- targets: «Цели» (раньше «Музыка», но там не только музыка), иконка первого выбранного приложения (UpdateTargetIcon) -->
+                                        <Border Grid.Column="2" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="12">
+                                            <Grid>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="*" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                    <ContentControl x:Name="TargetIconHost" Width="36" Height="36" Focusable="False" VerticalAlignment="Center" />
+                                                    <StackPanel Grid.Column="1" Margin="12,0,8,0" VerticalAlignment="Center">
+                                                        <TextBlock x:Name="TargetNameText" Text="Цели" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock x:Name="MusicSubText" Text="Цели" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Button Content="Вернуть звук" Style="{StaticResource GhostButton}" Padding="8,5" Click="RestoreVolume_Click" ToolTip="Немедленно восстановить исходную громкость всех приложений" />
+                                                        <Button Content="Список" Style="{StaticResource GhostButton}" Padding="8,5" Click="GotoApps_Click" Margin="8,0,0,0" />
+                                                    </StackPanel>
+                                                </Grid>
+                                                <!-- осциллограмма: реальные пики целей; при приглушении пунктир — до какой громкости их убавили -->
+                                                <ui:WaveformView x:Name="TargetWave" Grid.Row="2" Height="80" Margin="0,12,0,8" Accent="#5AD38F"
+                                                                 ToolTip="Пики целей за последние секунды. Пунктир во время приглушения — до какой громкости они убавлены" />
+                                                <Border Grid.Row="3" Height="1" Background="{StaticResource Line}" Margin="0,0,0,8" />
+                                                <Grid Grid.Row="4">
+                                                    <TextBlock Text="Громкость" Style="{StaticResource Caption}" HorizontalAlignment="Left" />
+                                                    <TextBlock x:Name="MusicVolumeText" Text="100%" FontSize="11" FontWeight="Bold" Foreground="{StaticResource Text}" HorizontalAlignment="Center" />
+                                                    <TextBlock x:Name="MusicTargetText" Text="цель 20%" Style="{StaticResource Caption}" HorizontalAlignment="Right" />
+                                                </Grid>
+                                            </Grid>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <!-- cards row -->
+                                <Grid Margin="0,15,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.15*" />
+                                        <ColumnDefinition Width="15" />
+                                        <ColumnDefinition Width="0.85*" />
+                                    </Grid.ColumnDefinitions>
+                                    <!-- targets compact -->
+                                    <Border Grid.Column="0" Grid.ColumnSpan="3" Style="{StaticResource Card}">
+                                        <StackPanel>
+                                            <TextBlock Text="Что становится тише" Style="{StaticResource SectionTitle}" />
+                                            <TextBlock Text="Включённые приложения приглушаются до duck level." Style="{StaticResource Caption}" Margin="0,2,0,8" />
+                                            <StackPanel x:Name="TapeTargetsPanel" />
+                                            <Button Style="{StaticResource PrimaryButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,12,0,0" Click="GotoApps_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconPlus}" Fill="{StaticResource Bg}" Stretch="Uniform" Width="12" Height="12" Margin="0,0,7,0" /><TextBlock Text="Добавить приложение" Foreground="{StaticResource Bg}" FontWeight="Bold" FontSize="12" /></StackPanel></Button>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- =================== APPS =================== -->
+                        <ScrollViewer x:Name="PaneApps" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="30,24">
+                            <StackPanel>
+                                <TextBlock Text="Приложения" FontSize="26" FontWeight="Bold" />
+                                <TextBlock Text="Кого слушаем и кого делаем тише." Foreground="{StaticResource TextDim}" FontSize="13" Margin="0,4,0,18" />
+
+                                <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconMic}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Источники голоса" Style="{StaticResource SectionTitle}" /></StackPanel>
+                                        <TextBlock Text="Когда звук идёт из любого выбранного приложения, утка ныряет." Style="{StaticResource Caption}" Margin="0,2,0,10" />
                                         <Grid>
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                            <TextBlock Text="Вернуть музыку через" Foreground="{StaticResource TextSoft}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                            <Border Grid.Column="1" Background="{StaticResource PanelDeep}" CornerRadius="9" Padding="4" Margin="12,0,0,0">
-                                                <UniformGrid Columns="4">
-                                                    <RadioButton x:Name="StReturn0" GroupName="StReturn" Style="{StaticResource SegmentButton}" Content="Сразу" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Return_Checked" />
-                                                    <RadioButton x:Name="StReturn05" GroupName="StReturn" Style="{StaticResource SegmentButton}" Content="0,5 с" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsChecked="True" Checked="Return_Checked" />
-                                                    <RadioButton x:Name="StReturn1" GroupName="StReturn" Style="{StaticResource SegmentButton}" Content="1 с" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Return_Checked" />
-                                                    <RadioButton x:Name="StReturn2" GroupName="StReturn" Style="{StaticResource SegmentButton}" Content="2 с" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Return_Checked" />
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <ContentControl x:Name="AppsSourceIconHost" Width="36" Height="36" Focusable="False" />
+                                            <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock x:Name="AppsSourceName" Text="Discord" FontWeight="SemiBold" FontSize="13" />
+                                                <TextBlock x:Name="AppsSourceSub" Text="Discord.exe · источник" Style="{StaticResource Caption}" />
+                                            </StackPanel>
+                                            <Button Grid.Column="2" Content="Выбрать источники" Style="{StaticResource GhostButton}" VerticalAlignment="Center" Click="ChangeSource_Click" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconHeadphones}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Что становится тише" Style="{StaticResource SectionTitle}" /></StackPanel>
+                                        <TextBlock Text="Можно задать свой уровень для приложения. По умолчанию — общий duck level." Style="{StaticResource Caption}" Margin="0,2,0,2" />
+                                        <TextBlock Text="Имя без * совпадает точно. * заменяет любой кусок: opera* поймает opera_gx, *browser* — любой Browser." Style="{StaticResource Caption}" Foreground="{StaticResource Amber}" Margin="0,0,0,10" TextWrapping="Wrap" />
+                                        <ItemsControl x:Name="AppListBox" />
+                                        <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                            <Button Style="{StaticResource PrimaryButton}" Click="AddTarget_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconPlus}" Fill="{StaticResource Bg}" Stretch="Uniform" Width="12" Height="12" Margin="0,0,7,0" /><TextBlock Text="Добавить приложение" Foreground="{StaticResource Bg}" FontWeight="Bold" FontSize="12" /></StackPanel></Button>
+                                            <Button Content="Указать имя процесса…" Style="{StaticResource GhostButton}" Margin="10,0,0,0" Click="AddTarget_Click" />
+                                        </StackPanel>
+                                        <Grid Margin="0,12,0,0">
+                                            <StackPanel>
+                                                <TextBlock Text="Предлагать новые приложения со звуком" FontSize="12" />
+                                                <TextBlock Text="Плееры и браузеры: на «Ленте» появится вопрос «Добавить?». Игры и системные звуки не предлагаются" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,0,56,0" />
+                                            </StackPanel>
+                                            <CheckBox x:Name="AppsAutoAdd" Style="{StaticResource Switch}" HorizontalAlignment="Right" VerticalAlignment="Center" Checked="AutoAdd_Changed" Unchecked="AutoAdd_Changed" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource Card}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconActivity}" /><TextBlock Text="Сейчас звучат" Style="{StaticResource SectionTitle}" /></StackPanel>
+                                        <TextBlock Text="Аудиосессии, которые Windows видит прямо сейчас. Под каждой указано совпавшее правило; кликните свободную сессию, чтобы добавить." Style="{StaticResource Caption}" Margin="0,2,0,10" TextWrapping="Wrap" HorizontalAlignment="Left" />
+                                        <WrapPanel x:Name="NowPlayingPanel" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- =================== SETTINGS =================== -->
+                        <Grid x:Name="PaneSettings" Visibility="Collapsed" Margin="24,18,16,0">
+                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition /></Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                            <Grid Grid.ColumnSpan="2" Margin="0,0,8,14">
+                                <TextBlock Text="Настройки" FontSize="26" FontWeight="Bold" />
+                                <Button Content="Quick Setup" HorizontalAlignment="Right" Click="QuickPanel_Toggle" />
+                            </Grid>
+                            <Grid x:Name="SectionTools" Grid.Row="2" Width="214" Margin="0,0,14,10" VerticalAlignment="Top">
+                                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                                <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <Grid>
+                                    <TextBox x:Name="SettingsSearch" ToolTip="Поиск настроек" TextChanged="Search_Changed" />
+                                    <TextBlock x:Name="SearchPlaceholder" Text="Поиск настроек" Margin="12,0" VerticalAlignment="Center" IsHitTestVisible="False" Style="{StaticResource Caption}" />
+                                </Grid>
+                                <Button Grid.Column="1" x:Name="CompactSection" Style="{StaticResource GhostButton}" Margin="10,0,0,0" Width="232" Visibility="Collapsed" Click="SectionMenu_Click" />
+                                <StackPanel x:Name="SectionList" Grid.Row="1" Margin="0,10,0,0" />
+                            </Grid>
+                            <ScrollViewer x:Name="SettingsScroll" Grid.Row="2" Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+                                <StackPanel>
+                                    <TextBlock x:Name="NoMatches" Text="Ничего не найдено" Visibility="Collapsed" Style="{StaticResource Caption}" />
+                                <Border x:Name="SettingsCardDuck" Style="{StaticResource Card}" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconDuck}" /><TextBlock Text="Приглушение" Style="{StaticResource SectionTitle}" /></StackPanel>
+                                        <StackPanel Margin="0,12,0,0">
+                                            <Border Background="{StaticResource PanelDeep}" CornerRadius="9" Padding="12,10" Margin="0,0,0,12">
+                                                <StackPanel>
+                                                    <Viewbox Height="52" Stretch="Fill">
+                                                        <Canvas Width="480" Height="60" ClipToBounds="True">
+                                                            <Path Stroke="{StaticResource LineStrong}" StrokeDashArray="4 4" Data="M0,5 H480 M0,55 H480" />
+                                                            <Polyline x:Name="Envelope" Stroke="{StaticResource Amber}" StrokeThickness="2.5" StrokeLineJoin="Round" />
+                                                        </Canvas>
+                                                    </Viewbox>
+                                                    <TextBlock x:Name="EnvelopeSummary" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="154" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                <TextBlock Text="Насколько тише" Foreground="{StaticResource TextSoft}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                                <Slider x:Name="StLevel" Grid.Column="1" Minimum="0" Maximum="100" Value="20" VerticalAlignment="Center" Margin="12,0" ValueChanged="DuckFader_ValueChanged" />
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal">
+    <TextBox x:Name="LevelInput" Width="64" TextAlignment="Right" ToolTip="Насколько тише" TextChanged="LevelInput_TextChanged" />
+    <TextBlock Text="%" Margin="5,0" VerticalAlignment="Center" />
+    <Button x:Name="LevelReset" Content="↺" Style="{StaticResource IconButton}" ToolTip="Сбросить к умолчанию" Click="LevelReset_Click" />
+</StackPanel>
+                                            </Grid>
+                                            <TextBlock Text="Громкость целей во время разговора. 20% — слышно, что играет, но не мешает." Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                                            <StackPanel x:Name="MuteRows" Margin="0,4,0,0" />
+
+                                            <Grid Margin="0,12,0,0">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="154" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                                <TextBlock Text="Скорость одним щелчком" Foreground="{StaticResource TextSoft}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                                <Border Grid.Column="1" Background="{StaticResource PanelDeep}" CornerRadius="9" Padding="4" Margin="12,0,0,0">
+                                                    <UniformGrid Columns="3">
+                                                        <RadioButton x:Name="StSpeedFast" GroupName="StSpeed" Style="{StaticResource SegmentButton}" Content="Быстро" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Speed_Checked" />
+                                                        <RadioButton x:Name="StSpeedNormal" GroupName="StSpeed" Style="{StaticResource SegmentButton}" Content="Обычно" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsChecked="True" Checked="Speed_Checked" />
+                                                        <RadioButton x:Name="StSpeedSoft" GroupName="StSpeed" Style="{StaticResource SegmentButton}" Content="Мягко" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Speed_Checked" />
+                                                    </UniformGrid>
+                                                </Border>
+                                            </Grid>
+                                            <TextBlock x:Name="SpeedHint" Text="Обычно: музыка уходит за 120 мс, возвращается за 450 мс." Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                                            <StackPanel x:Name="MuteSpeedRows" Margin="0,4,0,0" />
+                                            <TextBlock x:Name="StLevelOut" Style="{StaticResource Caption}" Visibility="Collapsed" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                                <!-- Возврат музыки -->
+                                <Border x:Name="SettingsCardRelease" Style="{StaticResource Card}" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconVolumeUp}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Возврат музыки" Style="{StaticResource SectionTitle}" /></StackPanel>
+                                        <StackPanel Margin="0,12,0,0">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="154" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                                <TextBlock Text="Вернуть музыку через" Foreground="{StaticResource TextSoft}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                                <Border Grid.Column="1" Background="{StaticResource PanelDeep}" CornerRadius="9" Padding="4" Margin="12,0,0,0">
+                                                    <UniformGrid Columns="4">
+                                                        <RadioButton x:Name="StReturn0" GroupName="StReturn" Style="{StaticResource SegmentButton}" Content="Сразу" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Return_Checked" />
+                                                        <RadioButton x:Name="StReturn05" GroupName="StReturn" Style="{StaticResource SegmentButton}" Content="0,5 с" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsChecked="True" Checked="Return_Checked" />
+                                                        <RadioButton x:Name="StReturn1" GroupName="StReturn" Style="{StaticResource SegmentButton}" Content="1 с" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Return_Checked" />
+                                                        <RadioButton x:Name="StReturn2" GroupName="StReturn" Style="{StaticResource SegmentButton}" Content="2 с" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Return_Checked" />
+                                                    </UniformGrid>
+                                                </Border>
+                                            </Grid>
+                                            <StackPanel x:Name="ReturnRows" Margin="0,4,0,0" />
+                                            <Expander x:Name="AdvancedReturn" Margin="0,12,0,0" Foreground="{StaticResource Amber}">
+                                                <Expander.Header><TextBlock Text="Расширенные · возврат" Foreground="{StaticResource Amber}" /></Expander.Header>
+                                                <StackPanel x:Name="AdvancedReturnRows" Margin="0,10,0,0" />
+                                            </Expander>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                                <!-- Распознавание голоса -->
+                                <Border x:Name="SettingsCardVoice" Style="{StaticResource Card}" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconActivity}" /><TextBlock Text="Распознавание голоса" Style="{StaticResource SectionTitle}" /></StackPanel>
+                                        <StackPanel Margin="0,12,0,0">
+                                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Margin="0,0,12,0"><TextBlock Text="Приглушать, когда говорю я" FontSize="12" TextWrapping="Wrap" /><TextBlock Text="Сигнал берётся с микрофона, а не из приложений голосового чата" Style="{StaticResource Caption}" TextWrapping="Wrap" /></StackPanel><CheckBox x:Name="StMicrophoneMode" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Checked="Mode_Changed" Unchecked="Mode_Changed" /></Grid>
+                                            <Border Height="1" Background="{StaticResource Line}" Margin="0,10" />
+                                            <Border Background="{StaticResource AmberSoft}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="9" Padding="12,8" Margin="0,0,0,6">
+                                                <TextBlock x:Name="FirstReactionText" Text="Первая реакция на голос — примерно 150 мс." Foreground="{StaticResource AmberBright}" FontSize="12" TextWrapping="Wrap" />
+                                            </Border>
+                                            <StackPanel x:Name="VoiceRows" />
+                                            <Expander x:Name="AdvancedVoice" Margin="0,12,0,0" Foreground="{StaticResource Amber}">
+                                                <Expander.Header><TextBlock Text="Расширенные · фильтр сигнала" Foreground="{StaticResource Amber}" /></Expander.Header>
+                                                <StackPanel x:Name="AdvancedVoiceRows" Margin="0,10,0,0" />
+                                            </Expander>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                                <!-- Устройства -->
+                                <Border x:Name="SettingsCardDevices" Style="{StaticResource Card}" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconHeadphones}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Устройства" Style="{StaticResource SectionTitle}" /></StackPanel>
+                                        <StackPanel x:Name="DeviceRows" Margin="0,12,0,0" />
+                                    </StackPanel>
+                                </Border>
+                                <Border x:Name="SettingsCardRules" Style="{StaticResource Card}" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <TextBlock Text="Приложения и правила" Style="{StaticResource SectionTitle}" />
+                                        <DockPanel Margin="0,14">
+                                            <CheckBox x:Name="RulesAutoAdd" DockPanel.Dock="Right" Style="{StaticResource Switch}" Checked="AutoAdd_Changed" Unchecked="AutoAdd_Changed" />
+                                            <TextBlock Text="Предлагать новые цели" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <Button Content="Приложения" HorizontalAlignment="Left" Style="{StaticResource GhostButton}" Click="GotoApps_Click" />
+                                        <Border Height="1" Background="{StaticResource Line}" Margin="0,10" />
+                                        <TextBlock Text="Никогда не приглушать" FontSize="13" FontWeight="SemiBold" />
+                                        <TextBlock Text="Эти приложения не становятся тише, даже если попали под правило цели (например, *browser*)." Style="{StaticResource Caption}" Margin="0,2,0,8" TextWrapping="Wrap" />
+                                        <WrapPanel x:Name="NeverDuckPanel" Margin="0,0,0,4" />
+                                        <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Click="AddNeverDuck_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconPlus}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="11" Height="11" Margin="0,0,7,0" /><TextBlock Text="Добавить приложение" /></StackPanel></Button>
+                                    </StackPanel>
+                                </Border>
+                                <!-- Горячие клавиши -->
+                                <Border x:Name="SettingsCardHotkeys" Style="{StaticResource Card}" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconKeyboard}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Горячие клавиши" Style="{StaticResource SectionTitle}" /></StackPanel>
+                                        <StackPanel Margin="0,12,0,0">
+                                            <TextBlock Text="Работают во всей системе, даже когда окно спрятано в трей. Одна клавиша может выполнять несколько действий по порядку." Style="{StaticResource Caption}" Margin="0,0,0,10" TextWrapping="Wrap" />
+                                            <StackPanel x:Name="HotkeysPanel" />
+                                            <WrapPanel Margin="0,4,0,0">
+                                                <Button Style="{StaticResource GhostButton}" Margin="0,0,8,4" Click="AddHotkey_Click">
+                                                    <StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconPlus}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="11" Height="11" Margin="0,0,7,0" /><TextBlock Text="Добавить горячую клавишу" /></StackPanel>
+                                                </Button>
+                                                <Button x:Name="AddDefaultHotkeysButton" Style="{StaticResource GhostButton}" Margin="0,0,0,4" Click="AddDefaultHotkeys_Click" ToolTip="Ctrl+Alt+P — пауза, Ctrl+Alt+D — тише на 10 секунд. Уже назначенные клавиши не меняются.">
+                                                    <StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconKeyboard}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="13" Height="13" Margin="0,0,7,0" /><TextBlock Text="Добавить стандартные" /></StackPanel>
+                                                </Button>
+                                            </WrapPanel>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Интерфейс -->
+                                <Border x:Name="SettingsCardUi" Style="{StaticResource Card}" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconWindow}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Интерфейс и запуск" Style="{StaticResource SectionTitle}" /></StackPanel>
+                                        <StackPanel Margin="0,12,0,0">
+                                            <DockPanel Margin="0,0,0,12">
+                                                <CheckBox x:Name="UseProfiles" DockPanel.Dock="Right" Style="{StaticResource Switch}" VerticalAlignment="Center" Click="UseProfiles_Click" />
+                                                <StackPanel Margin="0,0,12,0">
+                                                    <TextBlock Text="Использовать профили" FontWeight="SemiBold" />
+                                                    <TextBlock Text="Выбор появится внизу окна. При отключении вернутся обычные настройки." Style="{StaticResource Caption}" TextWrapping="Wrap" />
+                                                </StackPanel>
+                                            </DockPanel>
+                                            <TextBlock Text="Язык интерфейса" Foreground="{StaticResource TextSoft}" FontSize="12" Margin="0,0,0,6" />
+                                            <Border Background="{StaticResource PanelDeep}" CornerRadius="9" Padding="4">
+                                                <UniformGrid Columns="3">
+                                                    <RadioButton x:Name="LangAuto" GroupName="Lang" Style="{StaticResource SegmentButton}" Content="Как в Windows" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Language_Checked" />
+                                                    <RadioButton x:Name="LangRu" GroupName="Lang" Style="{StaticResource SegmentButton}" Content="Русский" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Language_Checked" />
+                                                    <RadioButton x:Name="LangEn" GroupName="Lang" Style="{StaticResource SegmentButton}" Content="English" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Language_Checked" />
                                                 </UniformGrid>
                                             </Border>
-                                        </Grid>
-                                        <StackPanel x:Name="ReturnRows" Margin="0,4,0,0" />
+                                            <StackPanel x:Name="InterfaceRows" Margin="0,8,0,0" />
+                                            <Border Height="1" Background="{StaticResource Line}" Margin="0,8" />
+                                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="Автозапуск вместе с Windows" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" /><CheckBox x:Name="StAutostart" Grid.Column="1" Style="{StaticResource Switch}" Checked="Autostart_Changed" Unchecked="Autostart_Changed" /></Grid>
+                                            <Border Height="1" Background="{StaticResource Line}" Margin="0,8" />
+                                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="Стартовать свёрнутым в трей" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" /><CheckBox x:Name="StStartMin" Grid.Column="1" Style="{StaticResource Switch}" Checked="StartMin_Changed" Unchecked="StartMin_Changed" /></Grid>
+                                            <Border Height="1" Background="{StaticResource Line}" Margin="0,8" />
+                                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="Закрывать в трей вместо выхода" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" /><CheckBox x:Name="StTray" Grid.Column="1" Style="{StaticResource Switch}" Checked="Tray_Changed" Unchecked="Tray_Changed" /></Grid>
+                                        </StackPanel>
                                     </StackPanel>
-                                </StackPanel>
-                            </Border>
+                                </Border>
+                                <!-- Диагностика -->
+                                <Border x:Name="SettingsCardDiagnostics" Style="{StaticResource Card}" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconActivity}" /><TextBlock Text="Диагностика" Style="{StaticResource SectionTitle}" /></StackPanel>
+                                        <StackPanel x:Name="DiagBody" Margin="0,12,0,0">
+                                            <Border Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="9" Padding="12,10">
+                                                <StackPanel>
+                                                    <TextBlock x:Name="DeviceLabel" Text="Устройство: —" Foreground="{StaticResource TextSoft}" FontFamily="Consolas" FontSize="11" TextTrimming="CharacterEllipsis" />
+                                                    <ItemsControl x:Name="DiagList" Margin="0,4,0,0" />
+                                                </StackPanel>
+                                            </Border>
+                                            <WrapPanel Margin="0,12,0,0">
+                                                <Button Style="{StaticResource GhostButton}" Margin="0,0,10,8" Click="OpenSettingsFolder_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconFolder}" Stroke="{StaticResource TextSoft}" StrokeThickness="1.7" StrokeLineJoin="Round" Stretch="Uniform" Width="13" Height="13" Margin="0,0,7,0" /><TextBlock Text="Открыть папку настроек" Foreground="{StaticResource TextSoft}" FontSize="12" FontWeight="SemiBold" /></StackPanel></Button>
+                                                <Button Style="{StaticResource GhostButton}" Margin="0,0,10,8" Click="OpenLog_Click" ToolTip="Открыть duck.log с ошибками и событиями DuckTape"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconActivity}" Stroke="{StaticResource TextSoft}" StrokeThickness="1.7" StrokeLineJoin="Round" Stretch="Uniform" Width="13" Height="13" Margin="0,0,7,0" /><TextBlock Text="Открыть лог" Foreground="{StaticResource TextSoft}" FontSize="12" FontWeight="SemiBold" /></StackPanel></Button>
+                                                <Button Content="Сбросить настройки" Style="{StaticResource GhostButton}" Foreground="{StaticResource Danger}" BorderBrush="{StaticResource DangerSoft}" Margin="0,0,10,8" Click="ResetSettings_Click" />
+                                            </WrapPanel>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
 
-                            <!-- Устройства -->
-                            <Border x:Name="SettingsCardDevices" Style="{StaticResource Card}" Margin="0,0,0,14">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconHeadphones}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Устройства" Style="{StaticResource SectionTitle}" /></StackPanel>
-                                    <StackPanel x:Name="DeviceRows" Margin="0,12,0,0" />
-                                </StackPanel>
-                            </Border>
-
-                            <!-- Режимы -->
-                            <Border x:Name="SettingsCardModes" Style="{StaticResource Card}" Margin="0,0,0,14">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconMic}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Режимы и профили" Style="{StaticResource SectionTitle}" /></StackPanel>
-                                    <StackPanel Margin="0,12,0,0">
-                                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Margin="0,0,12,0"><TextBlock Text="Приглушать, когда говорю я" FontSize="12" TextWrapping="Wrap" /><TextBlock Text="Сигнал берётся с микрофона, а не из приложений голосового чата" Style="{StaticResource Caption}" TextWrapping="Wrap" /></StackPanel><CheckBox x:Name="StMicrophoneMode" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Checked="Mode_Changed" Unchecked="Mode_Changed" /></Grid>
-                                        <Border Height="1" Background="{StaticResource Line}" Margin="0,10" />
-
+                                <TextBlock x:Name="FooterText" Text="DuckTape 0.1.0 · %APPDATA%\DuckTape\settings.json" Style="{StaticResource Caption}" Margin="2,0,0,10" TextWrapping="Wrap" />
+                                <Border x:Name="ProfileManager" Style="{StaticResource Card}" Visibility="Collapsed" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <Button Content="Назад" Click="BackToSection_Click" HorizontalAlignment="Left" Style="{StaticResource GhostButton}" Margin="0,0,0,10" />
                                         <TextBlock Text="Профили" FontSize="13" FontWeight="SemiBold" />
                                         <TextBlock Text="Профиль заменяет параметры приглушения, распознавания и возврата. Сценарий — профиль, который ещё помнит источники и цели и может включаться сам, пока запущено нужное приложение. Встроенные «Игры», «Работа», «Ночь» не меняются; свои можно сохранить, переименовать, удалить и перенести файлом." Style="{StaticResource Caption}" Margin="0,2,0,8" TextWrapping="Wrap" />
                                         <WrapPanel x:Name="ProfilesPanel" Margin="0,0,0,4" />
@@ -572,92 +623,35 @@
                                             </WrapPanel>
                                         </StackPanel>
                                         <TextBlock x:Name="ProfileStatusText" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0" />
-
-                                        <Border Height="1" Background="{StaticResource Line}" Margin="0,10" />
-                                        <TextBlock Text="Никогда не приглушать" FontSize="13" FontWeight="SemiBold" />
-                                        <TextBlock Text="Эти приложения не становятся тише, даже если попали под правило цели (например, *browser*)." Style="{StaticResource Caption}" Margin="0,2,0,8" TextWrapping="Wrap" />
-                                        <WrapPanel x:Name="NeverDuckPanel" Margin="0,0,0,4" />
-                                        <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Click="AddNeverDuck_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconPlus}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="11" Height="11" Margin="0,0,7,0" /><TextBlock Text="Добавить приложение" /></StackPanel></Button>
-                                    </StackPanel>
+                                        </StackPanel>
+                                    </Border>
                                 </StackPanel>
-                            </Border>
-
-                            <!-- Горячие клавиши -->
-                            <Border x:Name="SettingsCardHotkeys" Style="{StaticResource Card}" Margin="0,0,0,14">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconKeyboard}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Горячие клавиши" Style="{StaticResource SectionTitle}" /></StackPanel>
-                                    <StackPanel Margin="0,12,0,0">
-                                        <TextBlock Text="Работают во всей системе, даже когда окно спрятано в трей. Одна клавиша может выполнять несколько действий по порядку." Style="{StaticResource Caption}" Margin="0,0,0,10" TextWrapping="Wrap" />
-                                        <StackPanel x:Name="HotkeysPanel" />
-                                        <WrapPanel Margin="0,4,0,0">
-                                            <Button Style="{StaticResource GhostButton}" Margin="0,0,8,4" Click="AddHotkey_Click">
-                                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconPlus}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="11" Height="11" Margin="0,0,7,0" /><TextBlock Text="Добавить горячую клавишу" /></StackPanel>
-                                            </Button>
-                                            <Button x:Name="AddDefaultHotkeysButton" Style="{StaticResource GhostButton}" Margin="0,0,0,4" Click="AddDefaultHotkeys_Click" ToolTip="Ctrl+Alt+P — пауза, Ctrl+Alt+D — тише на 10 секунд. Уже назначенные клавиши не меняются.">
-                                                <StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconKeyboard}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="13" Height="13" Margin="0,0,7,0" /><TextBlock Text="Добавить стандартные" /></StackPanel>
-                                            </Button>
-                                        </WrapPanel>
-                                    </StackPanel>
-                                </StackPanel>
-                            </Border>
-
-                            <!-- Интерфейс -->
-                            <Border x:Name="SettingsCardUi" Style="{StaticResource Card}" Margin="0,0,0,14">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconWindow}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Интерфейс и запуск" Style="{StaticResource SectionTitle}" /></StackPanel>
-                                    <StackPanel Margin="0,12,0,0">
-                                        <TextBlock Text="Язык интерфейса" Foreground="{StaticResource TextSoft}" FontSize="12" Margin="0,0,0,6" />
-                                        <Border Background="{StaticResource PanelDeep}" CornerRadius="9" Padding="4">
-                                            <UniformGrid Columns="3">
-                                                <RadioButton x:Name="LangAuto" GroupName="Lang" Style="{StaticResource SegmentButton}" Content="Как в Windows" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Language_Checked" />
-                                                <RadioButton x:Name="LangRu" GroupName="Lang" Style="{StaticResource SegmentButton}" Content="Русский" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Language_Checked" />
-                                                <RadioButton x:Name="LangEn" GroupName="Lang" Style="{StaticResource SegmentButton}" Content="English" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Language_Checked" />
-                                            </UniformGrid>
-                                        </Border>
-                                        <StackPanel x:Name="InterfaceRows" Margin="0,8,0,0" />
-                                        <Border Height="1" Background="{StaticResource Line}" Margin="0,8" />
-                                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="Автозапуск вместе с Windows" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" /><CheckBox x:Name="StAutostart" Grid.Column="1" Style="{StaticResource Switch}" Checked="Autostart_Changed" Unchecked="Autostart_Changed" /></Grid>
-                                        <Border Height="1" Background="{StaticResource Line}" Margin="0,8" />
-                                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="Стартовать свёрнутым в трей" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" /><CheckBox x:Name="StStartMin" Grid.Column="1" Style="{StaticResource Switch}" Checked="StartMin_Changed" Unchecked="StartMin_Changed" /></Grid>
-                                        <Border Height="1" Background="{StaticResource Line}" Margin="0,8" />
-                                        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="Закрывать в трей вместо выхода" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" /><CheckBox x:Name="StTray" Grid.Column="1" Style="{StaticResource Switch}" Checked="Tray_Changed" Unchecked="Tray_Changed" /></Grid>
-                                    </StackPanel>
-                                </StackPanel>
-                            </Border>
-
-                            <!-- Диагностика -->
-                            <Border x:Name="SettingsCardDiagnostics" Style="{StaticResource Card}" Margin="0,0,0,14">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconActivity}" /><TextBlock Text="Диагностика" Style="{StaticResource SectionTitle}" /></StackPanel>
-                                    <StackPanel x:Name="DiagBody" Margin="0,12,0,0">
-                                        <Border Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="9" Padding="12,10">
-                                            <StackPanel>
-                                                <TextBlock x:Name="DeviceLabel" Text="Устройство: —" Foreground="{StaticResource TextSoft}" FontFamily="Consolas" FontSize="11" TextTrimming="CharacterEllipsis" />
-                                                <ItemsControl x:Name="DiagList" Margin="0,4,0,0" />
-                                            </StackPanel>
-                                        </Border>
-                                        <WrapPanel Margin="0,12,0,0">
-                                            <Button Style="{StaticResource GhostButton}" Margin="0,0,10,8" Click="OpenSettingsFolder_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconFolder}" Stroke="{StaticResource TextSoft}" StrokeThickness="1.7" StrokeLineJoin="Round" Stretch="Uniform" Width="13" Height="13" Margin="0,0,7,0" /><TextBlock Text="Открыть папку настроек" Foreground="{StaticResource TextSoft}" FontSize="12" FontWeight="SemiBold" /></StackPanel></Button>
-                                            <Button Style="{StaticResource GhostButton}" Margin="0,0,10,8" Click="OpenLog_Click" ToolTip="Открыть duck.log с ошибками и событиями DuckTape"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconActivity}" Stroke="{StaticResource TextSoft}" StrokeThickness="1.7" StrokeLineJoin="Round" Stretch="Uniform" Width="13" Height="13" Margin="0,0,7,0" /><TextBlock Text="Открыть лог" Foreground="{StaticResource TextSoft}" FontSize="12" FontWeight="SemiBold" /></StackPanel></Button>
-                                            <Button Content="Сбросить настройки" Style="{StaticResource GhostButton}" Foreground="{StaticResource Danger}" BorderBrush="{StaticResource DangerSoft}" Margin="0,0,10,8" Click="ResetSettings_Click" />
-                                        </WrapPanel>
-                                    </StackPanel>
-                                </StackPanel>
-                            </Border>
-
-                            <TextBlock x:Name="FooterText" Text="DuckTape 0.1.0 · %APPDATA%\DuckTape\settings.json" Style="{StaticResource Caption}" Margin="2,0,0,10" TextWrapping="Wrap" />
-                        </StackPanel>
-                    </ScrollViewer>
-
+                            </ScrollViewer>
+                        </Grid>
+                    </Grid>
+                    <Border x:Name="ProfileBar" Grid.Row="1" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="20,10" Visibility="Collapsed">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button x:Name="ProfileSave" Content="Сохранить" Style="{StaticResource PrimaryButton}" Click="ProfileSave_Click" />
+                                <Button x:Name="ProfileCopy" Content="Сохранить как…" Style="{StaticResource GhostButton}" Margin="8,0" Click="ManageProfiles_Click" />
+                                <Button x:Name="ProfileManage" Content="Управление" Style="{StaticResource GhostButton}" Click="ManageProfiles_Click" />
+                            </StackPanel>
+                            <TextBlock Text="Профиль" VerticalAlignment="Center" Style="{StaticResource Caption}" Margin="0,0,8,0" />
+                            <TextBlock x:Name="ProfileDirty" DockPanel.Dock="Right" Foreground="{StaticResource Amber}" VerticalAlignment="Center" Margin="8,0,14,0" />
+                            <Button x:Name="ProfilePicker" HorizontalContentAlignment="Stretch" Style="{StaticResource GhostButton}" Click="ProfilePicker_Click">
+                                <DockPanel><TextBlock Text="⌄" DockPanel.Dock="Right" /><TextBlock x:Name="ProfileLabel" TextTrimming="CharacterEllipsis" /></DockPanel>
+                            </Button>
+                        </DockPanel>
+                    </Border>
                     <!-- Slide-out Quick Setup -->
-                    <Border x:Name="QuickOverlay" Background="#66000000" Visibility="Collapsed" Panel.ZIndex="20" MouseLeftButtonDown="QuickOverlay_Click" />
-                    <Border x:Name="QuickPanel" Width="330" HorizontalAlignment="Right" Visibility="Collapsed" IsHitTestVisible="False" IsEnabled="False" Background="{StaticResource Panel}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1,0,0,0" Padding="22" Panel.ZIndex="21">
+                    <Border Grid.RowSpan="2" x:Name="QuickOverlay" Background="#66000000" Visibility="Collapsed" Panel.ZIndex="20" MouseLeftButtonDown="QuickOverlay_Click" />
+                    <Border Grid.RowSpan="2" x:Name="QuickPanel" Width="330" HorizontalAlignment="Right" Visibility="Collapsed" IsHitTestVisible="False" IsEnabled="False" Background="{StaticResource Panel}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1,0,0,0" Padding="22" Panel.ZIndex="21">
                         <Border.RenderTransform><TranslateTransform x:Name="QuickPanelTransform" X="330" /></Border.RenderTransform>
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <StackPanel>
                                 <Grid Margin="0,0,0,16">
                                     <StackPanel>
-                                        <TextBlock Text="Quick setup" FontSize="21" FontWeight="Bold" />
+                                        <TextBlock Text="Quick Setup" FontSize="21" FontWeight="Bold" />
                                         <TextBlock Text="Главные параметры без лишних чисел" Style="{StaticResource Caption}" Margin="0,3,0,0" />
                                     </StackPanel>
                                     <Button Style="{StaticResource IconButton}" HorizontalAlignment="Right" VerticalAlignment="Top" Click="QuickPanel_Close" ToolTip="Закрыть"><Path Data="{StaticResource IconClose}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="13" Height="13" /></Button>
@@ -687,12 +681,20 @@
                                 </Border>
                                 <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                                     <StackPanel>
+                                        <TextBlock Text="Насколько тише" Style="{StaticResource SectionTitle}" />
+                                        <Slider x:Name="PanelLevel" Minimum="0" Maximum="100" Margin="0,8" ValueChanged="DuckFader_ValueChanged" />
+                                        <TextBlock x:Name="PanelLevelOut" HorizontalAlignment="Right" Foreground="{StaticResource Amber}" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                                    <StackPanel>
                                         <TextBlock Text="Как быстро" Style="{StaticResource SectionTitle}" Margin="0,0,0,8" />
                                         <UniformGrid Columns="3">
                                             <RadioButton x:Name="PanelSpeedFast" GroupName="PanelSpeed" Style="{StaticResource SegmentButton}" Content="Быстро" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Speed_Checked" />
                                             <RadioButton x:Name="PanelSpeedNormal" GroupName="PanelSpeed" Style="{StaticResource SegmentButton}" Content="Обычно" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsChecked="True" Checked="Speed_Checked" />
                                             <RadioButton x:Name="PanelSpeedSoft" GroupName="PanelSpeed" Style="{StaticResource SegmentButton}" Content="Мягко" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Speed_Checked" />
                                         </UniformGrid>
+                                        <TextBlock x:Name="PanelSpeedHint" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,6,0,0" />
                                     </StackPanel>
                                 </Border>
                                 <Border Style="{StaticResource Card}" Margin="0,0,0,12">
@@ -704,18 +706,11 @@
                                             <RadioButton x:Name="PanelReturn1" GroupName="PanelReturn" Style="{StaticResource SegmentButton}" Content="1 с" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Return_Checked" />
                                             <RadioButton x:Name="PanelReturn2" GroupName="PanelReturn" Style="{StaticResource SegmentButton}" Content="2 с" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Checked="Return_Checked" />
                                         </UniformGrid>
+                                        <TextBlock x:Name="PanelHoldHint" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,6,0,0" />
                                     </StackPanel>
                                 </Border>
-                                <Border Style="{StaticResource Card}">
-                                    <StackPanel>
-                                        <Grid Margin="0,3"><TextBlock Text="Автозапуск с Windows" VerticalAlignment="Center" /><CheckBox x:Name="PanelAutostart" Style="{StaticResource Switch}" HorizontalAlignment="Right" Checked="Autostart_Changed" Unchecked="Autostart_Changed" /></Grid>
-                                        <Border Height="1" Background="{StaticResource Line}" Margin="0,10" />
-                                        <Grid Margin="0,3"><TextBlock Text="Закрывать в трей" VerticalAlignment="Center" /><CheckBox x:Name="PanelTray" Style="{StaticResource Switch}" HorizontalAlignment="Right" Checked="Tray_Changed" Unchecked="Tray_Changed" /></Grid>
-                                        <Border Height="1" Background="{StaticResource Line}" Margin="0,10" />
-                                        <Grid Margin="0,3"><TextBlock Text="Предлагать новые цели" VerticalAlignment="Center" /><CheckBox x:Name="PanelAutoAdd" Style="{StaticResource Switch}" HorizontalAlignment="Right" Checked="AutoAdd_Changed" Unchecked="AutoAdd_Changed" /></Grid>
-                                    </StackPanel>
-                                </Border>
-                                <Button Content="Открыть точные настройки" Style="{StaticResource PrimaryButton}" Margin="0,14,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="OpenFineSettings_Click" />
+                                <Button Content="Приглушение и возврат" Style="{StaticResource PrimaryButton}" Click="OpenFineSettings_Click" />
+                                <Button Content="Сигнал и устройства" Tag="signal" Style="{StaticResource GhostButton}" Margin="0,8,0,0" Click="OpenFineSettings_Click" />
                             </StackPanel>
                         </ScrollViewer>
                     </Border>

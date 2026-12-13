@@ -61,6 +61,7 @@ public partial class MainWindow : Window
         _loading = false;
         WindowIcons.Attach(this);
         BindMirrors();
+        BuildSectionsToc();
         SourceWave.ThresholdDraggable = true;
         SourceWave.ThresholdDragged += SourceWave_ThresholdDragged;
         // Окно ушло в фон или в трей посреди записи сочетания — запись отменяется, клавиши возвращаются.
@@ -108,7 +109,13 @@ public partial class MainWindow : Window
 
             RenderHotkeys();
 
-            FooterText.Text = "DuckTape 0.1.0 · " + SettingsStore.SettingsPath;
+            FooterText.Text = "DuckTape " + (typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.2.0") + " · " + SettingsStore.SettingsPath;
+
+            // Панель профилей внизу окна: включается переключателем «Использовать профили» в настройках.
+            if (ProfileLabel != null) ProfileLabel.Text = Loc.T(s.Profile);
+            if (ProfileDirty != null) ProfileDirty.Text = s.IsProfileModified() ? Loc.T("изменён") : "";
+            if (ProfileBar != null) ProfileBar.Visibility = s.ShowProfiles ? Visibility.Visible : Visibility.Collapsed;
+            if (UseProfiles != null) UseProfiles.IsChecked = s.ShowProfiles;
 
             RenderTargets();
             RenderNowPlaying();
@@ -138,27 +145,39 @@ public partial class MainWindow : Window
             MusicTargetText.Text = DuckLevelCaption(s.DuckLevelPercent);
         });
 
-        _mirror.Sliders(s => s.ThresholdPercent, QsSens, PanelSens);
+        _mirror.Sliders(s => s.ThresholdPercent, PanelSens);
         _mirror.Add(s => SourceThresholdText.Text = Loc.T("порог ") + s.ThresholdPercent + "%");
 
-        _mirror.Option(s => SpeedKey(s) == "fast", QsSpeedFast, StSpeedFast, PanelSpeedFast);
-        _mirror.Option(s => SpeedKey(s) == "soft", QsSpeedSoft, StSpeedSoft, PanelSpeedSoft);
-        _mirror.Option(s => SpeedKey(s) == "normal", QsSpeedNormal, StSpeedNormal, PanelSpeedNormal);
-        _mirror.Add(s => SpeedHint.Text = SpeedKey(s) switch
+        _mirror.Option(s => SpeedKey(s) == "fast", StSpeedFast, PanelSpeedFast);
+        _mirror.Option(s => SpeedKey(s) == "soft", StSpeedSoft, PanelSpeedSoft);
+        _mirror.Option(s => SpeedKey(s) == "normal", StSpeedNormal, PanelSpeedNormal);
+        _mirror.Add(s =>
         {
-            "fast" => Loc.T("Быстро: музыка уходит за 70 мс, возвращается за 220 мс."),
-            "soft" => Loc.T("Мягко: музыка уходит за 220 мс, возвращается за 1100 мс."),
-            _ => Loc.T("Обычно: музыка уходит за 120 мс, возвращается за 450 мс.")
+            SpeedHint.Text = SpeedKey(s) switch
+            {
+                "fast" => Loc.T("Быстро: музыка уходит за 70 мс, возвращается за 220 мс."),
+                "soft" => Loc.T("Мягко: музыка уходит за 220 мс, возвращается за 1100 мс."),
+                _ => Loc.T("Обычно: музыка уходит за 120 мс, возвращается за 450 мс.")
+            };
+            PanelSpeedHint.Text = SpeedHint.Text;
+            PanelHoldHint.Text = HoldKey(s) switch
+            {
+                "0" => Loc.T("Музыка возвращается сразу после тишины."),
+                "05" => Loc.T("Музыка возвращается через полсекунды тишины."),
+                "1" => Loc.T("Музыка возвращается через секунду тишины."),
+                _ => Loc.T("Музыка возвращается через две секунды тишины.")
+            };
+            LevelInput.Text = s.DuckLevelPercent.ToString(CultureInfo.InvariantCulture);
         });
 
-        _mirror.Option(s => HoldKey(s) == "0", QsReturn0, StReturn0, PanelReturn0);
-        _mirror.Option(s => HoldKey(s) == "05", QsReturn05, StReturn05, PanelReturn05);
-        _mirror.Option(s => HoldKey(s) == "1", QsReturn1, StReturn1, PanelReturn1);
-        _mirror.Option(s => HoldKey(s) == "2", QsReturn2, StReturn2, PanelReturn2);
+        _mirror.Option(s => HoldKey(s) == "0", StReturn0, PanelReturn0);
+        _mirror.Option(s => HoldKey(s) == "05", StReturn05, PanelReturn05);
+        _mirror.Option(s => HoldKey(s) == "1", StReturn1, PanelReturn1);
+        _mirror.Option(s => HoldKey(s) == "2", StReturn2, PanelReturn2);
 
-        _mirror.Toggles(s => s.AutoStart, QsAutostart, StAutostart, PanelAutostart);
-        _mirror.Toggles(s => s.CloseToTray, QsTray, StTray, PanelTray);
-        _mirror.Toggles(s => s.AutoAddNewTargets, QsAutoAdd, AppsAutoAdd, PanelAutoAdd);
+        _mirror.Toggles(s => s.AutoStart, StAutostart);
+        _mirror.Toggles(s => s.CloseToTray, StTray);
+        _mirror.Toggles(s => s.AutoAddNewTargets, AppsAutoAdd, RulesAutoAdd);
         _mirror.Toggles(s => s.StartMinimized, StStartMin);
         _mirror.Toggles(s => s.TriggerMode == TriggerMode.Microphone, StMicrophoneMode);
 
@@ -179,7 +198,6 @@ public partial class MainWindow : Window
     {
         var text = threshold.ToString(CultureInfo.InvariantCulture) + "% · " +
                    (threshold <= 5 ? Loc.T("Очень чувствительно") : threshold <= 15 ? Loc.T("Обычная") : threshold <= 30 ? Loc.T("Спокойная") : Loc.T("Только громкий голос"));
-        if (QsSensOut != null) QsSensOut.Text = text;
         if (PanelSensOut != null) PanelSensOut.Text = text;
     }
 
