@@ -134,6 +134,11 @@ public sealed class SettingsStore
                     _backupBeforeSave = true;
                 }
 
+                // Версия < 6: панель профилей стала опцией «Использовать профили». У кого настройки
+                // уже переведены на схему 5 (панель была видна всегда), она остаётся включённой.
+                if (loaded.SettingsVersion < 6)
+                    loaded.ShowProfiles = loaded.SettingsVersion >= 5;
+
                 var fixes = loaded.Normalize();
                 if (fixes > 0) Log.Info("settings.validate", "Исправлено значений вне диапазона: " + fixes);
 

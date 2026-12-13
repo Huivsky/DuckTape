@@ -132,12 +132,13 @@ public sealed class HotkeyBinding
 public sealed class AppSettings
 {
     /// <summary>Текущая версия схемы настроек. Повышается, когда нужна миграция старых файлов.</summary>
-    public const int CurrentVersion = 5;
+    public const int CurrentVersion = 6;
 
     /// <summary>Версия схемы в файле. 0 или 1 — до перехода на точное сопоставление процессов,
     /// 2 — горячая клавиша с одним действием (<see cref="HotkeyBinding.Action"/>),
     /// 3 — до настраиваемой задержки первой фразы, устройств, исключений и своих профилей,
-    /// 4 — до объединения целей в один рабочий список.</summary>
+    /// 4 — до объединения целей в один рабочий список,
+    /// 5 — до опции «Использовать профили» (<see cref="ShowProfiles"/>).</summary>
     public int SettingsVersion { get; set; }
 
     public bool Enabled { get; set; } = true;
@@ -222,6 +223,9 @@ public sealed class AppSettings
     /// <summary>Приложения, которые пользователь отказался добавлять в цели: больше не предлагаются.</summary>
     public List<string> DeclinedTargets { get; set; } = new List<string>();
     public string Profile { get; set; } = "Игры";
+
+    /// <summary>Панель выбора профиля внизу окна. Опция: старое поведение — обычные настройки без панели.</summary>
+    public bool ShowProfiles { get; set; }
 
     /// <summary>Язык интерфейса: "auto" (как в Windows), "ru" или "en".</summary>
     public string Language { get; set; } = "auto";

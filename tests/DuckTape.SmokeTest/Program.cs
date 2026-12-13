@@ -500,7 +500,7 @@ internal static class Program
         var s = store.Current;
         var saved = s.FindCustomProfile("Игровые цели (2)");
         failures += Check("59. v4 → v5: обычный список активен, игровой сохранён без конфликта имён",
-            s.SettingsVersion == 5 && s.Profile == "Работа" && s.Targets is [{ Process: "Spotify", LevelPercent: 15 }] &&
+            s.SettingsVersion == 6 && s.Profile == "Работа" && s.Targets is [{ Process: "Spotify", LevelPercent: 15 }] &&
             s.FindCustomProfile("Игровые цели")?.HoldMs == 456 && saved is { HoldMs: 1234, Sources: null, AutoProcess: "" } &&
             saved.Targets is [{ Process: "cs2", LevelPercent: 60 }, { Process: "game*", Enabled: false }], "без слияния");
         failures += Check("60. Устаревший хоткей удалён, порядок других действий сохранён",
@@ -547,6 +547,16 @@ internal static class Program
         try { guarded.Load(); } catch (InvalidDataException) { refused = true; }
         guarded.Save();
         failures += Check("66. Версия из будущего не перезаписывается", refused && File.ReadAllText(path) == future, "схема 999");
+        store = Load("""{"SettingsVersion":5,"Profile":"Работа","Targets":[]}""");
+        store.Save();
+        s = Load().Current;
+        failures += Check("67. v5 → v6: панель профилей остаётся включённой",
+            s.SettingsVersion == 6 && s.ShowProfiles && s.Profile == "Работа", "опция сохранена");
+        store = Load("""{"SettingsVersion":6,"ShowProfiles":false,"Targets":[]}""");
+        store.Save();
+        s = Load().Current;
+        failures += Check("68. v6: панель профилей выключается и не возвращается",
+            !s.ShowProfiles, "после перезапуска");
         File.Delete(path);
         return failures;
     }
