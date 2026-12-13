@@ -18,6 +18,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using DuckTape.Diagnostics;
@@ -53,8 +54,42 @@ public sealed class SettingsStore
 
     public event Action<AppSettings>? Changed;
 
+    // Только для чтения прежней схемы. Новые настройки не сериализуют эти поля.
+    private sealed class LegacyLists
+    {
+        public bool InverseMode { get; set; }
+        public List<TargetRule>? GameTargets { get; set; }
+    }
+
+    private bool _backupBeforeSave;
+    private bool _saveBlocked;
+
+    private static void MigrateLists(AppSettings settings, string json)
+    {
+        var legacy = JsonSerializer.Deserialize<LegacyLists>(json, JsonOpts)!;
+        var games = legacy.GameTargets ?? new List<TargetRule>();
+        games.RemoveAll(t => t == null || string.IsNullOrWhiteSpace(t.Process));
+        if (settings.SettingsVersion < 2) AppSettings.UpgradeLegacyTargets(games);
+        var inactive = legacy.InverseMode ? settings.Targets : games;
+        if (legacy.InverseMode) settings.Targets = games;
+        if (inactive.Count == 0) return;
+
+        // Не объединять списки и не активировать сохранённый сценарий автоматически.
+        var label = legacy.InverseMode ? "Обычные цели" : "Игровые цели";
+        var name = label;
+        settings.CustomProfiles ??= new List<ProfilePreset>();
+        for (var i = 2; string.Equals(name, settings.Profile, StringComparison.OrdinalIgnoreCase) ||
+             settings.CustomProfiles.Any(p => string.Equals(name, p?.Name?.Trim(), StringComparison.OrdinalIgnoreCase)); i++)
+            name = label + " (" + i + ")";
+        var profile = settings.CaptureProfile(name);
+        profile.Targets = inactive.Select(t => t.Clone()).ToList();
+        settings.CustomProfiles.Add(profile);
+    }
+
     public void Load()
     {
+        _saveBlocked = true;
+        _backupBeforeSave = false;
         try
         {
             Directory.CreateDirectory(Folder);
@@ -62,56 +97,63 @@ public sealed class SettingsStore
             {
                 var json = File.ReadAllText(SettingsPath);
                 var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOpts);
-                if (loaded != null)
+                if (loaded == null || loaded.SettingsVersion > AppSettings.CurrentVersion)
+                    throw new InvalidDataException("Неизвестная версия настроек. Файл не изменён.");
+                // Явно очищенный список должен оставаться пустым после перезапуска.
+                loaded.Targets ??= new List<TargetRule>();
+                loaded.Targets.RemoveAll(t => t == null || string.IsNullOrWhiteSpace(t.Process));
+
+                // Миграция settings.json до multi-source: переносим старое поле в список.
+                if (loaded.Sources == null || loaded.Sources.Count == 0)
+                    loaded.SetSources(new[] { loaded.SourceProcess });
+                else
+                    loaded.SetSources(loaded.Sources);
+
+                // Миграция правил целей: точное совпадение вместо двустороннего Contains (версия < 2).
+                if (loaded.SettingsVersion < 2)
                 {
-                    if (loaded.Targets == null || loaded.Targets.Count == 0)
-                        loaded.Targets = AppSettings.DefaultTargets();
-
-                    // Миграция settings.json до multi-source: переносим старое поле в список.
-                    if (loaded.Sources == null || loaded.Sources.Count == 0)
-                        loaded.SetSources(new[] { loaded.SourceProcess });
-                    else
-                        loaded.SetSources(loaded.Sources);
-
-                    // Миграция правил целей: точное совпадение вместо двустороннего Contains (версия < 2).
-                    if (loaded.SettingsVersion < 2)
-                    {
-                        AppSettings.UpgradeLegacyTargets(loaded.Targets);
-                        Log.Info("settings.migrate", "Правила целей обновлены до версии 2");
-                    }
-
-                    // Горячая клавиша с одним действием → список действий (версия < 3). Поле Action
-                    // переносится при любой версии: файл мог быть отредактирован руками.
-                    loaded.Hotkeys ??= new List<HotkeyBinding>();
-                    var hotkeysMigrated = AppSettings.MigrateHotkeys(loaded.Hotkeys);
-                    if (hotkeysMigrated > 0)
-                        Log.Info("settings.migrate", "Горячие клавиши переведены на список действий: " + hotkeysMigrated);
-
-                    // Версия < 4: новых полей нет в файле, действуют значения по умолчанию.
-                    // FirstPhraseDelayMs = 0 убирает прежнюю зашитую задержку 1,2 с перед первым приглушением.
-                    if (loaded.SettingsVersion < 4)
-                        Log.Info("settings.migrate", "Добавлены настройки версии 4; задержка первой фразы = " + loaded.FirstPhraseDelayMs + " мс");
-
-                    var fixes = loaded.Normalize();
-                    if (fixes > 0) Log.Info("settings.validate", "Исправлено значений вне диапазона: " + fixes);
-
-                    loaded.SettingsVersion = AppSettings.CurrentVersion;
-
-                    Current = loaded;
+                    AppSettings.UpgradeLegacyTargets(loaded.Targets);
+                    Log.Info("settings.migrate", "Правила целей обновлены до версии 2");
                 }
+
+                // Горячая клавиша с одним действием → список действий (версия < 3). Поле Action
+                // переносится при любой версии: файл мог быть отредактирован руками.
+                loaded.Hotkeys ??= new List<HotkeyBinding>();
+                var hotkeysMigrated = AppSettings.MigrateHotkeys(loaded.Hotkeys);
+                if (hotkeysMigrated > 0)
+                    Log.Info("settings.migrate", "Горячие клавиши переведены на список действий: " + hotkeysMigrated);
+
+                // Версия < 4: новых полей нет в файле, действуют значения по умолчанию.
+                // FirstPhraseDelayMs = 0 убирает прежнюю зашитую задержку 1,2 с перед первым приглушением.
+                if (loaded.SettingsVersion < 4)
+                    Log.Info("settings.migrate", "Добавлены настройки версии 4; задержка первой фразы = " + loaded.FirstPhraseDelayMs + " мс");
+
+                if (loaded.SettingsVersion < 5)
+                {
+                    MigrateLists(loaded, json);
+                    _backupBeforeSave = true;
+                }
+
+                var fixes = loaded.Normalize();
+                if (fixes > 0) Log.Info("settings.validate", "Исправлено значений вне диапазона: " + fixes);
+
+                loaded.SettingsVersion = AppSettings.CurrentVersion;
+
+                Current = loaded;
             }
             else
             {
                 // Первый запуск: стандартные горячие клавиши (пауза и «тише на 10 с»). В существующие
                 // настройки они не добавляются — только кнопкой «Добавить стандартные».
-                Current = new AppSettings { Hotkeys = AppSettings.DefaultHotkeys() };
+                Current = new AppSettings { SettingsVersion = AppSettings.CurrentVersion, Hotkeys = AppSettings.DefaultHotkeys() };
                 Log.Info("settings.defaults", "Первый запуск: стандартные горячие клавиши Ctrl+Alt+P и Ctrl+Alt+D");
             }
+            _saveBlocked = false;
         }
         catch (Exception ex)
         {
             Log.Warn("settings.load", ex);
-            Current = new AppSettings();
+            throw;
         }
     }
 
@@ -119,14 +161,22 @@ public sealed class SettingsStore
     {
         lock (SaveGate)
         {
+            if (_saveBlocked) return;
             try
             {
                 Directory.CreateDirectory(Folder);
                 Current.SettingsVersion = AppSettings.CurrentVersion;
                 var tmp = SettingsPath + ".tmp";
                 File.WriteAllText(tmp, JsonSerializer.Serialize(Current, JsonOpts));
-                File.Copy(tmp, SettingsPath, true);
-                File.Delete(tmp);
+                if (_backupBeforeSave)
+                {
+                    var backup = SettingsPath + ".pre-v5.bak";
+                    if (File.Exists(backup)) backup = SettingsPath + ".pre-v5-" + Guid.NewGuid().ToString("N") + ".bak";
+                    File.Replace(tmp, SettingsPath, backup);
+                    _backupBeforeSave = false;
+                    Log.Info("settings.migrate", "Версия 5: один список целей; сохранена резервная копия");
+                }
+                else File.Move(tmp, SettingsPath, overwrite: true);
             }
             catch (Exception ex)
             {

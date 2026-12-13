@@ -59,7 +59,7 @@ internal static class Program
         try
         {
             var failures = 0;
-            if (noAudio) Console.WriteLine("PARTIAL: 11-58 only; Core Audio 1-10 not run");
+            if (noAudio) Console.WriteLine("PARTIAL: 11-66 only; Core Audio 1-10 not run");
             else
             {
                 failures = RunAudioTests();
@@ -244,6 +244,7 @@ internal static class Program
         failures += RunSettingsMigrationTests();
         failures += RunReleaseCurveTests();
         failures += RunModeTests();
+        failures += RunSingleListMigrationTests();
         failures += RunHotkeyAndLocTests();
         failures += RunIconTests();
         failures += RunHotkeyModelTests();
@@ -451,7 +452,7 @@ internal static class Program
         var s = new AppSettings();
         s.SetSources(new[] { "Discord" });
         s.Targets = new List<TargetRule> { new() { Process = "Spotify" } };
-        s.GameTargets = new List<TargetRule> { new() { Process = "cs2" } };
+        s.Targets.Add(new TargetRule { Process = "cs2", LevelPercent = 60 });
 
         s.TriggerMode = TriggerMode.VoiceApps;
         failures += Check("32. Mode: в обычном режиме Discord — источник",
@@ -460,17 +461,93 @@ internal static class Program
         failures += Check("33. Mode: в микрофонном режиме приложения не источники",
             !AudioDuckingEngine.IsVoiceAppSource(s, "Discord"), "Discord не считается голосом");
 
-        s.InverseMode = false;
-        var normal = AudioDuckingEngine.FindTargetRule(s, "Spotify") != null && AudioDuckingEngine.FindTargetRule(s, "cs2") == null;
-        s.InverseMode = true;
-        var inverse = AudioDuckingEngine.FindTargetRule(s, "cs2") != null && AudioDuckingEngine.FindTargetRule(s, "Spotify") == null;
-        failures += Check("34. Mode: инверсный режим переключает список целей", normal && inverse,
-            "музыка " + normal + ", игры " + inverse);
-
+        failures += Check("34. Единый список музыки и игр",
+            AudioDuckingEngine.FindTargetRule(s, "Spotify") != null &&
+            AudioDuckingEngine.FindTargetRule(s, "cs2")?.LevelPercent == 60, "Spotify и cs2");
         var clone = s.Clone();
-        failures += Check("35. Mode: Clone сохраняет режимы и список игр",
-            clone.TriggerMode == TriggerMode.Microphone && clone.InverseMode && clone.GameTargets.Count == 1 &&
-            !ReferenceEquals(clone.GameTargets, s.GameTargets), "копия независима");
+        clone.Targets[1].Enabled = false;
+        failures += Check("35. Clone копирует цели независимо",
+            clone.TriggerMode == TriggerMode.Microphone && s.Targets[1].Enabled &&
+            AudioDuckingEngine.FindTargetRule(clone, "cs2") == null, "исходное правило не изменено");
+        return failures;
+    }
+
+    private static int RunSingleListMigrationTests()
+    {
+        var failures = 0;
+        var path = SettingsStore.SettingsPath;
+        var folder = Environment.GetEnvironmentVariable(SettingsStore.DataDirVariable);
+        if (string.IsNullOrEmpty(folder) || !string.Equals(Path.GetFullPath(folder), SettingsStore.Folder, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Smoke: ожидается отдельная папка настроек");
+        Directory.CreateDirectory(SettingsStore.Folder);
+        SettingsStore Load(string? json = null)
+        {
+            if (json != null) File.WriteAllText(path, json);
+            var store = new SettingsStore();
+            store.Load();
+            return store;
+        }
+
+        const string original = """
+            {"SettingsVersion":4,"Profile":"Работа","HoldMs":1234,"Sources":["Discord"],
+             "InverseMode":false,"Targets":[{"Process":"Spotify","LevelPercent":15}],
+             "GameTargets":[{"Process":"cs2","LevelPercent":60},{"Process":"game*","Enabled":false}],
+             "CustomProfiles":[{"Name":"Игровые цели","HoldMs":456}],
+             "Hotkeys":[{"Gesture":"Ctrl+Alt+I","Action":5},{"Gesture":"Ctrl+Alt+N","Actions":[5]},
+                        {"Gesture":"Ctrl+Alt+K","Actions":[4,5,0]}]}
+            """;
+        var store = Load(original);
+        var s = store.Current;
+        var saved = s.FindCustomProfile("Игровые цели (2)");
+        failures += Check("59. v4 → v5: обычный список активен, игровой сохранён без конфликта имён",
+            s.SettingsVersion == 5 && s.Profile == "Работа" && s.Targets is [{ Process: "Spotify", LevelPercent: 15 }] &&
+            s.FindCustomProfile("Игровые цели")?.HoldMs == 456 && saved is { HoldMs: 1234, Sources: null, AutoProcess: "" } &&
+            saved.Targets is [{ Process: "cs2", LevelPercent: 60 }, { Process: "game*", Enabled: false }], "без слияния");
+        failures += Check("60. Устаревший хоткей удалён, порядок других действий сохранён",
+            !Enum.IsDefined((HotkeyAction)5) && s.Hotkeys is [{ Gesture: "Ctrl+Alt+K", Actions: [HotkeyAction.ToggleMicrophoneMode, HotkeyAction.TogglePause] }], "Action и Actions");
+        var untouched = File.ReadAllText(path) == original;
+        store.Save();
+        var json = File.ReadAllText(path);
+        var backup = path + ".pre-v5.bak";
+        var again = Load();
+        again.Save();
+        failures += Check("61. Повторная загрузка и резервная копия исходного JSON",
+            untouched && File.Exists(backup) && File.ReadAllText(backup) == original && !json.Contains("GameTargets") &&
+            !json.Contains("InverseMode") && again.Current.CustomProfiles.Count == 2 && File.ReadAllText(path) == json,
+            "без дубликатов и старых полей");
+        var next = again.Current;
+        next.ApplyProfile("Игровые цели (2)");
+        var detached = AudioDuckingEngine.FindTargetRule(next, "cs2")?.LevelPercent == 60 &&
+            AudioDuckingEngine.FindTargetRule(next, "Spotify") == null && next.EffectiveSources.SequenceEqual(new[] { "Discord" });
+        if (next.Targets.Count > 0) next.Targets[0].LevelPercent = 40;
+        failures += Check("62. Применение сохранённого профиля меняет цели без изменения источников",
+            detached && next.FindCustomProfile("Игровые цели (2)")?.Targets?[0].LevelPercent == 60, "независимая копия");
+
+        store = Load(original.Replace("\"InverseMode\":false", "\"InverseMode\":true"));
+        store.Save();
+        s = Load().Current;
+        failures += Check("63. Ранее активный игровой список остался основным",
+            s.Targets is [{ Process: "cs2", LevelPercent: 60 }, { Enabled: false }] &&
+            s.FindCustomProfile("Обычные цели")?.Targets is [{ Process: "Spotify", LevelPercent: 15 }] &&
+            File.ReadAllText(backup) == original, "первый бэкап не перезаписан");
+        store = Load("""{"SettingsVersion":4,"InverseMode":true,"GameTargets":[],"Targets":[{"Process":"vlc"}]}""");
+        store.Save();
+        s = Load().Current;
+        failures += Check("64. Пустой игровой список не подменяется целями по умолчанию",
+            s.Targets.Count == 0 && s.CustomProfiles is [{ Targets: [{ Process: "vlc" }] }], "после перезапуска");
+        store = Load("""{"SettingsVersion":4,"Targets":[],"GameTargets":[]}""");
+        store.Save();
+        s = Load().Current;
+        failures += Check("65. Два пустых списка: никаких новых целей и профилей",
+            s.Targets.Count == 0 && s.CustomProfiles.Count == 0, "после повторного чтения");
+        const string future = """{"SettingsVersion":999,"Targets":[]}""";
+        File.WriteAllText(path, future);
+        var guarded = new SettingsStore();
+        bool refused = false;
+        try { guarded.Load(); } catch (InvalidDataException) { refused = true; }
+        guarded.Save();
+        failures += Check("66. Версия из будущего не перезаписывается", refused && File.ReadAllText(path) == future, "схема 999");
+        File.Delete(path);
         return failures;
     }
 

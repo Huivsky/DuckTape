@@ -38,12 +38,12 @@ public enum TriggerMode
 
 public enum HotkeyAction
 {
-    TogglePause,
-    ForceDuck,
-    RestoreVolume,
-    OpenWindow,
-    ToggleMicrophoneMode,
-    ToggleInverseMode
+    TogglePause = 0,
+    ForceDuck = 1,
+    RestoreVolume = 2,
+    OpenWindow = 3,
+    ToggleMicrophoneMode = 4,
+    // Значение 5 зарезервировано: старое переключение списка. Не использовать повторно.
 }
 
 /// <summary>Что делает щелчок по иконке в трее.</summary>
@@ -132,11 +132,12 @@ public sealed class HotkeyBinding
 public sealed class AppSettings
 {
     /// <summary>Текущая версия схемы настроек. Повышается, когда нужна миграция старых файлов.</summary>
-    public const int CurrentVersion = 4;
+    public const int CurrentVersion = 5;
 
     /// <summary>Версия схемы в файле. 0 или 1 — до перехода на точное сопоставление процессов,
     /// 2 — горячая клавиша с одним действием (<see cref="HotkeyBinding.Action"/>),
-    /// 3 — до настраиваемой задержки первой фразы, устройств, исключений и своих профилей.</summary>
+    /// 3 — до настраиваемой задержки первой фразы, устройств, исключений и своих профилей,
+    /// 4 — до объединения целей в один рабочий список.</summary>
     public int SettingsVersion { get; set; }
 
     public bool Enabled { get; set; } = true;
@@ -159,10 +160,6 @@ public sealed class AppSettings
 
     /// <summary>Откуда брать сигнал: из приложений голосового чата или с микрофона.</summary>
     public TriggerMode TriggerMode { get; set; } = TriggerMode.VoiceApps;
-
-    /// <summary>Инверсный режим использует отдельный список игр вместо музыкальных целей.</summary>
-    public bool InverseMode { get; set; }
-    public List<TargetRule> GameTargets { get; set; } = new List<TargetRule>();
 
     /// <summary>
     /// Сколько после тишины сигнал должен звучать, прежде чем музыка начнёт затихать (холодный старт).
@@ -246,17 +243,6 @@ public sealed class AppSettings
         new TargetRule { Process = "foobar2000" },
         new TargetRule { Process = "vlc" },
     };
-
-    /// <summary>Список, который сейчас приглушается: игры в инверсном режиме, иначе музыка.</summary>
-    [JsonIgnore]
-    public List<TargetRule> ActiveTargets
-    {
-        get
-        {
-            if (!InverseMode) return Targets ??= DefaultTargets();
-            return GameTargets ??= new List<TargetRule>();
-        }
-    }
 
     /// <summary>Источники с учётом миграции со старого одиночного поля.</summary>
     [JsonIgnore]
@@ -343,7 +329,9 @@ public sealed class AppSettings
                 migrated++;
             }
         }
-        hotkeys.RemoveAll(h => h == null);
+        // Удаляем только отменённое действие, сохраняя порядок остальных команд сочетания.
+        hotkeys.RemoveAll(h => h == null ||
+            (h.Actions.RemoveAll(a => (int)a == 5) > 0 && h.Actions.Count == 0));
         return migrated;
     }
 
@@ -404,8 +392,6 @@ public sealed class AppSettings
         MinSignalMs = MinSignalMs,
         VoiceDutyPercent = VoiceDutyPercent,
         TriggerMode = TriggerMode,
-        InverseMode = InverseMode,
-        GameTargets = (GameTargets ?? new List<TargetRule>()).Select(t => new TargetRule { Process = t.Process, Enabled = t.Enabled, LevelPercent = t.LevelPercent }).ToList(),
         Hotkeys = (Hotkeys ?? new List<HotkeyBinding>()).Select(h => h.Clone()).ToList(),
         FirstPhraseDelayMs = FirstPhraseDelayMs,
         TalkHoldEnabled = TalkHoldEnabled,

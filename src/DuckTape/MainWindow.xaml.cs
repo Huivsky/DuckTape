@@ -161,7 +161,6 @@ public partial class MainWindow : Window
         _mirror.Toggles(s => s.AutoAddNewTargets, QsAutoAdd, AppsAutoAdd, PanelAutoAdd);
         _mirror.Toggles(s => s.StartMinimized, StStartMin);
         _mirror.Toggles(s => s.TriggerMode == TriggerMode.Microphone, StMicrophoneMode);
-        _mirror.Toggles(s => s.InverseMode, StInverseMode);
 
         _mirror.Option(s => LanguageKey(s) != Loc.Russian && LanguageKey(s) != Loc.English, LangAuto);
         _mirror.Option(s => LanguageKey(s) == Loc.Russian, LangRu);

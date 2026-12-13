@@ -211,12 +211,7 @@ public partial class MainWindow
     {
         if (_loading) return;
         var microphone = StMicrophoneMode.IsChecked == true;
-        var inverse = StInverseMode.IsChecked == true;
-        SaveSetting(s =>
-        {
-            s.TriggerMode = microphone ? TriggerMode.Microphone : TriggerMode.VoiceApps;
-            s.InverseMode = inverse;
-        });
+        SaveSetting(s => s.TriggerMode = microphone ? TriggerMode.Microphone : TriggerMode.VoiceApps);
         _lastTargetsRender = DateTime.MinValue;
         ReloadFromSettings();
     }
@@ -344,9 +339,9 @@ public partial class MainWindow
         if (picker.ShowDialog() != true || string.IsNullOrWhiteSpace(picker.SelectedProcess)) return;
 
         var process = picker.SelectedProcess!;
-        if (!_settingsStore.Current.ActiveTargets.Any(t => AudioDuckingEngine.IsProcessMatch(process, t.Process)))
+        if (!_settingsStore.Current.Targets.Any(t => AudioDuckingEngine.IsProcessMatch(process, t.Process)))
         {
-            _settingsStore.Current.ActiveTargets.Add(new TargetRule { Process = process, Enabled = true });
+            _settingsStore.Current.Targets.Add(new TargetRule { Process = process, Enabled = true });
             _settingsStore.NotifyChanged();
         }
         _lastTargetsRender = DateTime.MinValue;
@@ -361,7 +356,7 @@ public partial class MainWindow
     private void RemoveTarget_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button b || b.Tag is not TargetRule rule) return;
-        _settingsStore.Current.ActiveTargets.Remove(rule);
+        _settingsStore.Current.Targets.Remove(rule);
         _settingsStore.NotifyChanged();
         _lastTargetsRender = DateTime.MinValue;
         _targetsSignature = string.Empty;
@@ -477,7 +472,6 @@ public partial class MainWindow
         current.MinSignalMs = fresh.MinSignalMs;
         current.VoiceDutyPercent = fresh.VoiceDutyPercent;
         current.TriggerMode = fresh.TriggerMode;
-        current.InverseMode = fresh.InverseMode;
         current.StartMinimized = fresh.StartMinimized;
         current.CloseToTray = fresh.CloseToTray;
         current.AutoAddNewTargets = fresh.AutoAddNewTargets;

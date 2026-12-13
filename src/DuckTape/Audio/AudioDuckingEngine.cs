@@ -743,7 +743,7 @@ public sealed class AudioDuckingEngine : IDisposable
 
     public static TargetRule? FindTargetRule(AppSettings settings, string processName)
     {
-        return settings.ActiveTargets.FirstOrDefault(r => r.Enabled && IsProcessMatch(processName, r.Process));
+        return settings.Targets.FirstOrDefault(r => r.Enabled && IsProcessMatch(processName, r.Process));
     }
 
     /// <summary>Приложение в списке «никогда не приглушать».</summary>

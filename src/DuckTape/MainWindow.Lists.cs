@@ -67,7 +67,7 @@ public partial class MainWindow
     /// если таких нет — наушники.</summary>
     private void UpdateTargetIcon()
     {
-        var first = _settingsStore.Current.ActiveTargets
+        var first = _settingsStore.Current.Targets
             .FirstOrDefault(t => t.Enabled && !string.IsNullOrWhiteSpace(t.Process) && !t.Process.Contains('*'))?.Process ?? string.Empty;
         if (first == _targetIconProcess && TargetIconHost.Content != null) return;
         _targetIconProcess = first;
@@ -98,7 +98,7 @@ public partial class MainWindow
         UpdateTargetIcon();
         var settings = _settingsStore.Current;
         var active = snapshot?.Sessions ?? _lastSnapshot?.Sessions ?? new List<SessionInfo>();
-        var rules = settings.ActiveTargets.Where(t => t.Enabled)
+        var rules = settings.Targets.Where(t => t.Enabled)
             .OrderByDescending(t => active.Any(s => AudioDuckingEngine.IsProcessMatch(s.Process, t.Process)))
             .ThenBy(t => t.Process).Take(5).ToList();
 
@@ -164,7 +164,7 @@ public partial class MainWindow
     private static string BuildTargetsSignature(AppSettings settings, IReadOnlyList<SessionInfo> active)
     {
         var sb = new System.Text.StringBuilder();
-        foreach (var rule in settings.ActiveTargets.OrderBy(t => t.Process, StringComparer.OrdinalIgnoreCase))
+        foreach (var rule in settings.Targets.OrderBy(t => t.Process, StringComparer.OrdinalIgnoreCase))
         {
             var matches = active.Where(s => AudioDuckingEngine.IsProcessMatch(s.Process, rule.Process)).ToList();
             var live = matches.FirstOrDefault();
@@ -225,7 +225,7 @@ public partial class MainWindow
         _targetsSignature = signature;
 
         var rows = new List<UIElement>();
-        foreach (var rule in settings.ActiveTargets.OrderBy(t => t.Process, StringComparer.OrdinalIgnoreCase))
+        foreach (var rule in settings.Targets.OrderBy(t => t.Process, StringComparer.OrdinalIgnoreCase))
         {
             var matches = active.Where(s => AudioDuckingEngine.IsProcessMatch(s.Process, rule.Process)).ToList();
             var live = matches.FirstOrDefault();
@@ -356,7 +356,7 @@ public partial class MainWindow
         // Стабильный порядок по имени и пересборка только при изменении состава: иначе чипы прыгали каждую секунду.
         var sig = string.Join(";", active.Select(s =>
             s.Process + "|" + (s.IsSource ? 1 : 0) + "|" +
-            (settings.ActiveTargets.FirstOrDefault(t => AudioDuckingEngine.IsProcessMatch(s.Process, t.Process))?.Process ?? "-")));
+            (settings.Targets.FirstOrDefault(t => AudioDuckingEngine.IsProcessMatch(s.Process, t.Process))?.Process ?? "-")));
         if (sig == _nowPlayingSignature && NowPlayingPanel.Children.Count > 0) return;
         _nowPlayingSignature = sig;
 
@@ -375,7 +375,7 @@ public partial class MainWindow
         foreach (var session in active)
         {
             var isSource = session.IsSource;
-            var matchedRule = settings.ActiveTargets.FirstOrDefault(t => AudioDuckingEngine.IsProcessMatch(session.Process, t.Process));
+            var matchedRule = settings.Targets.FirstOrDefault(t => AudioDuckingEngine.IsProcessMatch(session.Process, t.Process));
             var isTarget = matchedRule != null;
 
             var content = new StackPanel { Orientation = Orientation.Horizontal };
@@ -427,7 +427,7 @@ public partial class MainWindow
     private void NowPlayingChip_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button b || b.Tag is not string process) return;
-        _settingsStore.Current.ActiveTargets.Add(new TargetRule { Process = process, Enabled = true });
+        _settingsStore.Current.Targets.Add(new TargetRule { Process = process, Enabled = true });
         _settingsStore.NotifyChanged();
         _lastTargetsRender = DateTime.MinValue;
         _targetsSignature = string.Empty;
@@ -440,8 +440,7 @@ public partial class MainWindow
     private void MaybeAutoAddTargets(IReadOnlyList<SessionInfo> sessions)
     {
         var settings = _settingsStore.Current;
-        // В инверсном режиме список игр собирается только вручную: белый список ниже про музыку и браузеры.
-        if (!settings.AutoAddNewTargets || settings.InverseMode || sessions.Count == 0) return;
+        if (!settings.AutoAddNewTargets || sessions.Count == 0) return;
 
         // Не добавляем молча: кандидаты встают в очередь, а плашка на «Ленте» спрашивает «Добавить X?».
         var candidates = new[] { "spotify", "yandex", "music", "chrome", "msedge", "firefox", "opera", "browser", "vlc", "aimp", "foobar" };
@@ -465,7 +464,7 @@ public partial class MainWindow
         if (AutoAddBanner == null) return;
         var settings = _settingsStore.Current;
         _autoAddQueue.RemoveAll(p => IsAutoAddSettled(settings, p));
-        if (_autoAddQueue.Count == 0 || !settings.AutoAddNewTargets || settings.InverseMode)
+        if (_autoAddQueue.Count == 0 || !settings.AutoAddNewTargets)
         {
             AutoAddBanner.Visibility = Visibility.Collapsed;
             return;

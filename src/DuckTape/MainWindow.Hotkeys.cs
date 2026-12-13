@@ -56,7 +56,6 @@ public partial class MainWindow
         HotkeyAction.RestoreVolume => Loc.T("Вернуть громкость"),
         HotkeyAction.OpenWindow => Loc.T("Открыть DuckTape"),
         HotkeyAction.ToggleMicrophoneMode => Loc.T("Микрофонный режим"),
-        HotkeyAction.ToggleInverseMode => Loc.T("Инверсный режим"),
         _ => action.ToString()
     };
 
@@ -67,7 +66,6 @@ public partial class MainWindow
         HotkeyAction.RestoreVolume => "IconVolumeUp",
         HotkeyAction.OpenWindow => "IconWindow",
         HotkeyAction.ToggleMicrophoneMode => "IconMic",
-        HotkeyAction.ToggleInverseMode => "IconSwap",
         _ => "IconActivity"
     };
 

@@ -91,7 +91,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             LogFatal("startup", ex);
-            MessageBox.Show(Loc.T("DuckTape не смог запуститься: ") + ex.Message, "DuckTape", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(Loc.T("DuckTape не смог запуститься: ") + Loc.T(ex.Message), "DuckTape", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown();
         }
     }
@@ -173,9 +173,6 @@ public partial class App : Application
             case HotkeyAction.ToggleMicrophoneMode:
                 Store.Current.TriggerMode = Store.Current.TriggerMode == TriggerMode.Microphone ? TriggerMode.VoiceApps : TriggerMode.Microphone;
                 Store.NotifyChanged(); window.ReloadFromSettings(); break;
-            case HotkeyAction.ToggleInverseMode:
-                Store.Current.InverseMode = !Store.Current.InverseMode;
-                Store.NotifyChanged(); window.ReloadFromSettings(); break;
         }
     }
 
@@ -188,7 +185,7 @@ public partial class App : Application
             _hotkeys?.Dispose();
             Engine?.Dispose();
             _tray?.Dispose();
-            Store.Save();
+            if (Engine != null) Store.Save();
         }
         catch (Exception ex) { Log.Warn("app.exit", ex); }
         finally
