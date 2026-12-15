@@ -461,6 +461,24 @@ public partial class MainWindow
         }
     }
 
+    private void OpenChangelog_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = ChangelogUrl,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("ui.open-changelog", ex);
+            MessageBox.Show(Loc.T("Не удалось открыть список изменений. Подробности записаны в duck.log."),
+                "DuckTape", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private void OpenLog_Click(object sender, RoutedEventArgs e)
     {
         if (!Log.TryOpen(out var error))
@@ -487,6 +505,8 @@ public partial class MainWindow
         current.HoldMs = fresh.HoldMs;
         current.MinSignalMs = fresh.MinSignalMs;
         current.VoiceDutyPercent = fresh.VoiceDutyPercent;
+        current.EchoGuardEnabled = fresh.EchoGuardEnabled;
+        current.EchoLeakPercent = fresh.EchoLeakPercent;
         current.TriggerMode = fresh.TriggerMode;
         current.StartMinimized = fresh.StartMinimized;
         current.CloseToTray = fresh.CloseToTray;

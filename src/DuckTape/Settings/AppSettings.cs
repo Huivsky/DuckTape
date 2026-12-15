@@ -78,6 +78,8 @@ public sealed class ProfilePreset
     public int HoldMs { get; set; } = 900;
     public int MinSignalMs { get; set; } = 60;
     public int VoiceDutyPercent { get; set; } = 35;
+    public bool EchoGuardEnabled { get; set; } = true;
+    public int EchoLeakPercent { get; set; } = 40;
     public int FirstPhraseDelayMs { get; set; }
     public bool TalkHoldEnabled { get; set; } = true;
     public int TalkHoldMaxMs { get; set; } = 1800;
@@ -158,6 +160,19 @@ public sealed class AppSettings
     /// <summary>Доля времени выше порога за последние 700 мс, нужная чтобы счесть сигнал голосом.
     /// Отсекает короткие звуки Discord (уведомления, вход/выход, клики) при пустом войсе. 0 — выключено.</summary>
     public int VoiceDutyPercent { get; set; } = 35;
+
+    /// <summary>
+    /// Отсекать эхо музыки в сессии голосового приложения, чтобы музыка не приглушалась
+    /// от собственного отражения. Выключено — прежний порог без эхо-защиты.
+    /// </summary>
+    public bool EchoGuardEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Ожидаемая доля пика музыки, которая просачивается в сессию голосового приложения (эхо), %.
+    /// Сигнал источника ниже «пик цели × это значение × запас» считается фоном, а не голосом.
+    /// Больше — строже фильтр. 0 — фильтр эха выключен; в микрофонном режиме фон целей не применяется.
+    /// </summary>
+    public int EchoLeakPercent { get; set; } = 40;
 
     /// <summary>Откуда брать сигнал: из приложений голосового чата или с микрофона.</summary>
     public TriggerMode TriggerMode { get; set; } = TriggerMode.VoiceApps;
@@ -395,6 +410,8 @@ public sealed class AppSettings
         HoldMs = HoldMs,
         MinSignalMs = MinSignalMs,
         VoiceDutyPercent = VoiceDutyPercent,
+        EchoGuardEnabled = EchoGuardEnabled,
+        EchoLeakPercent = EchoLeakPercent,
         TriggerMode = TriggerMode,
         Hotkeys = (Hotkeys ?? new List<HotkeyBinding>()).Select(h => h.Clone()).ToList(),
         FirstPhraseDelayMs = FirstPhraseDelayMs,
@@ -460,6 +477,7 @@ public sealed class AppSettings
         if (p == null) return false;
         if (p.ThresholdPercent != ThresholdPercent || p.DuckLevelPercent != DuckLevelPercent || p.AttackMs != AttackMs ||
             p.ReleaseMs != ReleaseMs || p.HoldMs != HoldMs || p.MinSignalMs != MinSignalMs || p.VoiceDutyPercent != VoiceDutyPercent ||
+            p.EchoGuardEnabled != EchoGuardEnabled || p.EchoLeakPercent != EchoLeakPercent ||
             p.FirstPhraseDelayMs != FirstPhraseDelayMs || p.TalkHoldEnabled != TalkHoldEnabled || p.TalkHoldMaxMs != TalkHoldMaxMs ||
             p.SoftReleaseEnabled != SoftReleaseEnabled || p.SoftReleaseMaxPercent != SoftReleaseMaxPercent)
             return true;
@@ -489,6 +507,8 @@ public sealed class AppSettings
         HoldMs = HoldMs,
         MinSignalMs = MinSignalMs,
         VoiceDutyPercent = VoiceDutyPercent,
+        EchoGuardEnabled = EchoGuardEnabled,
+        EchoLeakPercent = EchoLeakPercent,
         FirstPhraseDelayMs = FirstPhraseDelayMs,
         TalkHoldEnabled = TalkHoldEnabled,
         TalkHoldMaxMs = TalkHoldMaxMs,
@@ -506,6 +526,8 @@ public sealed class AppSettings
         HoldMs = preset.HoldMs;
         MinSignalMs = preset.MinSignalMs;
         VoiceDutyPercent = preset.VoiceDutyPercent;
+        EchoGuardEnabled = preset.EchoGuardEnabled;
+        EchoLeakPercent = preset.EchoLeakPercent;
         FirstPhraseDelayMs = preset.FirstPhraseDelayMs;
         TalkHoldEnabled = preset.TalkHoldEnabled;
         TalkHoldMaxMs = preset.TalkHoldMaxMs;
@@ -537,6 +559,7 @@ public sealed class AppSettings
         HoldMs = Clamp(HoldMs, 0, 10000);
         MinSignalMs = Clamp(MinSignalMs, 0, 1000);
         VoiceDutyPercent = Clamp(VoiceDutyPercent, 0, 90);
+        EchoLeakPercent = Clamp(EchoLeakPercent, 0, 100);
         FirstPhraseDelayMs = Clamp(FirstPhraseDelayMs, 0, 3000);
         TalkHoldMaxMs = Clamp(TalkHoldMaxMs, 0, 5000);
         SoftReleaseMaxPercent = Clamp(SoftReleaseMaxPercent, 100, 500);
@@ -575,6 +598,7 @@ public sealed class AppSettings
             preset.HoldMs = Clamp(preset.HoldMs, 0, 10000);
             preset.MinSignalMs = Clamp(preset.MinSignalMs, 0, 1000);
             preset.VoiceDutyPercent = Clamp(preset.VoiceDutyPercent, 0, 90);
+            preset.EchoLeakPercent = Clamp(preset.EchoLeakPercent, 0, 100);
             preset.FirstPhraseDelayMs = Clamp(preset.FirstPhraseDelayMs, 0, 3000);
             preset.TalkHoldMaxMs = Clamp(preset.TalkHoldMaxMs, 0, 5000);
             preset.SoftReleaseMaxPercent = Clamp(preset.SoftReleaseMaxPercent, 100, 500);

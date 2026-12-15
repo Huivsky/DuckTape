@@ -21,6 +21,7 @@ using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -111,7 +112,7 @@ public partial class MainWindow : Window
 
             RenderHotkeys();
 
-            FooterText.Text = "DuckTape " + (typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.2.0") + " · " + SettingsStore.SettingsPath;
+            BuildFooter();
 
             // Панель профилей внизу окна: включается переключателем «Использовать профили» в настройках.
             if (ProfileLabel != null) ProfileLabel.Text = Loc.T(s.Profile);
@@ -127,6 +128,33 @@ public partial class MainWindow : Window
         {
             _loading = false;
         }
+    }
+
+    private const string ChangelogUrl = "https://github.com/Huivsky/DuckTape/blob/main/CHANGELOG.md";
+
+    /// <summary>Футер «Настроек»: версия, ссылка на changelog и кликабельный путь к файлу настроек.</summary>
+    private void BuildFooter()
+    {
+        var version = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.2.0";
+        FooterText.Inlines.Clear();
+        FooterText.Inlines.Add(new Run("DuckTape " + version + " · "));
+
+        var changelog = new Hyperlink(new Run(Loc.T("Что нового")))
+        {
+            Foreground = (Brush)FindResource("Amber"),
+            TextDecorations = TextDecorations.Underline
+        };
+        changelog.Click += OpenChangelog_Click;
+        FooterText.Inlines.Add(changelog);
+        FooterText.Inlines.Add(new Run(" · "));
+
+        var settingsPath = new Hyperlink(new Run(SettingsStore.SettingsPath))
+        {
+            Foreground = (Brush)FindResource("TextSoft"),
+            TextDecorations = TextDecorations.Underline
+        };
+        settingsPath.Click += OpenSettingsFolder_Click;
+        FooterText.Inlines.Add(settingsPath);
     }
 
     /// <summary>

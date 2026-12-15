@@ -413,7 +413,7 @@
                                 <Button Grid.Column="1" x:Name="CompactSection" Style="{StaticResource GhostButton}" Margin="10,0,0,0" Width="232" Visibility="Collapsed" Click="SectionMenu_Click" />
                                 <StackPanel x:Name="SectionList" Grid.Row="1" Margin="0,10,0,0" />
                             </Grid>
-                            <TextBlock x:Name="FooterText" Grid.Row="3" Grid.ColumnSpan="2" Text="DuckTape 0.2.0 · %APPDATA%\DuckTape\settings.json" Style="{StaticResource Caption}" Margin="2,10,0,12" TextWrapping="Wrap" />
+                            <TextBlock x:Name="FooterText" Grid.Row="3" Grid.ColumnSpan="2" Style="{StaticResource Caption}" Margin="2,10,0,12" TextWrapping="Wrap" />
                             <ScrollViewer x:Name="SettingsScroll" Grid.Row="2" Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
                                 <StackPanel>
                                     <TextBlock x:Name="NoMatches" Text="Ничего не найдено" Visibility="Collapsed" Style="{StaticResource Caption}" />

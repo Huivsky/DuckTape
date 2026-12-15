@@ -122,7 +122,7 @@ public partial class MainWindow
         return row;
     }
 
-    private void AddToggleRow(Panel host, string label, string hint, Func<AppSettings, bool> get, Action<AppSettings, bool> set, bool def)
+    private CheckBox AddToggleRow(Panel host, string label, string hint, Func<AppSettings, bool> get, Action<AppSettings, bool> set, bool def)
     {
         var grid = new Grid { Margin = new Thickness(0, 6, 0, 6) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -152,6 +152,7 @@ public partial class MainWindow
 
         host.Children.Add(grid);
         _settingsSync.Add(() => box.IsChecked = get(_settingsStore.Current));
+        return box;
     }
 
     private void AddPickerRow(Panel host, string label, string hint, IReadOnlyList<string> options,
@@ -250,6 +251,12 @@ public partial class MainWindow
             };
             calibrate.Click += (_, _) => StartCalibrationFromSettings();
             VoiceRows.Children.Add(calibrate);
+            var echoToggle = AddToggleRow(VoiceRows, "Фильтр эха", "Любое голосовое приложение может возвращать приглушённую музыку в свою сессию, и она может приниматься за голос. Фильтр не даёт музыке приглушаться самой от себя, независимо от выбранного источника.",
+                s => s.EchoGuardEnabled, (s, v) => s.EchoGuardEnabled = v, true);
+            var echoStrength = AddIntRow(VoiceRows, "Поправка на эхо", "Сколько пика музыки может просачиваться в голосовое приложение. Больше — строже фильтр, но тихая речь может не пройти. 0 — выключено.",
+                0, 100, 5, 40, s => s.EchoLeakPercent, (s, v) => s.EchoLeakPercent = v,
+                v => v <= 0 ? Loc.T("выкл") : v + "% · " + (v <= 20 ? Loc.T("мягкий") : v <= 50 ? Loc.T("обычный") : Loc.T("строгий")));
+            _settingsSync.Add(() => echoStrength.Slider.IsEnabled = echoToggle.IsChecked == true);
             AddIntRow(AdvancedVoiceRows, "Игнорировать звуки короче", "Фильтр щелчков: звуки короче этого времени не считаются голосом.",
                 0, 1000, 10, 60, s => s.MinSignalMs, (s, v) => s.MinSignalMs = v, v => v + Loc.T(" мс"));
             AddIntRow(AdvancedVoiceRows, "Фильтр щелчков и уведомлений", "Доля времени со звуком за 0,7 с: отсекает редкие всплески Discord в пустом войсе. 0 — выключено.",

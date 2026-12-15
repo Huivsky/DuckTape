@@ -239,6 +239,7 @@ internal static class Program
     {
         var failures = RunVoiceGateTests();
         failures += RunTalkHoldTests();
+        failures += RunEchoGuardTests();
         failures += RunProcessMatchTests();
         failures += RunUserVolumeTests();
         failures += RunSettingsMigrationTests();
@@ -376,6 +377,97 @@ internal static class Program
             }
             failures += Check("20. TalkHold: короткий сигнал не создаёт длинный хвост", releasedAt is >= 850 and <= 1200,
                 "через " + releasedAt + " мс");
+        }
+
+        return failures;
+    }
+
+    private static int RunEchoGuardTests()
+    {
+        var failures = 0;
+        const int tick = 50;
+        const int leak = 40;
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        // 69. Музыка играет без приглушения: эхо 0,20 при пике цели 0,60 не голос,
+        // а речь 0,40 — заметно выше фона и проходит.
+        {
+            var guard = new EchoGuard();
+            var t = start;
+            var reading = default(EchoReading);
+            for (var i = 0; i < 20; i++, t = t.AddMilliseconds(tick))
+                reading = guard.Update(0.20, 0.60, 0, t, leak);
+            var threshold = Math.Max(4 / 100.0, reading.GatePeak);
+            failures += Check("69. EchoGuard: фон от музыки отсекает эхо и пропускает речь",
+                reading.GatePeak > 0.25 && reading.GatePeak < 0.31 && 0.20 < threshold && 0.40 >= threshold,
+                "порог " + Pct((float)threshold) + " при пике цели 60%");
+        }
+
+        // 70. Микрофонный режим и нулевая поправка не меняют обычный порог: целей/фона нет.
+        {
+            var guard = new EchoGuard();
+            var noTarget = guard.Update(0.03, 0, 0, start, leak);
+            var noLeak = guard.Update(0.03, 0.60, 0, start.AddMilliseconds(tick), 0);
+            failures += Check("70. EchoGuard: без целей и при поправке 0 порог прежний",
+                noTarget.GatePeak == 0 && noLeak.GatePeak == 0 &&
+                Math.Max(4 / 100.0, noTarget.GatePeak) == 4 / 100.0,
+                "фон " + Math.Round(noTarget.GatePeak * 100, 1) + "% / " + Math.Round(noLeak.GatePeak * 100, 1) + "%");
+        }
+
+        // 71. После duck цель просела 60% → 12%, источник 20% → 4%: это эхо, а не речь.
+        // Приглушение не должно держаться петлёй дольше секунды.
+        {
+            var guard = new EchoGuard();
+            var t = start;
+            for (var i = 0; i < 20; i++, t = t.AddMilliseconds(tick))
+                guard.Update(0.20, 0.60, 0, t, leak);
+            var detectedAt = -1;
+            for (var i = 1; i <= 30; i++)
+            {
+                t = t.AddMilliseconds(tick);
+                if (!guard.Update(0.04, 0.12, 1.0, t, leak).EchoDetected) continue;
+                detectedAt = i * tick;
+                break;
+            }
+            failures += Check("71. EchoGuard: просадка источника вместе с целью распознаётся как эхо",
+                detectedAt is >= 900 and <= 1300, "эхо через " + detectedAt + " мс");
+        }
+
+        // 72. Настоящая речь не проседает вместе с музыкой: duck продолжает держаться.
+        {
+            var guard = new EchoGuard();
+            var t = start;
+            for (var i = 0; i < 20; i++, t = t.AddMilliseconds(tick))
+                guard.Update(0.40, 0.60, 0, t, leak);
+            var falseEcho = false;
+            for (var i = 1; i <= 30; i++)
+            {
+                t = t.AddMilliseconds(tick);
+                if (guard.Update(0.40, 0.12, 1.0, t, leak).EchoDetected) falseEcho = true;
+            }
+            failures += Check("72. EchoGuard: речь на фоне приглушённой музыки не считается эхом",
+                !falseEcho, "источник остался 40%");
+        }
+
+        // 73. Фильтр эха включается/выключается, ограничивается диапазоном и входит в свои профили.
+        {
+            var s = new AppSettings { EchoLeakPercent = 500, EchoGuardEnabled = false };
+            s.Normalize();
+            var clone = s.Clone();
+            clone.EchoLeakPercent = 10;
+            clone.EchoGuardEnabled = true;
+            var preset = new AppSettings { EchoLeakPercent = 25, EchoGuardEnabled = false }.CaptureProfile("Эхо");
+            var applied = new AppSettings();
+            applied.ApplyPreset(preset);
+            var defaults = new AppSettings();
+            failures += Check("73. Settings: фильтр эха настраивается, ограничен, копируется и входит в профиль",
+                defaults.EchoGuardEnabled && s.EchoLeakPercent == 100 && !s.EchoGuardEnabled &&
+                clone.EchoLeakPercent == 10 && clone.EchoGuardEnabled &&
+                applied.EchoLeakPercent == 25 && !applied.EchoGuardEnabled,
+                "по умолчанию " + (defaults.EchoGuardEnabled ? "вкл" : "выкл") +
+                ", норма " + s.EchoLeakPercent + "%/" + (s.EchoGuardEnabled ? "вкл" : "выкл") +
+                ", копия " + clone.EchoLeakPercent + "%/" + (clone.EchoGuardEnabled ? "вкл" : "выкл") +
+                ", профиль " + applied.EchoLeakPercent + "%/" + (applied.EchoGuardEnabled ? "вкл" : "выкл"));
         }
 
         return failures;

@@ -43,10 +43,12 @@ public sealed class AudioDuckingEngine : IDisposable
     private DateTime _lastTick = DateTime.UtcNow;
     private readonly VoiceGate _voiceGate = new VoiceGate();
     private readonly TalkHold _talkHold = new TalkHold();
+    private readonly EchoGuard _echoGuard = new EchoGuard();
     private DateTime _forceDuckUntil = DateTime.MinValue;
     private bool _disposed;
     private bool _paused;
     private bool _isDucked;
+    private bool _duckHadStrongVoice;
     private double _duckAmount;
     private double _conversationPeakActivity;
     private bool _pendingRestoreLoaded;
@@ -311,7 +313,9 @@ public sealed class AudioDuckingEngine : IDisposable
             {
                 var sourcePeak = 0f;
                 var sourceFound = false;
+                var targetPeak = 0f;
                 var microphoneMode = settings.TriggerMode == TriggerMode.Microphone;
+                var echoEnabled = !microphoneMode && settings.EchoGuardEnabled && settings.EchoLeakPercent > 0;
                 if (microphoneMode)
                 {
                     try
@@ -338,8 +342,8 @@ public sealed class AudioDuckingEngine : IDisposable
                 var activeTargets = new List<CachedSession>();
                 var activeTargetKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-                // Частый тик читает COM-пик только у источника. Остальные пики и
-                // громкости читаются лишь для редкого UI-снапшота.
+                // Частый тик читает COM-пики источника и целей (пик целей нужен для фона эха).
+                // Остальные пики и громкости читаются лишь для редкого UI-снапшота.
                 foreach (var s in _sessions)
                 {
                     if (!microphoneMode && s.IsSource)
@@ -353,19 +357,55 @@ public sealed class AudioDuckingEngine : IDisposable
                     {
                         activeTargetKeys.Add(s.Key);
                         activeTargets.Add(s);
+                        // Фон эха считается по текущему пику музыки: он же нужен, когда
+                        // цель уже приглушена (пик цели снизился вместе с громкостью).
+                        if (echoEnabled)
+                        {
+                            var targetSessionPeak = SafePeak(s.Control);
+                            if (targetSessionPeak > targetPeak) targetPeak = targetSessionPeak;
+                        }
                     }
                 }
 
-                var rawAbove = sourceFound && sourcePeak * 100.0 >= settings.ThresholdPercent;
+                var forced = now <= _forceDuckUntil;
+
+                // Голосовые приложения (Discord, Telegram, TeamSpeak, Zoom и др.) возвращают
+                // в свою сессию ослабленный системный звук. Пока цели играют, ожидаемое эхо =
+                // пик цели × EchoLeakPercent; сигнал ниже этого фона — не голос.
+                // В микрофонном режиме и при выключенном фильтре фон целей не применяется.
+                var echo = default(EchoReading);
+                if (echoEnabled && activeTargets.Count > 0)
+                    echo = _echoGuard.Update(sourcePeak, targetPeak, _duckAmount, now, settings.EchoLeakPercent);
+                else
+                    _echoGuard.Reset();
+
+                var gateThreshold = Math.Max(settings.ThresholdPercent / 100.0, echo.GatePeak);
+                var rawAbove = sourceFound && sourcePeak >= gateThreshold;
+
+                // Если после начала duck источник просел вместе с целью и остался в полосе эха,
+                // это петля «музыка → эхо → приглушение». Сбрасываем ворота и удержание, чтобы
+                // музыка вернулась. После подтверждённой речи (пик заметно выше фона) отпускаем
+                // только при открытых воротах: паузы между фразами должен держать TalkHold.
                 // VoiceGate: MinSignalMs (непрерывность) + VoiceDutyPercent (доля за 0,7 с).
                 // Отсекает редкие короткие всплески Discord в пустом войсе.
                 var voiceNow = _voiceGate.Update(rawAbove, now, settings.MinSignalMs, settings.VoiceDutyPercent, settings.FirstPhraseDelayMs);
+                if (voiceNow && sourcePeak >= gateThreshold * 1.2)
+                    _duckHadStrongVoice = true; // подтверждённая речь заметно выше фона, её паузы держит TalkHold
+                var echoBreak = echo.EchoDetected && !forced && (voiceNow || !_duckHadStrongVoice);
+                if (echoBreak)
+                {
+                    _voiceGate.Reset();
+                    _talkHold.Reset();
+                    _conversationPeakActivity = 0;
+                    _duckHadStrongVoice = false;
+                    voiceNow = false;
+                }
+
                 // TalkHold: растягивает удержание, пока идёт разговор,
                 // чтобы короткие паузы между фразами не вызывали скачки громкости.
-                var held = _talkHold.Update(voiceNow, now, settings.HoldMs, settings.TalkHoldEnabled ? settings.TalkHoldMaxMs : 0);
+                var held = !echoBreak && _talkHold.Update(voiceNow, now, settings.HoldMs, settings.TalkHoldEnabled ? settings.TalkHoldMaxMs : 0);
                 if (voiceNow && _talkHold.Activity > _conversationPeakActivity)
                     _conversationPeakActivity = _talkHold.Activity;
-                var forced = now <= _forceDuckUntil;
                 var shouldDuck = settings.Enabled && !_paused && activeTargets.Count > 0 && ((sourceFound && held) || forced);
 
                 AdvanceDuckAmountLocked(shouldDuck, dtMs, settings);
@@ -462,6 +502,8 @@ public sealed class AudioDuckingEngine : IDisposable
     {
         _voiceGate.Reset();
         _talkHold.Reset();
+        _echoGuard.Reset();
+        _duckHadStrongVoice = false;
     }
 
     private void AdvanceDuckAmountLocked(bool shouldDuck, double dtMs, AppSettings settings)
@@ -488,6 +530,7 @@ public sealed class AudioDuckingEngine : IDisposable
         else if (_isDucked && before > 0 && _duckAmount <= 0.001)
         {
             _isDucked = false;
+            _duckHadStrongVoice = false;
             _conversationPeakActivity = 0;
         }
     }
