@@ -62,13 +62,17 @@ public partial class MainWindow
     private void DuckFader_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_loading) return;
-        var value = (int)Math.Round(e.NewValue);
+        // Ползунки уровня притягиваются к шагу 5 %, чтобы 20/35/50 выставлялись без «23,7 %».
+        var value = (int)Math.Clamp(Math.Round(e.NewValue / 5.0) * 5, 0, 100);
 
         _loading = true;
         try
         {
-            if (!ReferenceEquals(sender, DuckFaderSlider) && DuckFaderSlider != null) DuckFaderSlider.Value = value;
-            if (!ReferenceEquals(sender, StLevel) && StLevel != null) StLevel.Value = value;
+            // Притягиваем и сам ползунок: программное значение 37 должно стать 35,
+            // иначе бегунок Quick setup расходится с подписью и другими ползунками.
+            if (DuckFaderSlider != null && Math.Abs(DuckFaderSlider.Value - value) > 0.001) DuckFaderSlider.Value = value;
+            if (StLevel != null && Math.Abs(StLevel.Value - value) > 0.001) StLevel.Value = value;
+            if (PanelLevel != null && Math.Abs(PanelLevel.Value - value) > 0.001) PanelLevel.Value = value;
         }
         finally { _loading = false; }
 
@@ -87,6 +91,7 @@ public partial class MainWindow
         }
         if (StLevelOut != null) StLevelOut.Text = DuckLevelCaption(value);
         if (MusicTargetText != null) MusicTargetText.Text = DuckLevelCaption(value);
+        if (PanelLevelOut != null) PanelLevelOut.Text = DuckLevelCaption(value);
         if (LevelInput != null && !LevelInput.IsKeyboardFocused) LevelInput.Text = value.ToString(CultureInfo.InvariantCulture);
         SaveSetting(s => s.DuckLevelPercent = value);
     }
@@ -103,23 +108,25 @@ public partial class MainWindow
         {
             if (DuckFaderSlider != null) DuckFaderSlider.Value = value;
             if (StLevel != null) StLevel.Value = value;
+            if (PanelLevel != null) PanelLevel.Value = value;
         }
         finally { _loading = false; }
 
         if (StLevelOut != null) StLevelOut.Text = DuckLevelCaption(value);
         if (MusicTargetText != null) MusicTargetText.Text = DuckLevelCaption(value);
+        if (PanelLevelOut != null) PanelLevelOut.Text = DuckLevelCaption(value);
         SaveSetting(s => s.DuckLevelPercent = value);
     }
 
     private void Sens_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_loading) return;
-        var value = (int)Math.Round(e.NewValue);
+        var value = Math.Clamp((int)Math.Round(e.NewValue), 1, 50);
 
         _loading = true;
         try
         {
-            if (!ReferenceEquals(sender, PanelSens) && PanelSens != null) PanelSens.Value = value;
+            if (PanelSens != null && Math.Abs(PanelSens.Value - value) > 0.001) PanelSens.Value = value;
         }
         finally { _loading = false; }
 
@@ -355,6 +362,12 @@ public partial class MainWindow
         if (picker.ShowDialog() != true || string.IsNullOrWhiteSpace(picker.SelectedProcess)) return;
 
         var process = picker.SelectedProcess!;
+        if (AudioDuckingEngine.IsVoiceAppSource(_settingsStore.Current, process))
+        {
+            MessageBox.Show(Loc.T("Это приложение уже выбрано источником голоса. Уберите его из источников или выберите другое приложение для приглушения."),
+                "DuckTape", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
         if (!_settingsStore.Current.Targets.Any(t => AudioDuckingEngine.IsProcessMatch(process, t.Process)))
         {
             _settingsStore.Current.Targets.Add(new TargetRule { Process = process, Enabled = true });

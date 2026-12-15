@@ -177,6 +177,22 @@
                                     </Grid>
                                 </Border>
 
+                                <!-- похоже на самоприглушение, а фильтр эха выключен: предлагаем включить (EchoSuspected) -->
+                                <Border x:Name="EchoBanner" Visibility="Collapsed" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,14">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <Path Data="{StaticResource IconActivity}" Fill="{StaticResource Amber}" Stretch="Uniform" Width="18" Height="18" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
+                                            <TextBlock Text="Похоже, музыка приглушает сама себя" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            <TextBlock Text="Источник принимает музыку за голос. Фильтр эха не даст этому повториться." Style="{StaticResource Caption}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Content="Не сейчас" Style="{StaticResource GhostButton}" Padding="12,7" Margin="0,0,8,0" Click="EchoDismiss_Click" />
+                                            <Button Content="Включить фильтр" Style="{StaticResource PrimaryButton}" Padding="14,7" Click="EchoEnable_Click" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
                                 <!-- новое приложение со звуком: спрашиваем, а не добавляем молча (MaybeAutoAddTargets) -->
                                 <Border x:Name="AutoAddBanner" Visibility="Collapsed" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,14">
                                     <Grid>
@@ -278,6 +294,7 @@
                                                     <TextBlock Text="DUCK LEVEL" Style="{StaticResource Caption}" HorizontalAlignment="Center" FontSize="9" />
                                                     <Grid Height="92" Margin="0,6,0,2">
                                                         <Slider x:Name="DuckFaderSlider" Orientation="Vertical" Minimum="0" Maximum="100" Value="20"
+                                                                SmallChange="5" LargeChange="10" TickFrequency="5" IsSnapToTickEnabled="True" IsMoveToPointEnabled="True"
                                                                 HorizontalAlignment="Center" Height="88" ValueChanged="DuckFader_ValueChanged" />
                                                     </Grid>
                                                     <TextBlock x:Name="DuckFaderLabel" Text="20%" FontSize="14" FontWeight="Bold" Foreground="{StaticResource Amber}" HorizontalAlignment="Center" RenderTransformOrigin="0.5,0.5">
@@ -435,7 +452,7 @@
                                             <Grid>
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="154" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                                 <TextBlock Text="Насколько тише" Foreground="{StaticResource TextSoft}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                                <Slider x:Name="StLevel" Grid.Column="1" Minimum="0" Maximum="100" Value="20" VerticalAlignment="Center" Margin="12,0" ValueChanged="DuckFader_ValueChanged" />
+                                                <Slider x:Name="StLevel" Grid.Column="1" Minimum="0" Maximum="100" Value="20" VerticalAlignment="Center" Margin="12,0" SmallChange="5" LargeChange="10" TickFrequency="5" IsSnapToTickEnabled="True" IsMoveToPointEnabled="True" ValueChanged="DuckFader_ValueChanged" />
                                                 <StackPanel Grid.Column="2" Orientation="Horizontal">
     <TextBox x:Name="LevelInput" Width="64" TextAlignment="Right" ToolTip="Насколько тише" TextChanged="LevelInput_TextChanged" />
     <TextBlock Text="%" Margin="5,0" VerticalAlignment="Center" />
@@ -659,7 +676,7 @@
                                     <StackPanel>
                                         <TextBlock Text="Чувствительность к голосу" Style="{StaticResource SectionTitle}" />
                                         <TextBlock Text="Порог — пунктир на графике голоса. Тихая речь часто не доходит до 20% — тогда снизь порог." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,3,0,8" />
-                                        <Slider x:Name="PanelSens" Minimum="1" Maximum="50" Value="4" ValueChanged="Sens_ValueChanged" />
+                                        <Slider x:Name="PanelSens" Minimum="1" Maximum="50" Value="4" SmallChange="1" LargeChange="5" TickFrequency="1" IsSnapToTickEnabled="True" IsMoveToPointEnabled="True" ToolTip="Порог срабатывания, а не громкость приглушения." ValueChanged="Sens_ValueChanged" />
                                         <TextBlock x:Name="PanelSensOut" Text="Обычная" Foreground="{StaticResource Amber}" FontWeight="SemiBold" HorizontalAlignment="Right" />
                                         <!-- калибровка порога (MainWindow.Calibration.cs): 5 с тишины, 5 с голоса -->
                                         <Button x:Name="CalibrateButton" Content="Подобрать порог автоматически" Style="{StaticResource GhostButton}" Padding="10,6" Margin="0,8,0,0" HorizontalAlignment="Left" Click="Calibrate_Click" />
@@ -681,8 +698,9 @@
                                 <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                                     <StackPanel>
                                         <TextBlock Text="Насколько тише" Style="{StaticResource SectionTitle}" />
-                                        <Slider x:Name="PanelLevel" Minimum="0" Maximum="100" Margin="0,8" ValueChanged="DuckFader_ValueChanged" />
-                                        <TextBlock x:Name="PanelLevelOut" HorizontalAlignment="Right" Foreground="{StaticResource Amber}" />
+                                        <TextBlock Text="Громкость целей во время разговора." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,3,0,8" />
+                                        <Slider x:Name="PanelLevel" Minimum="0" Maximum="100" Margin="0,8" SmallChange="5" LargeChange="10" TickFrequency="5" IsSnapToTickEnabled="True" IsMoveToPointEnabled="True" ValueChanged="DuckFader_ValueChanged" />
+                                        <TextBlock x:Name="PanelLevelOut" HorizontalAlignment="Right" Foreground="{StaticResource Amber}" FontWeight="SemiBold" />
                                     </StackPanel>
                                 </Border>
                                 <Border Style="{StaticResource Card}" Margin="0,0,0,12">

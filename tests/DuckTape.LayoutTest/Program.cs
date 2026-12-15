@@ -40,6 +40,11 @@ internal static class Program
         var window = new MainWindow();
         if (size.Width < window.MinWidth || size.Height < window.MinHeight) return 3;
         window.ReloadFromSettings();
+        if (!CheckMirror(window))
+        {
+            Console.WriteLine("MIRROR FAIL: Quick setup level/sensitivity are not synchronized");
+            return 4;
+        }
         var root = (FrameworkElement)window.Content;
         var issues = 0;
         FrameworkElement Find(string id) => (FrameworkElement)window.FindName(id)
@@ -112,6 +117,42 @@ internal static class Program
             (text.TextTrimming == TextTrimming.None && need.Width > bounds.Width + tolerance))
             return $"need={need.Width:F1}x{need.Height:F1} available={bounds.Width:F1}x{bounds.Height:F1}";
         return null;
+    }
+
+    /// <summary>
+    /// Quick setup показывает те же настройки, что «Лента» и «Настройки»: уровень приглушения
+    /// и порог чувствительности обязаны совпадать во всех трёх ползунках и подписях.
+    /// </summary>
+    private static bool CheckMirror(MainWindow window)
+    {
+        var level = window.FindName("PanelLevel") as Slider;
+        var fader = window.FindName("DuckFaderSlider") as Slider;
+        var stLevel = window.FindName("StLevel") as Slider;
+        var levelOut = window.FindName("PanelLevelOut") as TextBlock;
+        var sens = window.FindName("PanelSens") as Slider;
+        var sensOut = window.FindName("PanelSensOut") as TextBlock;
+        if (level == null || fader == null || stLevel == null || levelOut == null || sens == null || sensOut == null)
+            return false;
+
+        App.Store.Current.DuckLevelDisplay = DuckLevelDisplay.LevelTo;
+        App.Store.Current.DuckLevelPercent = 35;
+        App.Store.Current.ThresholdPercent = 8;
+        window.ReloadFromSettings();
+        var ok = level.Value == 35 && fader.Value == 35 && stLevel.Value == 35 &&
+                 levelOut.Text.Contains("35", StringComparison.Ordinal) &&
+                 sens.Value == 8 && sensOut.Text.Contains("8", StringComparison.Ordinal);
+
+        // Пользователь/автоматизация выставили 37 — обработчик обязан притянуть к шагу 5.
+        level.Value = 37;
+        ok &= Math.Abs(level.Value - 35) < 0.001 &&
+              Math.Abs(fader.Value - 35) < 0.001 &&
+              Math.Abs(stLevel.Value - 35) < 0.001 &&
+              levelOut.Text.Contains("35", StringComparison.Ordinal);
+
+        // Возвращаем нейтральный уровень для проверок вёрстки.
+        App.Store.Current.DuckLevelPercent = 20;
+        window.ReloadFromSettings();
+        return ok;
     }
 
     private static void SelfTest()

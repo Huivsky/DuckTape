@@ -44,6 +44,8 @@ public sealed class AudioDuckingEngine : IDisposable
     private readonly VoiceGate _voiceGate = new VoiceGate();
     private readonly TalkHold _talkHold = new TalkHold();
     private readonly EchoGuard _echoGuard = new EchoGuard();
+    private readonly EchoGuard _echoHintGuard = new EchoGuard();
+    private bool _echoSuspected;
     private DateTime _forceDuckUntil = DateTime.MinValue;
     private bool _disposed;
     private bool _paused;
@@ -154,6 +156,11 @@ public sealed class AudioDuckingEngine : IDisposable
         lock (_gate)
         {
             ResetSignalGateLocked();
+            // Подсказка о самоприглушении считается заново после любой смены правил.
+            _echoHintGuard.Reset();
+            // Фильтр включён и реально работает — прошлое подозрение больше не показываем.
+            if (settings.EchoGuardEnabled && settings.EchoLeakPercent > 0)
+                _echoSuspected = false;
             // Роли кэшируются, поэтому при смене источника или целей пересчитываем их сразу.
             foreach (var s in _sessions) AssignRole(s, settings);
             // Пользователь поменял правила: прошлые «ручные» пометки больше ничего не значат.
@@ -316,6 +323,8 @@ public sealed class AudioDuckingEngine : IDisposable
                 var targetPeak = 0f;
                 var microphoneMode = settings.TriggerMode == TriggerMode.Microphone;
                 var echoEnabled = !microphoneMode && settings.EchoGuardEnabled && settings.EchoLeakPercent > 0;
+                // Для подсказки «включите фильтр» пик целей нужен и при выключенном фильтре.
+                var trackTargetPeak = !microphoneMode;
                 if (microphoneMode)
                 {
                     try
@@ -358,8 +367,9 @@ public sealed class AudioDuckingEngine : IDisposable
                         activeTargetKeys.Add(s.Key);
                         activeTargets.Add(s);
                         // Фон эха считается по текущему пику музыки: он же нужен, когда
-                        // цель уже приглушена (пик цели снизился вместе с громкостью).
-                        if (echoEnabled)
+                        // цель уже приглушена (пик цели снизился вместе с громкостью),
+                        // и когда фильтр выключен — для подсказки о самоприглушении.
+                        if (trackTargetPeak)
                         {
                             var targetSessionPeak = SafePeak(s.Control);
                             if (targetSessionPeak > targetPeak) targetPeak = targetSessionPeak;
@@ -378,6 +388,19 @@ public sealed class AudioDuckingEngine : IDisposable
                     echo = _echoGuard.Update(sourcePeak, targetPeak, _duckAmount, now, settings.EchoLeakPercent);
                 else
                     _echoGuard.Reset();
+
+                // Фильтр выключен (или поправка 0): тот же анализ работает только как подсказка.
+                // Он не меняет порог и не отпускает музыку — интерфейс сам предложит включить фильтр.
+                if (!microphoneMode && !echoEnabled && activeTargets.Count > 0)
+                {
+                    var hintLeak = settings.EchoLeakPercent > 0 ? settings.EchoLeakPercent : 40;
+                    if (_echoHintGuard.Update(sourcePeak, targetPeak, _duckAmount, now, hintLeak).EchoDetected)
+                        _echoSuspected = true;
+                }
+                else
+                {
+                    _echoHintGuard.Reset();
+                }
 
                 var gateThreshold = Math.Max(settings.ThresholdPercent / 100.0, echo.GatePeak);
                 var rawAbove = sourceFound && sourcePeak >= gateThreshold;
@@ -439,6 +462,7 @@ public sealed class AudioDuckingEngine : IDisposable
                         Paused = _paused,
                         DeviceName = _deviceName,
                         TargetLevelPercent = settings.DuckLevelPercent,
+                        EchoSuspected = _echoSuspected,
                         Sessions = infos
                     };
                 }
@@ -672,6 +696,7 @@ public sealed class AudioDuckingEngine : IDisposable
             Paused = _paused,
             DeviceName = _deviceName,
             TargetLevelPercent = settings.DuckLevelPercent,
+            EchoSuspected = _echoSuspected,
             Sessions = new List<SessionInfo>()
         };
     }

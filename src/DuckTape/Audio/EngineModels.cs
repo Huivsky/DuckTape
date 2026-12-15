@@ -47,5 +47,6 @@ public sealed class EngineSnapshot
     public bool Paused { get; set; }
     public string DeviceName { get; set; } = "";
     public int TargetLevelPercent { get; set; }
+    public bool EchoSuspected { get; set; }
     public List<SessionInfo> Sessions { get; set; } = new List<SessionInfo>();
 }

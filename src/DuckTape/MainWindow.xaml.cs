@@ -52,6 +52,7 @@ public partial class MainWindow : Window
     private string _tapeTargetsSignature = string.Empty;
     private bool _mascotDucked;
     private DateTime _musicSubFlashUntil = DateTime.MinValue;
+    private bool _echoSuggestionDismissed;
     private readonly SettingsMirror _mirror = new();
 
     public MainWindow()
@@ -92,6 +93,7 @@ public partial class MainWindow : Window
 
             // Регуляторы, продублированные на «Ленте», в Quick setup и в «Настройках», — одним вызовом (BindMirrors).
             _mirror.Refresh(s);
+            UpdateEchoBanner(_lastSnapshot);
 
             var sources = s.EffectiveSources;
             var first = sources.Count > 0 ? sources[0] : "Discord";
@@ -167,16 +169,21 @@ public partial class MainWindow : Window
         _mirror.Toggles(s => s.Enabled, MasterSwitch);
         _mirror.Add(s => SetMasterText(s.Enabled));
 
-        _mirror.Sliders(s => s.DuckLevelPercent, DuckFaderSlider, StLevel);
+        _mirror.Sliders(s => s.DuckLevelPercent, DuckFaderSlider, StLevel, PanelLevel);
         _mirror.Add(s =>
         {
             DuckFaderLabel.Text = s.DuckLevelPercent + "%";
             StLevelOut.Text = DuckLevelCaption(s.DuckLevelPercent);
             MusicTargetText.Text = DuckLevelCaption(s.DuckLevelPercent);
+            PanelLevelOut.Text = DuckLevelCaption(s.DuckLevelPercent);
         });
 
         _mirror.Sliders(s => s.ThresholdPercent, PanelSens);
-        _mirror.Add(s => SourceThresholdText.Text = Loc.T("порог ") + s.ThresholdPercent + "%");
+        _mirror.Add(s =>
+        {
+            SourceThresholdText.Text = Loc.T("порог ") + s.ThresholdPercent + "%";
+            SetSensLabels(s.ThresholdPercent);
+        });
 
         _mirror.Option(s => SpeedKey(s) == "fast", StSpeedFast, PanelSpeedFast);
         _mirror.Option(s => SpeedKey(s) == "soft", StSpeedSoft, PanelSpeedSoft);

@@ -470,6 +470,25 @@ internal static class Program
                 ", профиль " + applied.EchoLeakPercent + "%/" + (applied.EchoGuardEnabled ? "вкл" : "выкл"));
         }
 
+        // 74. Эхо до регулировки громкости: источник не проседает вместе с целью, но ещё
+        // до duck был в полосе эха музыки и остаётся в ней. Это петля, а не речь.
+        {
+            var guard = new EchoGuard();
+            var t = start;
+            for (var i = 0; i < 20; i++, t = t.AddMilliseconds(tick))
+                guard.Update(0.20, 0.60, 0, t, leak);
+            var detectedAt = -1;
+            for (var i = 1; i <= 40; i++)
+            {
+                t = t.AddMilliseconds(tick);
+                if (!guard.Update(0.20, 0.12, 1.0, t, leak).EchoDetected) continue;
+                detectedAt = i * tick;
+                break;
+            }
+            failures += Check("74. EchoGuard: эхо, не просевшее вместе с музыкой, тоже распознаётся",
+                detectedAt is >= 900 and <= 1500, "эхо через " + detectedAt + " мс");
+        }
+
         return failures;
     }
 

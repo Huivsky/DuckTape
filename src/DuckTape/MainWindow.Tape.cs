@@ -85,6 +85,7 @@ public partial class MainWindow
         UpdateDuckNode(snapshot.Speaking || ducking, peak01, ducking);
 
         SetMascot(snapshot);
+        UpdateEchoBanner(snapshot);
 
         var targetCount = snapshot.Sessions.Count(s => s.IsTarget);
         // Не перезаписывать подпись, если показываем флэш от восстановления.
@@ -361,6 +362,39 @@ public partial class MainWindow
     }
 
     private void EnableFromBanner_Click(object sender, RoutedEventArgs e) => MasterSwitch.IsChecked = true;
+
+    /// <summary>
+    /// Плашка «музыка приглушает сама себя»: движок заметил петлю эха, а фильтр выключен.
+    /// Показываем один раз за запуск; «Не сейчас» больше не возвращает её до перезапуска.
+    /// </summary>
+    private void UpdateEchoBanner(EngineSnapshot? snapshot)
+    {
+        if (EchoBanner == null) return;
+        var show = snapshot?.EchoSuspected == true &&
+                   _settingsStore.Current.Enabled &&
+                   !_settingsStore.Current.EchoGuardEnabled &&
+                   !_echoSuggestionDismissed;
+        EchoBanner.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void EchoEnable_Click(object sender, RoutedEventArgs e)
+    {
+        SaveSetting(s =>
+        {
+            s.EchoGuardEnabled = true;
+            if (s.EchoLeakPercent <= 0) s.EchoLeakPercent = 40;
+        });
+        _echoSuggestionDismissed = true;
+        UpdateEchoBanner(_lastSnapshot);
+        ReloadFromSettings();
+        FlashMusicSub(Loc.T("фильтр эха включён"));
+    }
+
+    private void EchoDismiss_Click(object sender, RoutedEventArgs e)
+    {
+        _echoSuggestionDismissed = true;
+        UpdateEchoBanner(_lastSnapshot);
+    }
 
     private void RenderSourceChips(IReadOnlyList<string> sources)
     {

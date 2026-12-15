@@ -31,11 +31,14 @@ public readonly record struct EchoReading(double GatePeak, bool EchoDetected);
 /// сессия голосового приложения показывает 10–50% пика цели, а на паузе — ноль. Без поправки этот
 /// фон проходит обычный порог и музыка приглушается сама от себя.
 ///
-/// Две защиты:
+/// Защиты:
 ///  1) фон от целей: ожидаемое эхо = пик цели × коэффициент (настройка <c>EchoLeakPercent</c>).
 ///     Сигнал источника должен быть заметно выше фона, иначе это не голос;
 ///  2) проверка при duck: если после начала приглушения пик источника просел вместе с пиком цели
-///     и остаётся в полосе ожидаемого эха, приглушение держится только эхом — движок его отпускает.
+///     и остаётся в полосе ожидаемого эха, приглушение держится только эхом — движок его отпускает;
+///  3) эхо, которое не проседает: некоторые приложения возвращают в свою сессию звук до регулировки
+///     громкости. Тогда источник остаётся на уровне эха, хотя цель уже приглушена. Если ещё до duck
+///     источник был в полосе эха музыки и не поднялся выше неё, это тоже петля, а не голос.
 /// </summary>
 public sealed class EchoGuard
 {
@@ -57,19 +60,28 @@ public sealed class EchoGuard
     /// <summary>Сколько эхо должно идти пропорционально цели, прежде чем считать это петлёй, мс.</summary>
     public const double EchoReleaseMs = 1000;
 
+    /// <summary>Медленное затухание запомненного уровня музыки: эхо может не успевать за duck.</summary>
+    public const double MusicReleaseMs = 1500;
+
+    /// <summary>Допуск полосы эха, снятой до начала приглушения.</summary>
+    public const double EchoBandFactor = 1.35;
+
     /// <summary>Приглушение меньше этой доли ещё не началось.</summary>
     public const double DuckThreshold = 0.05;
 
     private const double MinTargetPeak = 0.02;
     private const double MinSourcePeak = 0.01;
     private const double AudiblePeak = 0.005;
+    private const double EchoBandFloor = 0.01;
 
     private double _targetEnvelope;
     private double _sourceEnvelope;
+    private double _musicEnvelope;
     private DateTime? _lastAt;
     private bool _ducking;
     private double _preDuckTarget;
     private double _preDuckSource;
+    private bool _preDuckSourceInEchoBand;
     private double _echoMs;
 
     /// <summary>Сглаженный пик цели. Для диагностики и тестов.</summary>
@@ -85,10 +97,12 @@ public sealed class EchoGuard
     {
         _targetEnvelope = 0;
         _sourceEnvelope = 0;
+        _musicEnvelope = 0;
         _lastAt = null;
         _ducking = false;
         _preDuckTarget = 0;
         _preDuckSource = 0;
+        _preDuckSourceInEchoBand = false;
         _echoMs = 0;
     }
 
@@ -111,6 +125,7 @@ public sealed class EchoGuard
         targetPeak = Math.Clamp(targetPeak, 0, 1);
         _targetEnvelope = Follow(_targetEnvelope, targetPeak, dtMs, TargetReleaseMs);
         _sourceEnvelope = Follow(_sourceEnvelope, sourcePeak, dtMs, SourceReleaseMs);
+        _musicEnvelope = Follow(_musicEnvelope, targetPeak, dtMs, MusicReleaseMs);
 
         var leak = Math.Clamp(leakPercent, 0, 100) / 100.0;
         var expectedEcho = _targetEnvelope * leak;
@@ -126,8 +141,14 @@ public sealed class EchoGuard
         if (!_ducking)
         {
             _ducking = true;
-            _preDuckTarget = previousTarget;
+            // Запоминаем музыку до duck: у части приложений эхо не успевает просесть вместе
+            // с громкостью цели, и тогда сравнивать его с текущим (уже тихим) пиком нельзя.
+            _preDuckTarget = targetPeak >= MinTargetPeak ? Math.Max(previousTarget, _musicEnvelope) : previousTarget;
             _preDuckSource = previousSource;
+            var preDuckEcho = _preDuckTarget * leak;
+            _preDuckSourceInEchoBand = _preDuckTarget >= MinTargetPeak &&
+                                       _preDuckSource >= MinSourcePeak &&
+                                       _preDuckSource <= preDuckEcho * EchoBandFactor + EchoBandFloor;
             _echoMs = 0;
         }
 
@@ -140,10 +161,16 @@ public sealed class EchoGuard
         var audible = _sourceEnvelope >= AudiblePeak;
         var proportional = _sourceEnvelope > 0 &&
                            _sourceEnvelope <= expectedEcho * EchoRatioTolerance + 0.005;
+        // Эхо до регулировки громкости: источник ещё до duck был в полосе музыки и остаётся
+        // в полосе, снятой до приглушения. Если он поднялся выше — это уже голос.
+        var preDuckEchoBand = _preDuckTarget * leak * EchoBandFactor + EchoBandFloor;
+        var staysInMusicEcho = _preDuckSourceInEchoBand &&
+                               _sourceEnvelope > 0 &&
+                               _sourceEnvelope <= preDuckEchoBand;
 
-        if (targetDropped && sourceDropped && audible && proportional)
+        if (targetDropped && audible && ((sourceDropped && proportional) || staysInMusicEcho))
             _echoMs += dtMs;
-        else if (targetDropped && sourceDropped)
+        else if (targetDropped)
             _echoMs = Math.Max(0, _echoMs - dtMs * 2); // одиночный такт музыки не сбрасывает проверку
         else
             _echoMs = 0;

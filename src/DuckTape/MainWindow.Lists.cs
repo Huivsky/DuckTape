@@ -99,11 +99,12 @@ public partial class MainWindow
         var settings = _settingsStore.Current;
         var active = snapshot?.Sessions ?? _lastSnapshot?.Sessions ?? new List<SessionInfo>();
         var rules = settings.Targets.Where(t => t.Enabled)
-            .OrderByDescending(t => active.Any(s => AudioDuckingEngine.IsProcessMatch(s.Process, t.Process)))
+            .OrderByDescending(t => active.Any(s => s.IsTarget && AudioDuckingEngine.IsProcessMatch(s.Process, t.Process)))
             .ThenBy(t => t.Process).Take(5).ToList();
 
         // Заголовок карточки целей — как в макете: состояние списка или имя активной цели.
-        var liveNames = active.Where(s => settings.Targets.Any(t => t.Enabled && AudioDuckingEngine.IsProcessMatch(s.Process, t.Process)))
+        // Сессия-источник не считается целью, даже если её имя совпало с правилом.
+        var liveNames = active.Where(s => s.IsTarget && settings.Targets.Any(t => t.Enabled && AudioDuckingEngine.IsProcessMatch(s.Process, t.Process)))
             .Select(s => AppVisuals.DisplayName(s.Process)).Distinct().ToList();
         TapeTargetsTitle.Text = settings.Targets.Count == 0 ? Loc.T("Нет выбранных целей")
             : settings.Targets.Count(t => t.Enabled) == 0 ? Loc.T("Все цели выключены")
@@ -119,9 +120,12 @@ public partial class MainWindow
 
         var tapeSig = string.Join(";", rules.Select(r =>
         {
-            var l = active.FirstOrDefault(s => AudioDuckingEngine.IsProcessMatch(s.Process, r.Process));
+            // Сначала ищем настоящую цель: при широком шаблоне (*browser) источник
+            // не должен скрывать активную цель с тем же правилом.
+            var match = active.FirstOrDefault(s => s.IsTarget && AudioDuckingEngine.IsProcessMatch(s.Process, r.Process))
+                        ?? active.FirstOrDefault(s => AudioDuckingEngine.IsProcessMatch(s.Process, r.Process));
             // Громкость в подпись не кладём: она дёргается каждые 700 мс и ломает плавность.
-            return r.Process + "|" + (l != null ? 1 : 0) + "|" + (r.LevelPercent ?? settings.DuckLevelPercent);
+            return r.Process + "|" + (match == null ? 0 : match.IsTarget ? 1 : 2) + "|" + (r.LevelPercent ?? settings.DuckLevelPercent);
         }));
         if (tapeSig == _tapeTargetsSignature && TapeTargetsPanel.Children.Count > 0) return;
         _tapeTargetsSignature = tapeSig;
@@ -140,7 +144,10 @@ public partial class MainWindow
 
         foreach (var rule in rules)
         {
-            var live = active.FirstOrDefault(s => AudioDuckingEngine.IsProcessMatch(s.Process, rule.Process));
+            var matched = active.FirstOrDefault(s => s.IsTarget && AudioDuckingEngine.IsProcessMatch(s.Process, rule.Process))
+                          ?? active.FirstOrDefault(s => AudioDuckingEngine.IsProcessMatch(s.Process, rule.Process));
+            var live = matched != null && matched.IsTarget ? matched : null;
+            var sourceOverlap = matched != null && matched.IsSource;
             var row = new Grid { Margin = new Thickness(0, 4, 0, 4) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -163,10 +170,13 @@ public partial class MainWindow
 
             var state = new TextBlock
             {
-                Text = live != null ? (rule.LevelPercent ?? settings.DuckLevelPercent) + "%" : Loc.T("не играет"),
+                Text = live != null ? (rule.LevelPercent ?? settings.DuckLevelPercent) + "%"
+                    : sourceOverlap ? Loc.T("источник · не приглушается")
+                    : Loc.T("не играет"),
                 FontSize = 11,
                 VerticalAlignment = VerticalAlignment.Center,
-                Foreground = (Brush)FindResource(live != null ? "Good" : "TextDim")
+                Foreground = (Brush)FindResource(live != null ? "Good" : sourceOverlap ? "Amber" : "TextDim"),
+                ToolTip = sourceOverlap ? Loc.T("Это приложение — источник голоса, поэтому DuckTape его не приглушает.") : null
             };
             Grid.SetColumn(state, 2);
             row.Children.Add(state);
@@ -182,12 +192,13 @@ public partial class MainWindow
         foreach (var rule in settings.Targets.OrderBy(t => t.Process, StringComparer.OrdinalIgnoreCase))
         {
             var matches = active.Where(s => AudioDuckingEngine.IsProcessMatch(s.Process, rule.Process)).ToList();
-            var live = matches.FirstOrDefault();
+            var live = matches.FirstOrDefault(s => s.IsTarget);
+            var source = matches.FirstOrDefault(s => s.IsSource);
             sb.Append(rule.Process).Append('|')
               .Append(rule.Enabled ? '1' : '0').Append('|')
               .Append(rule.LevelPercent?.ToString(CultureInfo.InvariantCulture) ?? "-").Append('|')
-              .Append(live?.Process ?? "-").Append('|')
-              .Append(matches.Count > 0 ? 1 : 0).Append('|')
+              .Append(live?.Process ?? source?.Process ?? "-").Append('|')
+              .Append(live != null ? 1 : source != null ? 2 : 0).Append('|')
               .Append(live == null ? "-" : ((int)Math.Round(live.Volume * 20)).ToString(CultureInfo.InvariantCulture))
               .Append(';');
         }
@@ -243,7 +254,8 @@ public partial class MainWindow
         foreach (var rule in settings.Targets.OrderBy(t => t.Process, StringComparer.OrdinalIgnoreCase))
         {
             var matches = active.Where(s => AudioDuckingEngine.IsProcessMatch(s.Process, rule.Process)).ToList();
-            var live = matches.FirstOrDefault();
+            var live = matches.FirstOrDefault(s => s.IsTarget);
+            var sourceOverlap = matches.FirstOrDefault(s => s.IsSource);
             var showsWildcard = rule.Process.IndexOf('*') >= 0;
 
             var grid = new Grid { Margin = new Thickness(0, 3, 0, 3) };
@@ -259,16 +271,22 @@ public partial class MainWindow
 
             var names = new StackPanel { Margin = new Thickness(11, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
             names.Children.Add(new TextBlock { Text = AppVisuals.DisplayName(rule.Process), FontSize = 12, FontWeight = FontWeights.SemiBold });
-            var matchText = live != null
-                ? (matches.Count == 1
-                    ? string.Format(CultureInfo.InvariantCulture, Loc.T("совпало: {0}.exe · играет · {1:0}%"), live.Process, live.Volume * 100)
-                    : string.Format(CultureInfo.InvariantCulture, Loc.T("совпало: {0}.exe + ещё {1} · {2:0}%"), live.Process, matches.Count - 1, live.Volume * 100))
+            var targetMatches = matches.Where(s => s.IsTarget).ToList();
+            var shownLive = targetMatches.FirstOrDefault();
+            var matchText = shownLive != null
+                ? (targetMatches.Count == 1
+                    ? string.Format(CultureInfo.InvariantCulture, Loc.T("совпало: {0}.exe · играет · {1:0}%"), shownLive.Process, shownLive.Volume * 100)
+                    : string.Format(CultureInfo.InvariantCulture, Loc.T("совпало: {0}.exe + ещё {1} · {2:0}%"), shownLive.Process, targetMatches.Count - 1, shownLive.Volume * 100))
+                : sourceOverlap != null ? Loc.T("источник голоса · не приглушается")
                 : showsWildcard ? Loc.T("шаблон · сейчас совпадений нет") : rule.Process + Loc.T(".exe · не запущено");
             names.Children.Add(new TextBlock
             {
                 Text = matchText,
                 FontSize = 11,
-                Foreground = (Brush)FindResource(live != null ? "Good" : showsWildcard ? "Amber" : "TextDim")
+                Foreground = (Brush)FindResource(shownLive != null ? "Good" : sourceOverlap != null || showsWildcard ? "Amber" : "TextDim"),
+                ToolTip = sourceOverlap != null && shownLive == null
+                    ? Loc.T("Это приложение — источник голоса, поэтому DuckTape его не приглушает.")
+                    : null
             });
             Grid.SetColumn(names, 1);
             grid.Children.Add(names);

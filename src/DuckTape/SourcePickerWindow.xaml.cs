@@ -113,6 +113,9 @@ public partial class SourcePickerWindow : Window
         var current = "";
         var sessions = (_snapshot?.Sessions ?? new List<SessionInfo>())
             .Where(s => !string.IsNullOrWhiteSpace(s.Process))
+            // Источник не может быть целью: движок его не приглушает. В списке целей
+            // не показываем такие сессии, чтобы не предлагать неработающее правило.
+            .Where(s => _mode != PickerMode.Target || !s.IsSource)
             .GroupBy(s => s.Process, StringComparer.OrdinalIgnoreCase)
             .Select(g => g.OrderByDescending(x => x.Peak).First())
             .OrderByDescending(s => s.IsSource)
@@ -123,9 +126,13 @@ public partial class SourcePickerWindow : Window
         LiveList.Children.Clear();
         if (sessions.Count == 0)
         {
+            var sourcesOnly = _mode == PickerMode.Target &&
+                              (_snapshot?.Sessions ?? new List<SessionInfo>()).Any(s => s.IsSource);
             LiveList.Children.Add(new TextBlock
             {
-                Text = Loc.T("Сейчас Windows не видит ни одной аудиосессии. Запустите приложение, и оно появится здесь."),
+                Text = sourcesOnly
+                    ? Loc.T("Все звучащие приложения уже источники голоса — их нельзя выбрать целью.")
+                    : Loc.T("Сейчас Windows не видит ни одной аудиосессии. Запустите приложение, и оно появится здесь."),
                 Foreground = (Brush)FindResource("TextDim"),
                 FontSize = 12,
                 TextWrapping = TextWrapping.Wrap
