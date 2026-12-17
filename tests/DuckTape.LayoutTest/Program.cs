@@ -45,6 +45,9 @@ internal static class Program
             Console.WriteLine("MIRROR FAIL: Quick setup level/sensitivity are not synchronized");
             return 4;
         }
+        // Включаем предел громкости, чтобы проверить и вторую строку ползунка у целей.
+        App.Store.Current.VolumeLimitEnabled = true;
+        window.ReloadFromSettings();
         var root = (FrameworkElement)window.Content;
         var issues = 0;
         FrameworkElement Find(string id) => (FrameworkElement)window.FindName(id)
@@ -142,12 +145,21 @@ internal static class Program
                  levelOut.Text.Contains("35", StringComparison.Ordinal) &&
                  sens.Value == 8 && sensOut.Text.Contains("8", StringComparison.Ordinal);
 
-        // Пользователь/автоматизация выставили 37 — обработчик обязан притянуть к шагу 5.
+        // Программная установка (загрузка сохранённого «37 %») не притягивается к 5 %.
         level.Value = 37;
-        ok &= Math.Abs(level.Value - 35) < 0.001 &&
-              Math.Abs(fader.Value - 35) < 0.001 &&
-              Math.Abs(stLevel.Value - 35) < 0.001 &&
-              levelOut.Text.Contains("35", StringComparison.Ordinal);
+        ok &= Math.Abs(level.Value - 37) < 0.001 &&
+              Math.Abs(fader.Value - 37) < 0.001 &&
+              Math.Abs(stLevel.Value - 37) < 0.001 &&
+              levelOut.Text.Contains("37", StringComparison.Ordinal);
+
+        // Перетаскивание мышью даёт любое целое, а круглые 5 % притягивают к себе; Shift — без притяжения.
+        ok &= SliderMath.SnapLevel(37, fine: false) == 37 &&
+              SliderMath.SnapLevel(37, fine: true) == 37 &&
+              SliderMath.SnapLevel(24.6, fine: false) == 25 &&
+              SliderMath.SnapLevel(34.6, fine: false) == 35 &&
+              SliderMath.SnapLevel(22.4, fine: false) == 22 &&
+              SliderMath.SnapValue(1010, 100, fine: false, 0, 3000) == 1000 &&
+              SliderMath.SnapValue(1040, 100, fine: false, 0, 3000) == 1040;
 
         // Возвращаем нейтральный уровень для проверок вёрстки.
         App.Store.Current.DuckLevelPercent = 20;

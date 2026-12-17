@@ -47,7 +47,7 @@ public partial class MainWindow
         _calibrationVoice.Clear();
         _calibrationPhase = CalibrationPhase.Silence;
         _calibrationStepStart = DateTime.UtcNow;
-        CalibrationBox.Visibility = Visibility.Visible;
+        HintReveal.SetVisible(CalibrationBox, true);
         CalibrateButton.IsEnabled = false;
         CalibrationClose.Content = Loc.T("Отмена");
         if (_calibrationTimer == null)
@@ -135,7 +135,7 @@ public partial class MainWindow
         if (_calibrationPhase != CalibrationPhase.None) Log.Info("calibration", "cancelled");
         _calibrationPhase = CalibrationPhase.None;
         _calibrationTimer?.Stop();
-        CalibrationBox.Visibility = Visibility.Collapsed;
+        HintReveal.SetVisible(CalibrationBox, false);
         CalibrateButton.IsEnabled = true;
     }
 

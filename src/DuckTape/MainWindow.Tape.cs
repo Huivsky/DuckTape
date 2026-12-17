@@ -65,21 +65,26 @@ public partial class MainWindow
         var ducking = snapshot.DuckAmount > 0.05;
         var peak01 = Math.Clamp(snapshot.SourcePeak, 0, 1);
         var peakPercent = peak01 * 100.0;
+        var mirrored = snapshot.SourceMirrorsTarget;
 
-        SourcePeakText.Text = peakPercent.ToString("0", CultureInfo.InvariantCulture) + "%";
-        SourcePeakText.Foreground = (Brush)FindResource(snapshot.Speaking ? "Amber" : "TextDim");
+        SourcePeakText.Text = mirrored ? Loc.T("эхо") : peakPercent.ToString("0", CultureInfo.InvariantCulture) + "%";
+        SourcePeakText.Foreground = (Brush)FindResource(snapshot.Speaking && !mirrored ? "Amber" : "TextDim");
 
-        var musicVol = 100 - snapshot.DuckAmount * (100 - snapshot.TargetLevelPercent);
-        musicVol = Math.Clamp(musicVol, snapshot.TargetLevelPercent, 100);
+        // На главной показываем реальную верхнюю громкость целей: предел — это не только
+        // приглушение, поэтому без duck при включённом пределе уже не 100%, а предел.
+        var tapeSettings = _settingsStore.Current;
+        var idlePercent = (double)AudioDuckingEngine.EffectiveIdleVolumePercent(tapeSettings);
+        var musicVol = AudioDuckingEngine.DisplayMusicVolume(tapeSettings, snapshot.DuckAmount, snapshot.TargetLevelPercent);
         MusicVolumeText.Text = musicVol.ToString("0", CultureInfo.InvariantCulture) + "%";
 
         // Осциллограммы — реальные пики: источник — голос (пунктир — порог), цели — самая громкая из целей;
-        // пока идёт приглушение, пунктир у целей показывает, до какой громкости они убавлены.
+        // пока идёт приглушение или действует предел, пунктир у целей показывает их потолок громкости.
         SourceWave.Threshold = WaveformView.Scale(_settingsStore.Current.ThresholdPercent / 100.0);
-        SourceWave.Push(peak01);
-        CollectCalibrationSample(peak01);
+        // Скопированный музыкой сигнал источника — эхо, а не голос: не рисуем его как речь.
+        SourceWave.Push(mirrored ? 0 : peak01);
+        CollectCalibrationSample(mirrored ? 0 : peak01);
         var targetPeak = snapshot.Sessions.Where(s => s.IsTarget).Select(s => (double)s.Peak).DefaultIfEmpty(0).Max();
-        TargetWave.Ceiling = ducking ? WaveformView.Scale(musicVol / 100.0) : double.NaN;
+        TargetWave.Ceiling = ducking || idlePercent < 99.5 ? WaveformView.Scale(musicVol / 100.0) : double.NaN;
         TargetWave.Push(targetPeak);
 
         UpdateDuckNode(snapshot.Speaking || ducking, peak01, ducking);
@@ -87,16 +92,14 @@ public partial class MainWindow
         SetMascot(snapshot);
         UpdateEchoBanner(snapshot);
 
-        var targetCount = snapshot.Sessions.Count(s => s.IsTarget);
+        // Подпись под именем цели — как у источников: сколько целей выбрано.
         // Не перезаписывать подпись, если показываем флэш от восстановления.
         if (DateTime.UtcNow >= _musicSubFlashUntil)
         {
-            MusicSubText.Text = targetCount switch
-            {
-                0 => Loc.T("целей не слышно"),
-                1 => AppVisuals.DisplayName(snapshot.Sessions.First(s => s.IsTarget).Process),
-                _ => targetCount + Loc.T(" приложения в эфире")
-            };
+            var liveTargets = snapshot.Sessions.Where(s => s.IsTarget)
+                .Select(s => AppVisuals.DisplayName(s.Process)).Distinct().ToList();
+            MusicSubText.Text = TargetsCaption(_settingsStore.Current.Targets.Count);
+            MusicSubText.ToolTip = liveTargets.Count > 0 ? string.Join(", ", liveTargets) : null;
         }
 
         DeviceLabel.Text = string.IsNullOrWhiteSpace(snapshot.DeviceName)
@@ -352,13 +355,13 @@ public partial class MainWindow
         if (MasterLabel != null) MasterLabel.Text = on ? Loc.T("Работает") : Loc.T("Выключен");
         if (MasterSub != null) MasterSub.Text = on ? Loc.T("Выключить") : Loc.T("Включить");
         if (DisabledBanner == null) return;
-        if (on) { DisabledBanner.Visibility = Visibility.Collapsed; return; }
+        if (on) { HintReveal.SetVisible(DisabledBanner, false); return; }
         // Баннер различает «выключен» и «выключен и настраивать нечего»: без активных целей включать нечего.
         var hasTargets = _settingsStore.Current.Targets.Any(t => t.Enabled);
         if (BannerSubtitle != null) BannerSubtitle.Text = hasTargets
             ? Loc.T("Музыка не приглушается, пока его не включить.")
             : Loc.T("Сначала добавьте приложения со звуком — без них приглушать нечего.");
-        DisabledBanner.Visibility = Visibility.Visible;
+        HintReveal.SetVisible(DisabledBanner, true);
     }
 
     private void EnableFromBanner_Click(object sender, RoutedEventArgs e) => MasterSwitch.IsChecked = true;
@@ -374,7 +377,7 @@ public partial class MainWindow
                    _settingsStore.Current.Enabled &&
                    !_settingsStore.Current.EchoGuardEnabled &&
                    !_echoSuggestionDismissed;
-        EchoBanner.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        HintReveal.SetVisible(EchoBanner, show);
     }
 
     private void EchoEnable_Click(object sender, RoutedEventArgs e)

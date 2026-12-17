@@ -5,7 +5,7 @@
         MinHeight="480" MinWidth="560"
         Icon="pack://application:,,,/Assets/DuckTape.ico"
         ShowInTaskbar="False"
-        Background="{StaticResource Bg}"
+        Background="Transparent"
         WindowStartupLocation="CenterOwner"
         WindowStyle="None" AllowsTransparency="True"
         ResizeMode="NoResize">
@@ -17,7 +17,7 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <Border x:Name="PickerTitleBar" Grid.Row="0" Background="{StaticResource PanelSoft}" CornerRadius="16,16,0,0" Padding="20,18" MouseLeftButtonDown="PickerTitleBar_MouseLeftButtonDown">
+            <Border x:Name="PickerTitleBar" Grid.Row="0" Background="{StaticResource PanelSoft}" CornerRadius="15,15,0,0" Padding="20,18" MouseLeftButtonDown="PickerTitleBar_MouseLeftButtonDown">
                 <Grid>
                     <StackPanel>
                         <TextBlock x:Name="TitleText" Text="Откуда слушать голос?" FontSize="22" FontWeight="Bold" />

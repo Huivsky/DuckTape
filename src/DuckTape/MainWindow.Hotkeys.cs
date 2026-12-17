@@ -55,7 +55,7 @@ public partial class MainWindow
         HotkeyAction.ForceDuck => Loc.T("Приглушить на 10 секунд"),
         HotkeyAction.RestoreVolume => Loc.T("Вернуть громкость"),
         HotkeyAction.OpenWindow => Loc.T("Открыть DuckTape"),
-        HotkeyAction.ToggleMicrophoneMode => Loc.T("Микрофонный режим"),
+        HotkeyAction.ToggleMicrophoneMode => Loc.T("Учитывать микрофон"),
         _ => action.ToString()
     };
 

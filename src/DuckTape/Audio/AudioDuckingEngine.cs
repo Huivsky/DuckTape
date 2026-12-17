@@ -62,6 +62,7 @@ public sealed class AudioDuckingEngine : IDisposable
     private EngineStatus _lastSnapshotStatus = (EngineStatus)(-1);
     private volatile bool _uiVisible;
     private int _peakPeriodMs = ActivePeriodMs;
+    private bool _volumeLimitWasEnabled;
 
     private const int ActivePeriodMs = 50;       // идёт приглушение или ручной duck
     private const int SourceIdlePeriodMs = 100;  // источник найден, но тишина
@@ -92,6 +93,7 @@ public sealed class AudioDuckingEngine : IDisposable
         _settingsStore = settingsStore;
         _outputDeviceSetting = settingsStore.Current.OutputDeviceId ?? "";
         _microphoneDeviceSetting = settingsStore.Current.MicrophoneDeviceId ?? "";
+        _volumeLimitWasEnabled = settingsStore.Current.VolumeLimitEnabled;
         _settingsStore.Changed += OnSettingsChanged;
     }
 
@@ -167,11 +169,18 @@ public sealed class AudioDuckingEngine : IDisposable
             ClearUserOverridesLocked();
             _lastSnapshotSentAt = DateTime.MinValue;
 
+            // Выключили предел громкости: вернуть запомненные исходные уровни. Если сейчас
+            // идёт приглушение, базу нужно вернуть после него — переносим её в точку восстановления.
+            if (_volumeLimitWasEnabled && !settings.VolumeLimitEnabled)
+                ReleaseVolumeLimitsLocked(keepDuckedForRestore: true);
+            _volumeLimitWasEnabled = settings.VolumeLimitEnabled;
+
             // Сменилось устройство вывода: сначала вернуть громкость сессиям старого устройства,
             // потом переспросить устройство на ближайшем обновлении списка сессий.
             if (!string.Equals(_outputDeviceSetting, settings.OutputDeviceId ?? "", StringComparison.OrdinalIgnoreCase))
             {
                 _outputDeviceSetting = settings.OutputDeviceId ?? "";
+                ReleaseVolumeLimitsLocked(keepDuckedForRestore: true);
                 ApplyOriginalVolumesLocked();
                 _originalVolumes.Clear();
                 _lastRestoreSignature = "";
@@ -321,17 +330,20 @@ public sealed class AudioDuckingEngine : IDisposable
                 var sourcePeak = 0f;
                 var sourceFound = false;
                 var targetPeak = 0f;
-                var microphoneMode = settings.TriggerMode == TriggerMode.Microphone;
-                var echoEnabled = !microphoneMode && settings.EchoGuardEnabled && settings.EchoLeakPercent > 0;
+                var microphoneOnly = settings.TriggerMode == TriggerMode.Microphone;
+                var microphoneEnabled = microphoneOnly || settings.MicrophoneWithSources;
+                var echoEnabled = !microphoneOnly && settings.EchoGuardEnabled && settings.EchoLeakPercent > 0;
                 // Для подсказки «включите фильтр» пик целей нужен и при выключенном фильтре.
-                var trackTargetPeak = !microphoneMode;
-                if (microphoneMode)
+                var trackTargetPeak = !microphoneOnly;
+                var microphonePeak = 0f;
+                var microphoneFound = false;
+                if (microphoneEnabled)
                 {
                     try
                     {
                         var microphone = GetCaptureDevice();
-                        sourceFound = true;
-                        sourcePeak = microphone.AudioMeterInformation.MasterPeakValue;
+                        microphoneFound = true;
+                        microphonePeak = microphone.AudioMeterInformation.MasterPeakValue;
                         if (_microphoneFailing)
                         {
                             _microphoneFailing = false;
@@ -355,7 +367,7 @@ public sealed class AudioDuckingEngine : IDisposable
                 // Остальные пики и громкости читаются лишь для редкого UI-снапшота.
                 foreach (var s in _sessions)
                 {
-                    if (!microphoneMode && s.IsSource)
+                    if (!microphoneOnly && s.IsSource)
                     {
                         sourceFound = true;
                         var peak = SafePeak(s.Control);
@@ -378,11 +390,18 @@ public sealed class AudioDuckingEngine : IDisposable
                 }
 
                 var forced = now <= _forceDuckUntil;
+                // Микрофон вместе с источниками: ворота открывает либо голос из приложений,
+                // либо собственный голос. Эхо-фильтр и зеркало считаются только по приложениям,
+                // чтобы микрофон никогда не принимался за эхо музыки.
+                var signalFound = sourceFound || microphoneFound;
+                var microphoneAbove = microphoneEnabled && microphoneFound &&
+                                      microphonePeak >= settings.ThresholdPercent / 100.0;
+                var displayPeak = Math.Max(sourcePeak, microphonePeak);
 
                 // Голосовые приложения (Discord, Telegram, TeamSpeak, Zoom и др.) возвращают
                 // в свою сессию ослабленный системный звук. Пока цели играют, ожидаемое эхо =
                 // пик цели × EchoLeakPercent; сигнал ниже этого фона — не голос.
-                // В микрофонном режиме и при выключенном фильтре фон целей не применяется.
+                // В режиме «только микрофон» и при выключенном фильтре фон целей не применяется.
                 var echo = default(EchoReading);
                 if (echoEnabled && activeTargets.Count > 0)
                     echo = _echoGuard.Update(sourcePeak, targetPeak, _duckAmount, now, settings.EchoLeakPercent);
@@ -391,19 +410,21 @@ public sealed class AudioDuckingEngine : IDisposable
 
                 // Фильтр выключен (или поправка 0): тот же анализ работает только как подсказка.
                 // Он не меняет порог и не отпускает музыку — интерфейс сам предложит включить фильтр.
-                if (!microphoneMode && !echoEnabled && activeTargets.Count > 0)
+                if (!microphoneOnly && !echoEnabled && activeTargets.Count > 0)
                 {
                     var hintLeak = settings.EchoLeakPercent > 0 ? settings.EchoLeakPercent : 40;
-                    if (_echoHintGuard.Update(sourcePeak, targetPeak, _duckAmount, now, hintLeak).EchoDetected)
-                        _echoSuspected = true;
+                    var hint = _echoHintGuard.Update(sourcePeak, targetPeak, _duckAmount, now, hintLeak);
+                    if (hint.EchoDetected || hint.MirrorsTarget) _echoSuspected = true;
                 }
                 else
                 {
                     _echoHintGuard.Reset();
                 }
 
-                var gateThreshold = Math.Max(settings.ThresholdPercent / 100.0, echo.GatePeak);
-                var rawAbove = sourceFound && sourcePeak >= gateThreshold;
+                var mirrorGate = echo.MirrorsTarget ? echo.MirrorGatePeak : 0;
+                var gateThreshold = Math.Max(settings.ThresholdPercent / 100.0, Math.Max(echo.GatePeak, mirrorGate));
+                var sourceAbove = sourceFound && sourcePeak >= gateThreshold;
+                var rawAbove = sourceAbove || microphoneAbove;
 
                 // Если после начала duck источник просел вместе с целью и остался в полосе эха,
                 // это петля «музыка → эхо → приглушение». Сбрасываем ворота и удержание, чтобы
@@ -412,9 +433,15 @@ public sealed class AudioDuckingEngine : IDisposable
                 // VoiceGate: MinSignalMs (непрерывность) + VoiceDutyPercent (доля за 0,7 с).
                 // Отсекает редкие короткие всплески Discord в пустом войсе.
                 var voiceNow = _voiceGate.Update(rawAbove, now, settings.MinSignalMs, settings.VoiceDutyPercent, settings.FirstPhraseDelayMs);
-                if (voiceNow && sourcePeak >= gateThreshold * 1.2)
+                if (voiceNow &&
+                    (sourceAbove && sourcePeak >= gateThreshold * 1.2 ||
+                     microphoneAbove && microphonePeak >= settings.ThresholdPercent / 100.0 * 1.2))
                     _duckHadStrongVoice = true; // подтверждённая речь заметно выше фона, её паузы держит TalkHold
-                var echoBreak = echo.EchoDetected && !forced && (voiceNow || !_duckHadStrongVoice);
+                // Эхо и зеркало относятся только к приложениям: если говорит микрофон,
+                // приглушение не должно отпускаться «эхом».
+                var echoBreak = !microphoneAbove &&
+                                (echo.EchoDetected && !forced && (voiceNow || !_duckHadStrongVoice) ||
+                                 echo.MirrorsTarget && !voiceNow && !_duckHadStrongVoice);
                 if (echoBreak)
                 {
                     _voiceGate.Reset();
@@ -429,7 +456,7 @@ public sealed class AudioDuckingEngine : IDisposable
                 var held = !echoBreak && _talkHold.Update(voiceNow, now, settings.HoldMs, settings.TalkHoldEnabled ? settings.TalkHoldMaxMs : 0);
                 if (voiceNow && _talkHold.Activity > _conversationPeakActivity)
                     _conversationPeakActivity = _talkHold.Activity;
-                var shouldDuck = settings.Enabled && !_paused && activeTargets.Count > 0 && ((sourceFound && held) || forced);
+                var shouldDuck = settings.Enabled && !_paused && activeTargets.Count > 0 && ((signalFound && held) || forced);
 
                 AdvanceDuckAmountLocked(shouldDuck, dtMs, settings);
                 ApplyVolumesLocked(activeTargets, activeTargetKeys, settings);
@@ -438,7 +465,7 @@ public sealed class AudioDuckingEngine : IDisposable
                     ? EngineStatus.Off
                     : shouldDuck || _duckAmount > 0.01
                         ? EngineStatus.Ducking
-                        : sourceFound ? EngineStatus.Listening : EngineStatus.SourceMissing;
+                        : signalFound ? EngineStatus.Listening : EngineStatus.SourceMissing;
 
                 // В трее большая часть CPU уходит в COM-опрос пиков. 50 мс нужны только
                 // во время самой сглаживающей рампы громкости. В установившемся состоянии —
@@ -447,7 +474,7 @@ public sealed class AudioDuckingEngine : IDisposable
                 var ramping = (shouldDuck && _duckAmount < 0.999) || (!shouldDuck && _duckAmount > 0.001);
                 var nextPeriod = ramping
                     ? ActivePeriodMs
-                    : sourceFound || shouldDuck ? SourceIdlePeriodMs : MissingPeriodMs;
+                    : signalFound || shouldDuck ? SourceIdlePeriodMs : MissingPeriodMs;
                 SetPeakPeriodLocked(nextPeriod);
 
                 if (ShouldPublishSnapshotLocked(status, now))
@@ -456,7 +483,8 @@ public sealed class AudioDuckingEngine : IDisposable
                     snapshot = new EngineSnapshot
                     {
                         Status = status,
-                        SourcePeak = sourcePeak,
+                        SourcePeak = displayPeak,
+                        SourceMirrorsTarget = echo.MirrorsTarget && !microphoneAbove,
                         DuckAmount = _duckAmount,
                         Speaking = held || forced,
                         Paused = _paused,
@@ -573,6 +601,8 @@ public sealed class AudioDuckingEngine : IDisposable
             // Приглушение закончилось: снова можно управлять теми сессиями,
             // громкость которых пользователь менял руками во время разговора.
             ClearUserOverridesLocked();
+            ApplyVolumeLimitsLocked(targets, activeKeys, settings);
+            UpdateRestorePointLocked();
             return;
         }
 
@@ -592,6 +622,12 @@ public sealed class AudioDuckingEngine : IDisposable
                     s.UserOverride = true;
                     s.LastAppliedVolume = float.NaN;
                     _originalVolumes.Remove(s.Key);
+                    // Ручное значение становится новой базой и для предела громкости.
+                    if (s.LimitApplied)
+                    {
+                        s.LimitApplied = false;
+                        s.LimitOriginal = float.NaN;
+                    }
                     Log.Info("audio.user-volume", s.ProcessName + ": громкость изменена вручную, не трогаю до конца приглушения");
                     continue;
                 }
@@ -606,6 +642,8 @@ public sealed class AudioDuckingEngine : IDisposable
                 var absoluteTarget = Math.Clamp(targetPercent / 100f, 0f, 1f);
                 var target = Math.Min(original, absoluteTarget);
                 var newVolume = Math.Clamp((float)(original + (target - original) * _duckAmount), 0f, 1f);
+                // Во время приглушения итоговая громкость тоже не поднимается выше предела.
+                newVolume = ApplyVolumeLimit(newVolume, EffectiveVolumeLimit(s.Rule, settings));
                 if (float.IsNaN(s.LastAppliedVolume) || Math.Abs(s.LastAppliedVolume - newVolume) >= 0.002f)
                 {
                     s.Control.SimpleAudioVolume.Volume = newVolume;
@@ -618,12 +656,196 @@ public sealed class AudioDuckingEngine : IDisposable
         var stale = _originalVolumes.Keys.Where(k => !activeKeys.Contains(k)).ToList();
         foreach (var k in stale) _originalVolumes.Remove(k);
 
-        var signature = string.Join("|", _originalVolumes.OrderBy(p => p.Key).Select(p => p.Key + "=" + p.Value.ToString("R", CultureInfo.InvariantCulture)));
-        if (!string.Equals(signature, _lastRestoreSignature, StringComparison.Ordinal))
+        UpdateRestorePointLocked();
+    }
+
+    /// <summary>Эффективный предел громкости цели: 1.0 — без ограничения. Свой предел важнее общего.</summary>
+    public static double EffectiveVolumeLimit(TargetRule? rule, AppSettings settings)
+    {
+        if (settings == null || !settings.VolumeLimitEnabled) return 1.0;
+        var percent = rule?.LimitPercent ?? settings.VolumeLimitPercent;
+        return Math.Clamp(percent, 0, 100) / 100.0;
+    }
+
+    /// <summary>Ограничивает громкость сверху и никогда не поднимает её выше текущей.</summary>
+    public static float ApplyVolumeLimit(float current, double limit)
+    {
+        var value = Math.Clamp(current, 0f, 1f);
+        var cap = (float)Math.Clamp(limit, 0.0, 1.0);
+        return Math.Min(value, cap);
+    }
+
+    /// <summary>Верхняя громкость целей без приглушения с учётом предела (для подписи на «Ленте»).</summary>
+    public static int EffectiveIdleVolumePercent(AppSettings settings)
+    {
+        if (settings == null || !settings.VolumeLimitEnabled) return 100;
+        var enabled = (settings.Targets ?? new List<TargetRule>()).Where(t => t.Enabled).ToList();
+        var cap = enabled.Count > 0
+            ? enabled.Min(t => t.LimitPercent ?? settings.VolumeLimitPercent)
+            : settings.VolumeLimitPercent;
+        return Math.Clamp(cap, 0, 100);
+    }
+
+    /// <summary>Громкость музыки на «Ленте»: плавный переход от предела к цели приглушения.</summary>
+    public static double DisplayMusicVolume(AppSettings settings, double duckAmount, int targetLevelPercent)
+    {
+        var idle = (double)EffectiveIdleVolumePercent(settings);
+        var ducked = Math.Min(Math.Clamp(targetLevelPercent, 0, 100), idle);
+        var amount = Math.Clamp(duckAmount, 0.0, 1.0);
+        return Math.Clamp(idle - amount * (idle - ducked), ducked, idle);
+    }
+
+    // Проход предела громкости вне приглушения: опускает цели выше предела и запоминает
+    // их исходную громкость, чтобы вернуть её при выключении предела или выходе.
+    private void ApplyVolumeLimitsLocked(List<CachedSession> targets, HashSet<string> activeKeys, AppSettings settings)
+    {
+        foreach (var s in _sessions)
         {
-            _lastRestoreSignature = signature;
-            SettingsStore.WriteRestorePoint(_originalVolumes);
+            if (!settings.VolumeLimitEnabled || !s.IsTarget || !activeKeys.Contains(s.Key))
+            {
+                RestoreLimitForSessionLocked(s);
+                continue;
+            }
+
+            try
+            {
+                var current = s.Control.SimpleAudioVolume.Volume;
+                var limit = EffectiveVolumeLimit(s.Rule, settings);
+
+                // Пользователь подвинул громкость, пока действовал предел. Его новое значение —
+                // база: понижение ниже предела не трогаем, а подъём выше предела снова ограничиваем.
+                if (s.LimitApplied &&
+                    IsUserVolumeChange(s.LastAppliedVolume, current, settings.ManualChangePercent / 100f))
+                {
+                    s.LimitOriginal = Math.Clamp(current, 0f, 1f);
+                    s.LimitApplied = false;
+                    s.LastAppliedVolume = current;
+                }
+
+                if (!s.LimitApplied)
+                {
+                    if (current > limit)
+                    {
+                        s.LimitOriginal = current;
+                        var limited = ApplyVolumeLimit(current, limit);
+                        if (float.IsNaN(s.LastAppliedVolume) || Math.Abs(s.LastAppliedVolume - limited) >= 0.002f ||
+                            Math.Abs(current - limited) >= 0.002f)
+                        {
+                            s.Control.SimpleAudioVolume.Volume = limited;
+                            s.LastAppliedVolume = limited;
+                        }
+                        s.LimitApplied = true;
+                    }
+                    else
+                    {
+                        // Предел не опускал эту сессию — восстанавливать нечего.
+                        s.LimitOriginal = float.NaN;
+                        if (float.IsNaN(s.LastAppliedVolume)) s.LastAppliedVolume = current;
+                    }
+                    continue;
+                }
+
+                // Предел уже опустил громкость. Держим её на min(исходная, предел): если предел
+                // подняли, возвращаем часть громкости, а если он больше исходной — отпускаем совсем.
+                if (float.IsNaN(s.LimitOriginal))
+                {
+                    s.LimitApplied = false;
+                    s.LastAppliedVolume = current;
+                    continue;
+                }
+                var wanted = Math.Min(s.LimitOriginal, (float)limit);
+                if (wanted >= s.LimitOriginal - 0.0001f)
+                {
+                    if (Math.Abs(current - s.LimitOriginal) >= 0.002f)
+                        s.Control.SimpleAudioVolume.Volume = Math.Clamp(s.LimitOriginal, 0f, 1f);
+                    s.LastAppliedVolume = s.LimitOriginal;
+                    s.LimitApplied = false;
+                    s.LimitOriginal = float.NaN;
+                }
+                else if (Math.Abs(current - wanted) >= 0.002f)
+                {
+                    s.Control.SimpleAudioVolume.Volume = wanted;
+                    s.LastAppliedVolume = wanted;
+                }
+                else
+                {
+                    // Освежаем запись после восстановления duck (там LastAppliedVolume сбрасывается),
+                    // чтобы следующее ручное изменение снова распознавалось.
+                    s.LastAppliedVolume = wanted;
+                }
+            }
+            catch (Exception ex) { Log.Warn("audio.apply-limit", ex); }
         }
+    }
+
+    private void RestoreLimitForSessionLocked(CachedSession s)
+    {
+        if (!s.LimitApplied)
+        {
+            s.LimitOriginal = float.NaN;
+            return;
+        }
+        try
+        {
+            if (!float.IsNaN(s.LimitOriginal))
+                s.Control.SimpleAudioVolume.Volume = Math.Clamp(s.LimitOriginal, 0f, 1f);
+        }
+        catch (Exception ex) { Log.Warn("audio.restore-limit", ex); }
+        s.LastAppliedVolume = float.NaN;
+        s.LimitApplied = false;
+        s.LimitOriginal = float.NaN;
+    }
+
+    /// <summary>
+    /// Возвращает исходные уровни, опущенные пределом. При активном приглушении база
+    /// переносится в точку восстановления duck, чтобы вернуть её после отпускания.
+    /// </summary>
+    private void ReleaseVolumeLimitsLocked(bool keepDuckedForRestore)
+    {
+        foreach (var s in _sessions)
+        {
+            if (!s.LimitApplied)
+            {
+                s.LimitOriginal = float.NaN;
+                continue;
+            }
+            if (keepDuckedForRestore && _originalVolumes.ContainsKey(s.Key) && !float.IsNaN(s.LimitOriginal) && !s.UserOverride)
+            {
+                _originalVolumes[s.Key] = s.LimitOriginal;
+            }
+            else
+            {
+                try
+                {
+                    if (!s.UserOverride && !float.IsNaN(s.LimitOriginal))
+                        s.Control.SimpleAudioVolume.Volume = Math.Clamp(s.LimitOriginal, 0f, 1f);
+                }
+                catch (Exception ex) { Log.Warn("audio.restore-limit", ex); }
+                s.LastAppliedVolume = float.NaN;
+            }
+            s.LimitApplied = false;
+            s.LimitOriginal = float.NaN;
+        }
+    }
+
+    // Точка аварийного восстановления хранит исходную громкость до приглушения и предела:
+    // после перезапуска движок вернёт базу и заново применит активные правила.
+    private void UpdateRestorePointLocked()
+    {
+        var point = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+        foreach (var s in _sessions)
+        {
+            var hasDuck = _originalVolumes.TryGetValue(s.Key, out var duckOriginal);
+            var hasLimit = s.LimitApplied && !float.IsNaN(s.LimitOriginal);
+            if (!hasDuck && !hasLimit) continue;
+            point[s.Key] = hasDuck && hasLimit ? s.LimitOriginal : hasDuck ? duckOriginal : s.LimitOriginal;
+        }
+
+        var signature = string.Join("|", point.OrderBy(p => p.Key).Select(p => p.Key + "=" + p.Value.ToString("R", CultureInfo.InvariantCulture)));
+        if (string.Equals(signature, _lastRestoreSignature, StringComparison.Ordinal)) return;
+        _lastRestoreSignature = signature;
+        if (point.Count > 0) SettingsStore.WriteRestorePoint(point);
+        else SettingsStore.ClearRestorePoint();
     }
 
     /// <summary>
@@ -883,6 +1105,7 @@ public sealed class AudioDuckingEngine : IDisposable
             _disposed = true;
             _peakTimer?.Dispose(); _peakTimer = null;
             _sessionTimer?.Dispose(); _sessionTimer = null;
+            ReleaseVolumeLimitsLocked(keepDuckedForRestore: true);
             ApplyOriginalVolumesLocked();
             SettingsStore.ClearRestorePoint();
             _knownSessions.Clear();
@@ -910,6 +1133,12 @@ public sealed class AudioDuckingEngine : IDisposable
 
         /// <summary>Пользователь сам менял громкость во время приглушения — не трогаем до отпускания.</summary>
         public bool UserOverride { get; set; }
+
+        /// <summary>Исходная громкость до применения предела; NaN — предел сейчас ничего не опускал.</summary>
+        public float LimitOriginal { get; set; } = float.NaN;
+
+        /// <summary>Громкость опущена пределом и должна быть возвращена при его выключении.</summary>
+        public bool LimitApplied { get; set; }
 
         public CachedSession(AudioSessionControl control, uint pid, string processName)
         {

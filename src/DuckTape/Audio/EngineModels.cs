@@ -42,6 +42,7 @@ public sealed class EngineSnapshot
 {
     public EngineStatus Status { get; set; }
     public double SourcePeak { get; set; }
+    public bool SourceMirrorsTarget { get; set; }
     public double DuckAmount { get; set; }
     public bool Speaking { get; set; }
     public bool Paused { get; set; }

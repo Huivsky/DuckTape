@@ -19,8 +19,8 @@ using System;
 
 namespace DuckTape.Audio;
 
-/// <summary>Оценка эха на одном тике: порог сигнала и признак зацикленного приглушения.</summary>
-public readonly record struct EchoReading(double GatePeak, bool EchoDetected);
+/// <summary>Оценка эха на одном тике: порог сигнала, признак зацикленного приглушения и зеркало музыки.</summary>
+public readonly record struct EchoReading(double GatePeak, bool EchoDetected, double MirrorGatePeak, bool MirrorsTarget);
 
 /// <summary>
 /// Отделяет эхо музыки в сессии голосового приложения от настоящей речи. Чистая логика без COM
@@ -69,6 +69,22 @@ public sealed class EchoGuard
     /// <summary>Приглушение меньше этой доли ещё не началось.</summary>
     public const double DuckThreshold = 0.05;
 
+    /// <summary>Сколько источник должен выглядеть копией музыки, чтобы считать его зеркалом.</summary>
+    public const double MirrorEqHoldMs = 150;
+
+    /// <summary>Сколько должно держаться стабильное отношение источник/музыка для зеркала.</summary>
+    public const double MirrorRatioHoldMs = 600;
+
+    /// <summary>Допуск «источник почти равен музыке» для быстрого зеркала.</summary>
+    public const double MirrorEqTolerance = 0.08;
+
+    /// <summary>Допуск стабильности отношения источник/музыка.</summary>
+    public const double MirrorRatioTolerance = 0.18;
+
+    /// <summary>Отношение источник/музыка вне этих границ — не эхо.</summary>
+    public const double MirrorMinRatio = 0.05;
+    public const double MirrorMaxRatio = 3.0;
+
     private const double MinTargetPeak = 0.02;
     private const double MinSourcePeak = 0.01;
     private const double AudiblePeak = 0.005;
@@ -83,6 +99,11 @@ public sealed class EchoGuard
     private double _preDuckSource;
     private bool _preDuckSourceInEchoBand;
     private double _echoMs;
+    private double _mirrorEqMs;
+    private double _mirrorRatioMs;
+    private double _mirrorRatio;
+    private double _mirrorTargetMin;
+    private double _mirrorTargetMax;
 
     /// <summary>Сглаженный пик цели. Для диагностики и тестов.</summary>
     public double TargetEnvelope => _targetEnvelope;
@@ -104,6 +125,11 @@ public sealed class EchoGuard
         _preDuckSource = 0;
         _preDuckSourceInEchoBand = false;
         _echoMs = 0;
+        _mirrorEqMs = 0;
+        _mirrorRatioMs = 0;
+        _mirrorRatio = 0;
+        _mirrorTargetMin = 0;
+        _mirrorTargetMax = 0;
     }
 
     /// <summary>
@@ -130,12 +156,16 @@ public sealed class EchoGuard
         var leak = Math.Clamp(leakPercent, 0, 100) / 100.0;
         var expectedEcho = _targetEnvelope * leak;
         var gatePeak = Math.Min(1.0, expectedEcho * Headroom);
+        var mirrorsTarget = UpdateMirror(dtMs);
+        var mirrorGatePeak = mirrorsTarget
+            ? Math.Min(1.0, _mirrorRatio * _musicEnvelope * Headroom + EchoBandFloor)
+            : 0;
 
         if (duckAmount <= DuckThreshold)
         {
             _ducking = false;
             _echoMs = 0;
-            return new EchoReading(gatePeak, false);
+            return new EchoReading(gatePeak, false, mirrorGatePeak, mirrorsTarget);
         }
 
         if (!_ducking)
@@ -175,7 +205,66 @@ public sealed class EchoGuard
         else
             _echoMs = 0;
 
-        return new EchoReading(gatePeak, _echoMs >= EchoReleaseMs);
+        return new EchoReading(gatePeak, _echoMs >= EchoReleaseMs, mirrorGatePeak, mirrorsTarget);
+    }
+
+    /// <summary>
+    /// Замечает источник, который повторяет музыку: равный пик или стабильное отношение.
+    /// Это ловит эхо громче/тише цели и не путает его с голосом поверх музыки.
+    /// </summary>
+    private bool UpdateMirror(double dtMs)
+    {
+        var music = _musicEnvelope;
+        var both = music >= MinTargetPeak && _sourceEnvelope >= MinSourcePeak;
+        var equal = both &&
+                    Math.Abs(_sourceEnvelope - music) <= Math.Max(0.015, music * MirrorEqTolerance);
+        _mirrorEqMs = equal ? _mirrorEqMs + dtMs : Math.Max(0, _mirrorEqMs - dtMs * 2);
+
+        var stable = false;
+        if (both)
+        {
+            var ratio = _sourceEnvelope / Math.Max(music, 0.000001);
+            if (ratio is >= MirrorMinRatio and <= MirrorMaxRatio)
+            {
+                if (_mirrorRatio <= 0) _mirrorRatio = ratio;
+                var relative = Math.Abs(ratio - _mirrorRatio) / Math.Max(_mirrorRatio, 0.001);
+                if (relative <= MirrorRatioTolerance)
+                {
+                    if (_mirrorRatioMs <= 0)
+                    {
+                        _mirrorTargetMin = music;
+                        _mirrorTargetMax = music;
+                    }
+                    else
+                    {
+                        _mirrorTargetMin = Math.Min(_mirrorTargetMin, music);
+                        _mirrorTargetMax = Math.Max(_mirrorTargetMax, music);
+                    }
+                    _mirrorRatioMs += dtMs;
+                    _mirrorRatio += (ratio - _mirrorRatio) * Math.Min(1, dtMs / 500.0);
+                    // Постоянный ровный сигнал может быть и голосом: зеркало по отношению
+                    // засчитываем только когда музыка заметно меняется, как настоящая.
+                    stable = _mirrorRatioMs >= MirrorRatioHoldMs &&
+                             _mirrorTargetMax - _mirrorTargetMin >= 0.05;
+                }
+                else
+                {
+                    _mirrorRatioMs = Math.Max(0, _mirrorRatioMs - dtMs * 2);
+                    _mirrorRatio += (ratio - _mirrorRatio) * Math.Min(1, dtMs / 2000.0);
+                }
+            }
+            else
+            {
+                _mirrorRatioMs = Math.Max(0, _mirrorRatioMs - dtMs * 2);
+            }
+        }
+        else
+        {
+            _mirrorRatioMs = Math.Max(0, _mirrorRatioMs - dtMs * 2);
+        }
+
+        if (!both && _mirrorRatioMs <= 0) _mirrorRatio = 0;
+        return _mirrorEqMs >= MirrorEqHoldMs || stable;
     }
 
     private static double Follow(double previous, double value, double dtMs, double releaseMs)

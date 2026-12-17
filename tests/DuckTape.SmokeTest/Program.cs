@@ -240,6 +240,7 @@ internal static class Program
         var failures = RunVoiceGateTests();
         failures += RunTalkHoldTests();
         failures += RunEchoGuardTests();
+        failures += RunSliderMathTests();
         failures += RunProcessMatchTests();
         failures += RunUserVolumeTests();
         failures += RunSettingsMigrationTests();
@@ -250,6 +251,7 @@ internal static class Program
         failures += RunIconTests();
         failures += RunHotkeyModelTests();
         failures += RunSettingsV4Tests();
+        failures += RunVolumeLimitTests();
         failures += RunLocalizationCoverageTests();
         return failures;
     }
@@ -489,7 +491,63 @@ internal static class Program
                 detectedAt is >= 900 and <= 1500, "эхо через " + detectedAt + " мс");
         }
 
+        // 75. Источник повторяет музыку 1:1 — это эхо, а не голос.
+        {
+            var guard = new EchoGuard();
+            var t = start;
+            var reading = default(EchoReading);
+            for (var i = 0; i < 10; i++, t = t.AddMilliseconds(tick))
+                reading = guard.Update(0.60, 0.60, 0, t, 100);
+            failures += Check("75. EchoGuard: источник 1:1 с музыкой — зеркало, а не голос",
+                reading.MirrorsTarget && reading.MirrorGatePeak > 0.65,
+                "зеркало " + (reading.MirrorsTarget ? "да" : "нет") +
+                ", порог " + Pct((float)reading.MirrorGatePeak));
+        }
+
+        // 76. Ровный голос поверх ровной музыки — не зеркало: отношение стабильно,
+        // но музыка не меняется, значит это может быть настоящая речь.
+        {
+            var guard = new EchoGuard();
+            var t = start;
+            var reading = default(EchoReading);
+            for (var i = 0; i < 30; i++, t = t.AddMilliseconds(tick))
+                reading = guard.Update(0.85, 0.60, 0, t, 100);
+            failures += Check("76. EchoGuard: ровный голос поверх ровной музыки не считается эхом",
+                !reading.MirrorsTarget, "источник 85% при музыке 60%");
+        }
+
+        // 77. Копия громче музыки, но музыка меняется — тоже зеркало.
+        {
+            var guard = new EchoGuard();
+            var t = start;
+            var reading = default(EchoReading);
+            for (var i = 0; i < 24; i++, t = t.AddMilliseconds(tick))
+            {
+                var music = 0.40 + i * 0.012;
+                reading = guard.Update(music * 1.3, music, 0, t, 100);
+            }
+            failures += Check("77. EchoGuard: копия громче музыки распознаётся по стабильному отношению",
+                reading.MirrorsTarget && reading.MirrorGatePeak > 0.9,
+                "зеркало " + (reading.MirrorsTarget ? "да" : "нет") +
+                ", порог " + Pct((float)reading.MirrorGatePeak));
+        }
+
         return failures;
+    }
+
+    /// <summary>Ползунки: любое целое доступно, круглые значения притягиваются магнитом.</summary>
+    private static int RunSliderMathTests()
+    {
+        return Check("78. Ползунки: любое целое, круглые притягиваются",
+            SliderMath.SnapLevel(37, fine: false) == 37 &&
+            SliderMath.SnapLevel(37, fine: true) == 37 &&
+            SliderMath.SnapLevel(24.6, fine: false) == 25 &&
+            SliderMath.SnapLevel(34.6, fine: false) == 35 &&
+            SliderMath.SnapLevel(22.4, fine: false) == 22 &&
+            SliderMath.SnapLevel(24.6, fine: true) == 25 &&
+            SliderMath.SnapValue(1010, 100, fine: false, 0, 3000) == 1000 &&
+            SliderMath.SnapValue(1040, 100, fine: false, 0, 3000) == 1040,
+            "37 → 37 / 24,6 → 25 / 34,6 → 35 / 22,4 → 22 / 1010 шаг 100 → 1000 / 1040 → 1040");
     }
 
     private static int RunProcessMatchTests()
@@ -566,11 +624,19 @@ internal static class Program
         s.Targets.Add(new TargetRule { Process = "cs2", LevelPercent = 60 });
 
         s.TriggerMode = TriggerMode.VoiceApps;
+        s.MicrophoneWithSources = false;
         failures += Check("32. Mode: в обычном режиме Discord — источник",
             AudioDuckingEngine.IsVoiceAppSource(s, "Discord"), "Discord.exe");
+        s.MicrophoneWithSources = true;
+        failures += Check("33. Mode: микрофон вместе с источниками не отменяет Discord как источник",
+            AudioDuckingEngine.IsVoiceAppSource(s, "Discord"), "Discord.exe + микрофон");
         s.TriggerMode = TriggerMode.Microphone;
-        failures += Check("33. Mode: в микрофонном режиме приложения не источники",
+        failures += Check("33a. Mode: режим «только микрофон» игнорирует приложения",
             !AudioDuckingEngine.IsVoiceAppSource(s, "Discord"), "Discord не считается голосом");
+        var legacyMic = new AppSettings { TriggerMode = TriggerMode.Microphone };
+        legacyMic.Normalize();
+        failures += Check("33b. Mode: старые настройки «только микрофон» получают включённый микрофон",
+            legacyMic.MicrophoneWithSources, "MicrophoneWithSources=true");
 
         failures += Check("34. Единый список музыки и игр",
             AudioDuckingEngine.FindTargetRule(s, "Spotify") != null &&
@@ -949,6 +1015,81 @@ internal static class Program
                    && AppSettings.HasDefaultHotkeys(hkUser) && !AppSettings.HasDefaultHotkeys(new List<HotkeyBinding>());
         failures += Check("58. Стандартные горячие клавиши: корректны, не дублируются и не трогают свои клавиши", hkOk,
             "стандартных " + hkDefaults.Count + " (корректны " + hkValid + "), добавлено " + hkAddedFirst + "/" + hkAddedAgain + ", своя цела " + hkUserKept + ", пауза " + hkPause);
+        return failures;
+    }
+
+    private static int RunVolumeLimitTests()
+    {
+        var failures = 0;
+
+        // Предел — только верхняя граница: выключенный не ограничивает, включённый берёт общий
+        // уровень, свой предел цели важнее общего, а громкость ниже предела не поднимается.
+        var off = new AppSettings { VolumeLimitEnabled = false, VolumeLimitPercent = 60 };
+        var shared = new AppSettings { VolumeLimitEnabled = true, VolumeLimitPercent = 80 };
+        var ownLow = new TargetRule { Process = "Spotify", LimitPercent = 35 };
+        var ownHigh = new TargetRule { Process = "Spotify", LimitPercent = 95 };
+        var limits = Math.Abs(AudioDuckingEngine.EffectiveVolumeLimit(null, off) - 1.0) < 0.0001
+                     && Math.Abs(AudioDuckingEngine.EffectiveVolumeLimit(ownLow, off) - 1.0) < 0.0001
+                     && Math.Abs(AudioDuckingEngine.EffectiveVolumeLimit(null, shared) - 0.80) < 0.0001
+                     && Math.Abs(AudioDuckingEngine.EffectiveVolumeLimit(ownLow, shared) - 0.35) < 0.0001
+                     && Math.Abs(AudioDuckingEngine.EffectiveVolumeLimit(ownHigh, shared) - 0.95) < 0.0001;
+        var cap = Math.Abs(AudioDuckingEngine.ApplyVolumeLimit(0.9f, 0.8) - 0.8f) < 0.0001f
+                  && Math.Abs(AudioDuckingEngine.ApplyVolumeLimit(0.5f, 0.8) - 0.5f) < 0.0001f
+                  && Math.Abs(AudioDuckingEngine.ApplyVolumeLimit(1.2f, 0.8) - 0.8f) < 0.0001f
+                  && Math.Abs(AudioDuckingEngine.ApplyVolumeLimit(0.3f, 1.0) - 0.3f) < 0.0001f;
+        failures += Check("79. Предел громкости: только опускает, свой предел важнее общего", limits && cap,
+            "выкл " + AudioDuckingEngine.EffectiveVolumeLimit(null, off) + ", общий " +
+            AudioDuckingEngine.EffectiveVolumeLimit(null, shared) + ", свой " + AudioDuckingEngine.EffectiveVolumeLimit(ownLow, shared));
+
+        // Настройки предела: мусор ограничивается 10–100, копия независима, профиль переносит
+        // предел, а старый файл без полей получает выключенный предел и 80 %.
+        var raw = new AppSettings
+        {
+            VolumeLimitEnabled = true,
+            VolumeLimitPercent = 5,
+            Targets = new List<TargetRule> { new() { Process = "Spotify", LimitPercent = 999 }, new() { Process = "chrome", LimitPercent = 1 } }
+        };
+        raw.Normalize();
+        var copy = raw.Clone();
+        copy.Targets[0].LimitPercent = 50;
+        var normOk = raw.VolumeLimitPercent == 10
+                     && raw.Targets[0].LimitPercent == 100 && raw.Targets[1].LimitPercent == 10
+                     && raw.Targets[0].LimitPercent == 100 && copy.Targets[0].LimitPercent == 50;
+        raw.VolumeLimitPercent = 55;
+        raw.Targets[0].LimitPercent = 40;
+        var profile = raw.CaptureProfile("Тихо", includeApps: true);
+        raw.CustomProfiles.Add(profile);
+        raw.VolumeLimitPercent = 90;
+        raw.VolumeLimitEnabled = false;
+        raw.Targets[0].LimitPercent = 70;
+        raw.ApplyProfile("Тихо");
+        var profileOk = raw.VolumeLimitEnabled && raw.VolumeLimitPercent == 55 && raw.Targets[0].LimitPercent == 40;
+        var legacy = System.Text.Json.JsonSerializer.Deserialize<AppSettings>("{\"SettingsVersion\":6}")!;
+        var defaultOk = !legacy.VolumeLimitEnabled && legacy.VolumeLimitPercent == 80;
+        failures += Check("80. Настройки предела: диапазон, копия, профиль и старый файл", normOk && profileOk && defaultOk,
+            "норма " + normOk + ", профиль " + profileOk + ", по умолчанию " + defaultOk + " (" + legacy.VolumeLimitPercent + "%)");
+
+        // Главная показывает предел без приглушения и плавный переход к цели; свой предел цели
+        // учитывается, а при duck ниже предела остаётся цель.
+        var displaySettings = new AppSettings
+        {
+            VolumeLimitEnabled = true,
+            VolumeLimitPercent = 60,
+            DuckLevelPercent = 20,
+            Targets = new List<TargetRule> { new() { Process = "Spotify", Enabled = true }, new() { Process = "chrome", Enabled = true, LimitPercent = 40 } }
+        };
+        var shownIdle = AudioDuckingEngine.DisplayMusicVolume(displaySettings, 0, 20);
+        var shownMid = AudioDuckingEngine.DisplayMusicVolume(displaySettings, 0.5, 20);
+        var shownDuck = AudioDuckingEngine.DisplayMusicVolume(displaySettings, 1, 20);
+        var oneTarget = new AppSettings
+        {
+            VolumeLimitEnabled = true, VolumeLimitPercent = 60, DuckLevelPercent = 90,
+            Targets = new List<TargetRule> { new() { Process = "Spotify", Enabled = true } }
+        };
+        var shownCap = AudioDuckingEngine.DisplayMusicVolume(oneTarget, 1, 90);
+        var displayOk = shownIdle == 40 && Math.Abs(shownMid - 30) < 0.001 && shownDuck == 20 && shownCap == 60;
+        failures += Check("81. Главная: показывает предел вместо 100% и не уходит выше него при duck", displayOk,
+            "idle " + shownIdle + "%, середина " + shownMid + "%, duck " + shownDuck + "%, цель выше предела " + shownCap + "%");
         return failures;
     }
 

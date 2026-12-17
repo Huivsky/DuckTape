@@ -126,9 +126,19 @@ public sealed class WaveformView : FrameworkElement
         var hasCeiling = !double.IsNaN(_ceiling);
 
         dc.PushOpacityMask(FadeMask);
+        var len = _ring.Length;
         for (var i = 0; i < count; i++)
         {
-            var v = _ring[(_head - (count - 1 - i) + _ring.Length) % _ring.Length];
+            var idx = (_head - (count - 1 - i) + len) % len;
+            var v = _ring[idx];
+            // Лёгкое сглаживание по соседям: огибающая читается мягче, одиночные иглы не дёргаются.
+            // Крайние столбики не трогаем, чтобы не подмешать устаревшее значение из кольца.
+            if (i > 0 && i < count - 1)
+            {
+                var before = _ring[(idx - 1 + len) % len];
+                var after = _ring[(idx + 1) % len];
+                v = (before + v * 2 + after) * 0.25;
+            }
             var bh = Math.Max(2, v * half * 2);
             var rect = new Rect(x0 + i * period, mid - bh / 2, BarWidth, bh);
             if (hasCeiling && v > _ceiling)
@@ -253,11 +263,13 @@ public sealed class WaveformView : FrameworkElement
 
     private static Brush CreateFadeMask()
     {
-        // старые столбики у левого края плавно гаснут
+        // Новые столбики рождаются справа: там альфа плавно нарастает, а слева история
+        // остаётся полностью непрозрачной.
         var mask = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
-        mask.GradientStops.Add(new GradientStop(Color.FromArgb(0x20, 0, 0, 0), 0));
-        mask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0, 0, 0), 0.3));
-        mask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0, 0, 0), 1));
+        mask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0, 0, 0), 0));
+        mask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0, 0, 0), 0.80));
+        mask.GradientStops.Add(new GradientStop(Color.FromArgb(0x90, 0, 0, 0), 0.93));
+        mask.GradientStops.Add(new GradientStop(Color.FromArgb(0x28, 0, 0, 0), 1));
         return Frozen(mask);
     }
 

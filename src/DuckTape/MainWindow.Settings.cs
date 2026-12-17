@@ -73,7 +73,9 @@ public partial class MainWindow
 
         grid.Children.Add(new TextBlock { Text = Loc.T(label), Foreground = (Brush)FindResource("TextSoft"), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap });
 
-        var slider = new Slider { Minimum = min, Maximum = max, SmallChange = step, LargeChange = step * 4, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 8, 0), TickFrequency = step, IsSnapToTickEnabled = step > 0 };
+        // Без жёсткой привязки к шагу: любое целое доступно перетаскиванием,
+        // а кратные шагу притягиваются (SliderMath.SnapValue).
+        var slider = new Slider { Minimum = min, Maximum = max, SmallChange = step > 0 ? step : 1, LargeChange = step > 0 ? step * 4 : 4, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 8, 0), TickFrequency = step, IsSnapToTickEnabled = false, IsMoveToPointEnabled = true };
         Grid.SetColumn(slider, 1);
         grid.Children.Add(slider);
 
@@ -100,10 +102,13 @@ public partial class MainWindow
             _settingsStore.NotifyChanged();
             SyncSettingsRows();
         };
+        var syncing = false;
         slider.ValueChanged += (_, e) =>
         {
-            if (_buildingSettings) return;
-            var value = (int)Math.Round(e.NewValue);
+            if (_buildingSettings || syncing) return;
+            var dragging = Mouse.LeftButton == MouseButtonState.Pressed;
+            var fine = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) || !dragging;
+            var value = SliderMath.SnapValue(e.NewValue, step, fine, min, max);
             var s = _settingsStore.Current;
             set(s, value);
             outText.Text = row.Format(value);
@@ -111,6 +116,17 @@ public partial class MainWindow
             _settingsStore.NotifyChanged();
             UpdateFirstReaction();
         };
+        void SnapThumb()
+        {
+            var target = (double)Math.Clamp(get(_settingsStore.Current), min, max);
+            if (Math.Abs(slider.Value - target) <= 0.001) return;
+            syncing = true;
+            try { slider.Value = target; }
+            finally { syncing = false; }
+        }
+        slider.AddHandler(System.Windows.Controls.Primitives.Thumb.DragCompletedEvent,
+            new System.Windows.Controls.Primitives.DragCompletedEventHandler((_, _) => SnapThumb()));
+        slider.PreviewMouseLeftButtonUp += (_, _) => SnapThumb();
 
         host.Children.Add(grid);
         if (!string.IsNullOrEmpty(hint))
@@ -142,12 +158,14 @@ public partial class MainWindow
             if (_buildingSettings) return;
             set(_settingsStore.Current, true);
             _settingsStore.NotifyChanged();
+            SyncSettingsRows();
         };
         box.Unchecked += (_, _) =>
         {
             if (_buildingSettings) return;
             set(_settingsStore.Current, false);
             _settingsStore.NotifyChanged();
+            SyncSettingsRows();
         };
 
         host.Children.Add(grid);
@@ -229,6 +247,11 @@ public partial class MainWindow
             // Приглушение
             AddPickerRow(MuteRows, "Показывать", "Как подписывать уровень приглушения в интерфейсе.",
                 new[] { "до 20%", "на 80% тише" }, s => (int)s.DuckLevelDisplay, (s, v) => s.DuckLevelDisplay = (DuckLevelDisplay)v);
+            var limitToggle = AddToggleRow(MuteRows, "Предел громкости", "Не давать музыке играть громче заданного уровня.",
+                s => s.VolumeLimitEnabled, (s, v) => s.VolumeLimitEnabled = v, false);
+            var limitRow = AddIntRow(MuteRows, "Общий предел громкости", "Максимальная громкость целей. Свой предел цели важнее общего.",
+                10, 100, 5, 80, s => s.VolumeLimitPercent, (s, v) => s.VolumeLimitPercent = v, v => v + "%");
+            _settingsSync.Add(() => limitRow.Slider.IsEnabled = limitToggle.IsChecked == true);
             AddIntRow(MuteSpeedRows, "Как быстро музыка затихает", "Время плавного опускания громкости. Меньше — резче, но быстрее.",
                 10, 2000, 10, 120, s => s.AttackMs, (s, v) => s.AttackMs = v, v => v + Loc.T(" мс"),
                 () => _settingsStore.Current.AttackMs <= 80 ? Loc.T("мгновенно") : _settingsStore.Current.AttackMs <= 180 ? Loc.T("быстро") : Loc.T("плавно"));
@@ -360,7 +383,7 @@ public partial class MainWindow
             outNames,
             s => Math.Max(0, outputs.FindIndex(d => d.Id == s.OutputDeviceId) + 1),
             (s, v) => s.OutputDeviceId = v <= 0 || v > outputs.Count ? "" : outputs[v - 1].Id);
-        AddPickerRow(DeviceRows, "Микрофон", "С какого микрофона брать сигнал в режиме «когда говорю я».",
+        AddPickerRow(DeviceRows, "Микрофон", "С какого микрофона брать сигнал, когда микрофон учитывается.",
             inNames,
             s => Math.Max(0, inputs.FindIndex(d => d.Id == s.MicrophoneDeviceId) + 1),
             (s, v) => s.MicrophoneDeviceId = v <= 0 || v > inputs.Count ? "" : inputs[v - 1].Id);

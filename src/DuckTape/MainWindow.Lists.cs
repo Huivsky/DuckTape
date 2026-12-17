@@ -93,6 +93,19 @@ public partial class MainWindow
         }
     };
 
+    /// <summary>Подпись под заголовком целей: «1 цель», «2 цели», «5 целей» — как счётчик источников.</summary>
+    private static string TargetsCaption(int count)
+    {
+        if (count <= 0) return Loc.T("Цели");
+        var mod100 = count % 100;
+        var mod10 = count % 10;
+        var word = mod100 is >= 11 and <= 14 ? "целей"
+            : mod10 == 1 ? "цель"
+            : mod10 is >= 2 and <= 4 ? "цели"
+            : "целей";
+        return count + " " + Loc.T(word);
+    }
+
     private void RenderTapeTargets(EngineSnapshot? snapshot = null)
     {
         UpdateTargetIcon();
@@ -111,7 +124,7 @@ public partial class MainWindow
             : liveNames.Count == 0 ? Loc.T("Нет запущенных целей")
             : liveNames[0] + (liveNames.Count > 1 ? " +" + (liveNames.Count - 1) : "");
         TapeTargetsTitle.ToolTip = liveNames.Count > 1 ? string.Join(", ", liveNames) : null;
-        TapeTargetsSubtitle.Text = Loc.T("Цели");
+        TapeTargetsSubtitle.Text = TargetsCaption(settings.Targets.Count);
 
         // Заголовок строки целей — как у источников: имя активной цели и число остальных, тултип со списком.
         TargetNameText.Text = liveNames.Count == 0 ? Loc.T("Цели")
@@ -125,7 +138,9 @@ public partial class MainWindow
             var match = active.FirstOrDefault(s => s.IsTarget && AudioDuckingEngine.IsProcessMatch(s.Process, r.Process))
                         ?? active.FirstOrDefault(s => AudioDuckingEngine.IsProcessMatch(s.Process, r.Process));
             // Громкость в подпись не кладём: она дёргается каждые 700 мс и ломает плавность.
-            return r.Process + "|" + (match == null ? 0 : match.IsTarget ? 1 : 2) + "|" + (r.LevelPercent ?? settings.DuckLevelPercent);
+            return r.Process + "|" + (match == null ? 0 : match.IsTarget ? 1 : 2) + "|" +
+                   (r.LevelPercent ?? settings.DuckLevelPercent) + "|" +
+                   (settings.VolumeLimitEnabled ? (r.LimitPercent ?? settings.VolumeLimitPercent) : 100);
         }));
         if (tapeSig == _tapeTargetsSignature && TapeTargetsPanel.Children.Count > 0) return;
         _tapeTargetsSignature = tapeSig;
@@ -189,6 +204,8 @@ public partial class MainWindow
     private static string BuildTargetsSignature(AppSettings settings, IReadOnlyList<SessionInfo> active)
     {
         var sb = new System.Text.StringBuilder();
+        sb.Append(settings.VolumeLimitEnabled ? '1' : '0').Append('|')
+          .Append(settings.VolumeLimitPercent.ToString(CultureInfo.InvariantCulture)).Append(';');
         foreach (var rule in settings.Targets.OrderBy(t => t.Process, StringComparer.OrdinalIgnoreCase))
         {
             var matches = active.Where(s => AudioDuckingEngine.IsProcessMatch(s.Process, rule.Process)).ToList();
@@ -197,6 +214,7 @@ public partial class MainWindow
             sb.Append(rule.Process).Append('|')
               .Append(rule.Enabled ? '1' : '0').Append('|')
               .Append(rule.LevelPercent?.ToString(CultureInfo.InvariantCulture) ?? "-").Append('|')
+              .Append(rule.LimitPercent?.ToString(CultureInfo.InvariantCulture) ?? "-").Append('|')
               .Append(live?.Process ?? source?.Process ?? "-").Append('|')
               .Append(live != null ? 1 : source != null ? 2 : 0).Append('|')
               .Append(live == null ? "-" : ((int)Math.Round(live.Volume * 20)).ToString(CultureInfo.InvariantCulture))
@@ -499,13 +517,13 @@ public partial class MainWindow
         _autoAddQueue.RemoveAll(p => IsAutoAddSettled(settings, p));
         if (_autoAddQueue.Count == 0 || !settings.AutoAddNewTargets)
         {
-            AutoAddBanner.Visibility = Visibility.Collapsed;
+            HintReveal.SetVisible(AutoAddBanner, false);
             return;
         }
         var process = _autoAddQueue[0];
         AutoAddBanner.Tag = process;
         AutoAddTitle.Text = string.Format(CultureInfo.InvariantCulture, Loc.T("Добавить {0} в цели?"), AppVisuals.DisplayName(process));
-        AutoAddBanner.Visibility = Visibility.Visible;
+        HintReveal.SetVisible(AutoAddBanner, true);
     }
 
     private void AutoAddAccept_Click(object sender, RoutedEventArgs e)

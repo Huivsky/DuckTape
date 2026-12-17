@@ -60,6 +60,13 @@ public partial class MainWindow : Window
         _settingsStore = App.Store;
         _engine = App.Engine ?? throw new InvalidOperationException("Audio engine is not started");
         InitializeComponent();
+        // Ползунки уровня: после отпускания бегунок доводится до целого/круглого значения.
+        foreach (var slider in new[] { DuckFaderSlider, StLevel, PanelLevel })
+        {
+            slider.AddHandler(System.Windows.Controls.Primitives.Thumb.DragCompletedEvent,
+                new System.Windows.Controls.Primitives.DragCompletedEventHandler(LevelSlider_DragCompleted));
+            slider.PreviewMouseLeftButtonUp += LevelSlider_PreviewMouseLeftButtonUp;
+        }
         _loading = false;
         WindowIcons.Attach(this);
         BindMirrors();
@@ -216,7 +223,12 @@ public partial class MainWindow : Window
         _mirror.Toggles(s => s.CloseToTray, StTray);
         _mirror.Toggles(s => s.AutoAddNewTargets, AppsAutoAdd, RulesAutoAdd);
         _mirror.Toggles(s => s.StartMinimized, StStartMin);
-        _mirror.Toggles(s => s.TriggerMode == TriggerMode.Microphone, StMicrophoneMode);
+        _mirror.Toggles(s => s.TriggerMode == TriggerMode.Microphone || s.MicrophoneWithSources, StMicrophoneMode);
+        _mirror.Toggles(s => s.TriggerMode == TriggerMode.Microphone, StMicrophoneOnly);
+        _mirror.Add(s => MicOnlyRow.Visibility =
+            s.TriggerMode == TriggerMode.Microphone || s.MicrophoneWithSources
+                ? Visibility.Visible
+                : Visibility.Collapsed);
 
         _mirror.Option(s => LanguageKey(s) != Loc.Russian && LanguageKey(s) != Loc.English, LangAuto);
         _mirror.Option(s => LanguageKey(s) == Loc.Russian, LangRu);

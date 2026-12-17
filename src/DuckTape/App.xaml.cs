@@ -171,7 +171,10 @@ public partial class App : Application
             case HotkeyAction.RestoreVolume: Engine.RestoreNow(); break;
             case HotkeyAction.OpenWindow: window.ShowFromExternal(); break;
             case HotkeyAction.ToggleMicrophoneMode:
-                Store.Current.TriggerMode = Store.Current.TriggerMode == TriggerMode.Microphone ? TriggerMode.VoiceApps : TriggerMode.Microphone;
+                // Клавиша включает и выключает участие микрофона; режим «только микрофон» сбрасывается.
+                var microphoneOn = Store.Current.MicrophoneWithSources || Store.Current.TriggerMode == TriggerMode.Microphone;
+                Store.Current.MicrophoneWithSources = !microphoneOn;
+                if (microphoneOn) Store.Current.TriggerMode = TriggerMode.VoiceApps;
                 Store.NotifyChanged(); window.ReloadFromSettings(); break;
         }
     }

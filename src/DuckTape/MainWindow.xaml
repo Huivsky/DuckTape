@@ -1,4 +1,4 @@
-﻿<Window x:Class="DuckTape.MainWindow"
+<Window x:Class="DuckTape.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="clr-namespace:DuckTape.Ui"
@@ -6,13 +6,13 @@
         MinHeight="580" MinWidth="980"
         Icon="pack://application:,,,/Assets/DuckTape.ico"
         ShowInTaskbar="True"
-        Background="{StaticResource Bg}"
+        Background="Transparent"
         WindowStyle="None" AllowsTransparency="True"
         WindowStartupLocation="CenterScreen"
         ResizeMode="CanResizeWithGrip"
         TextOptions.TextFormattingMode="Display">
 
-    <Border Background="{StaticResource Bg}" CornerRadius="0">
+    <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="16">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="52" />
@@ -21,7 +21,7 @@
 
             <!-- ====== TITLEBAR ====== -->
             <Border x:Name="TitleBar" Grid.Row="0" Background="{StaticResource PanelSoft}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1"
-                    MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                    CornerRadius="15,15,0,0" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
                 <Grid Margin="17,0">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Image Source="pack://application:,,,/Assets/DuckTape.ico" Width="24" Height="24" Margin="0,0,11,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" />
@@ -44,7 +44,7 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- SIDEBAR -->
-                <Border Grid.Column="0" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
+                <Border Grid.Column="0" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0" CornerRadius="0,0,0,15">
                     <DockPanel Margin="12,18">
                         <StackPanel DockPanel.Dock="Top">
                             <RadioButton x:Name="NavTape" GroupName="Nav" Style="{StaticResource NavButton}" IsChecked="True" Checked="Nav_Checked">
@@ -294,7 +294,8 @@
                                                     <TextBlock Text="DUCK LEVEL" Style="{StaticResource Caption}" HorizontalAlignment="Center" FontSize="9" />
                                                     <Grid Height="92" Margin="0,6,0,2">
                                                         <Slider x:Name="DuckFaderSlider" Orientation="Vertical" Minimum="0" Maximum="100" Value="20"
-                                                                SmallChange="5" LargeChange="10" TickFrequency="5" IsSnapToTickEnabled="True" IsMoveToPointEnabled="True"
+                                                                SmallChange="1" LargeChange="5" TickFrequency="5" IsSnapToTickEnabled="False" IsMoveToPointEnabled="True"
+                                                                ToolTip="Любое значение; круглые притягиваются · Shift — без притяжения"
                                                                 HorizontalAlignment="Center" Height="88" ValueChanged="DuckFader_ValueChanged" />
                                                     </Grid>
                                                     <TextBlock x:Name="DuckFaderLabel" Text="20%" FontSize="14" FontWeight="Bold" Foreground="{StaticResource Amber}" HorizontalAlignment="Center" RenderTransformOrigin="0.5,0.5">
@@ -452,7 +453,7 @@
                                             <Grid>
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="154" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                                 <TextBlock Text="Насколько тише" Foreground="{StaticResource TextSoft}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                                <Slider x:Name="StLevel" Grid.Column="1" Minimum="0" Maximum="100" Value="20" VerticalAlignment="Center" Margin="12,0" SmallChange="5" LargeChange="10" TickFrequency="5" IsSnapToTickEnabled="True" IsMoveToPointEnabled="True" ValueChanged="DuckFader_ValueChanged" />
+                                                <Slider x:Name="StLevel" Grid.Column="1" Minimum="0" Maximum="100" Value="20" VerticalAlignment="Center" Margin="12,0" SmallChange="1" LargeChange="5" TickFrequency="5" IsSnapToTickEnabled="False" IsMoveToPointEnabled="True" ToolTip="Любое значение; круглые притягиваются · Shift — без притяжения" ValueChanged="DuckFader_ValueChanged" />
                                                 <StackPanel Grid.Column="2" Orientation="Horizontal">
     <TextBox x:Name="LevelInput" Width="64" TextAlignment="Right" ToolTip="Насколько тише" TextChanged="LevelInput_TextChanged" />
     <TextBlock Text="%" Margin="5,0" VerticalAlignment="Center" />
@@ -509,7 +510,8 @@
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconActivity}" /><TextBlock Text="Распознавание голоса" Style="{StaticResource SectionTitle}" /></StackPanel>
                                         <StackPanel Margin="0,12,0,0">
-                                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Margin="0,0,12,0"><TextBlock Text="Приглушать, когда говорю я" FontSize="12" TextWrapping="Wrap" /><TextBlock Text="Сигнал берётся с микрофона, а не из приложений голосового чата" Style="{StaticResource Caption}" TextWrapping="Wrap" /></StackPanel><CheckBox x:Name="StMicrophoneMode" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Checked="Mode_Changed" Unchecked="Mode_Changed" /></Grid>
+                                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Margin="0,0,12,0"><TextBlock Text="Учитывать микрофон вместе с источниками" FontSize="12" TextWrapping="Wrap" /><TextBlock Text="К сигналу из приложений голосового чата добавляется ваш микрофон" Style="{StaticResource Caption}" TextWrapping="Wrap" /></StackPanel><CheckBox x:Name="StMicrophoneMode" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Checked="Mode_Changed" Unchecked="Mode_Changed" /></Grid>
+                                            <Grid x:Name="MicOnlyRow" Margin="0,10,0,0" Visibility="Collapsed"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Margin="0,0,12,0"><TextBlock Text="Приглушать только по моему микрофону" FontSize="12" TextWrapping="Wrap" /><TextBlock Text="Не учитывать звук из приложений — только микрофон" Style="{StaticResource Caption}" TextWrapping="Wrap" /></StackPanel><CheckBox x:Name="StMicrophoneOnly" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Checked="Mode_Changed" Unchecked="Mode_Changed" /></Grid>
                                             <Border Height="1" Background="{StaticResource Line}" Margin="0,10" />
                                             <Border Background="{StaticResource AmberSoft}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="9" Padding="12,8" Margin="0,0,0,6">
                                                 <TextBlock x:Name="FirstReactionText" Text="Первая реакция на голос — примерно 150 мс." Foreground="{StaticResource AmberBright}" FontSize="12" TextWrapping="Wrap" />
@@ -661,7 +663,7 @@
                     </Border>
                     <!-- Slide-out Quick Setup -->
                     <Border Grid.RowSpan="2" x:Name="QuickOverlay" Background="#66000000" Visibility="Collapsed" Panel.ZIndex="20" MouseLeftButtonDown="QuickOverlay_Click" />
-                    <Border Grid.RowSpan="2" x:Name="QuickPanel" Width="330" HorizontalAlignment="Right" Visibility="Collapsed" IsHitTestVisible="False" IsEnabled="False" Background="{StaticResource Panel}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1,0,0,0" Padding="22" Panel.ZIndex="21">
+                    <Border Grid.RowSpan="2" x:Name="QuickPanel" Width="330" HorizontalAlignment="Right" Visibility="Collapsed" IsHitTestVisible="False" IsEnabled="False" Background="{StaticResource Panel}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1,0,0,0" CornerRadius="0,0,15,0" Padding="22" Panel.ZIndex="21">
                         <Border.RenderTransform><TranslateTransform x:Name="QuickPanelTransform" X="330" /></Border.RenderTransform>
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <StackPanel>
@@ -699,7 +701,7 @@
                                     <StackPanel>
                                         <TextBlock Text="Насколько тише" Style="{StaticResource SectionTitle}" />
                                         <TextBlock Text="Громкость целей во время разговора." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,3,0,8" />
-                                        <Slider x:Name="PanelLevel" Minimum="0" Maximum="100" Margin="0,8" SmallChange="5" LargeChange="10" TickFrequency="5" IsSnapToTickEnabled="True" IsMoveToPointEnabled="True" ValueChanged="DuckFader_ValueChanged" />
+                                        <Slider x:Name="PanelLevel" Minimum="0" Maximum="100" Margin="0,8" SmallChange="1" LargeChange="5" TickFrequency="5" IsSnapToTickEnabled="False" IsMoveToPointEnabled="True" ToolTip="Любое значение; круглые притягиваются · Shift — без притяжения" ValueChanged="DuckFader_ValueChanged" />
                                         <TextBlock x:Name="PanelLevelOut" HorizontalAlignment="Right" Foreground="{StaticResource Amber}" FontWeight="SemiBold" />
                                     </StackPanel>
                                 </Border>

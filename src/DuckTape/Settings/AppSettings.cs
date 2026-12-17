@@ -27,7 +27,10 @@ public sealed class TargetRule
     public bool Enabled { get; set; } = true;
     public int? LevelPercent { get; set; }
 
-    public TargetRule Clone() => new TargetRule { Process = Process, Enabled = Enabled, LevelPercent = LevelPercent };
+    /// <summary>Свой предел громкости цели, %. null — общий предел из настроек.</summary>
+    public int? LimitPercent { get; set; }
+
+    public TargetRule Clone() => new TargetRule { Process = Process, Enabled = Enabled, LevelPercent = LevelPercent, LimitPercent = LimitPercent };
 }
 
 public enum TriggerMode
@@ -85,6 +88,8 @@ public sealed class ProfilePreset
     public int TalkHoldMaxMs { get; set; } = 1800;
     public bool SoftReleaseEnabled { get; set; } = true;
     public int SoftReleaseMaxPercent { get; set; } = 250;
+    public bool VolumeLimitEnabled { get; set; }
+    public int VolumeLimitPercent { get; set; } = 80;
 
     /// <summary>Сценарий: свои источники голоса. null — профиль не меняет источники.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -152,6 +157,13 @@ public sealed class AppSettings
     public List<string> Sources { get; set; } = new List<string>();
     public int ThresholdPercent { get; set; } = 4;
     public int DuckLevelPercent { get; set; } = 20;
+
+    /// <summary>Не давать целям играть громче заданного предела.</summary>
+    public bool VolumeLimitEnabled { get; set; }
+
+    /// <summary>Общий предел громкости целей, %. Свой предел у цели важнее.</summary>
+    public int VolumeLimitPercent { get; set; } = 80;
+
     public int AttackMs { get; set; } = 120;
     public int ReleaseMs { get; set; } = 450;
     public int HoldMs { get; set; } = 900;
@@ -170,12 +182,20 @@ public sealed class AppSettings
     /// <summary>
     /// Ожидаемая доля пика музыки, которая просачивается в сессию голосового приложения (эхо), %.
     /// Сигнал источника ниже «пик цели × это значение × запас» считается фоном, а не голосом.
-    /// Больше — строже фильтр. 0 — фильтр эха выключен; в микрофонном режиме фон целей не применяется.
+    /// Больше — строже фильтр. 0 — фильтр эха выключен; когда сигнал берётся только с микрофона,
+    /// фон целей не применяется.
     /// </summary>
     public int EchoLeakPercent { get; set; } = 40;
 
-    /// <summary>Откуда брать сигнал: из приложений голосового чата или с микрофона.</summary>
+    /// <summary>Откуда брать сигнал: из приложений голосового чата, с микрофона или и оттуда и оттуда.</summary>
     public TriggerMode TriggerMode { get; set; } = TriggerMode.VoiceApps;
+
+    /// <summary>
+    /// Учитывать микрофон вместе со звуком источников: пик микрофона добавляется к пикам
+    /// выбранных приложений. При включённом <see cref="TriggerMode.Microphone"/> источники
+    /// игнорируются и используется только микрофон.
+    /// </summary>
+    public bool MicrophoneWithSources { get; set; }
 
     /// <summary>
     /// Сколько после тишины сигнал должен звучать, прежде чем музыка начнёт затихать (холодный старт).
@@ -201,7 +221,7 @@ public sealed class AppSettings
 
     /// <summary>Устройство вывода (ID Core Audio). Пусто — устройство Windows по умолчанию.</summary>
     public string OutputDeviceId { get; set; } = "";
-    /// <summary>Микрофон для режима «когда говорю я». Пусто — устройство связи Windows по умолчанию.</summary>
+    /// <summary>Микрофон, когда он учитывается вместе с источниками или вместо них. Пусто — устройство связи Windows по умолчанию.</summary>
     public string MicrophoneDeviceId { get; set; } = "";
 
     /// <summary>Приложения, которые никогда не приглушаются, даже если попали под правило цели.</summary>
@@ -413,12 +433,15 @@ public sealed class AppSettings
         EchoGuardEnabled = EchoGuardEnabled,
         EchoLeakPercent = EchoLeakPercent,
         TriggerMode = TriggerMode,
+        MicrophoneWithSources = MicrophoneWithSources,
         Hotkeys = (Hotkeys ?? new List<HotkeyBinding>()).Select(h => h.Clone()).ToList(),
         FirstPhraseDelayMs = FirstPhraseDelayMs,
         TalkHoldEnabled = TalkHoldEnabled,
         TalkHoldMaxMs = TalkHoldMaxMs,
         SoftReleaseEnabled = SoftReleaseEnabled,
         SoftReleaseMaxPercent = SoftReleaseMaxPercent,
+        VolumeLimitEnabled = VolumeLimitEnabled,
+        VolumeLimitPercent = VolumeLimitPercent,
         RespectManualVolume = RespectManualVolume,
         ManualChangePercent = ManualChangePercent,
         OutputDeviceId = OutputDeviceId,
@@ -439,7 +462,7 @@ public sealed class AppSettings
         DeclinedTargets = new List<string>(DeclinedTargets ?? new List<string>()),
         Profile = Profile,
         Language = Language,
-        Targets = Targets.Select(t => new TargetRule { Process = t.Process, Enabled = t.Enabled, LevelPercent = t.LevelPercent }).ToList()
+        Targets = Targets.Select(t => t.Clone()).ToList()
     };
 
     /// <summary>Встроенные профили. Их параметры меняются только явным решением, не молча.</summary>
@@ -479,7 +502,8 @@ public sealed class AppSettings
             p.ReleaseMs != ReleaseMs || p.HoldMs != HoldMs || p.MinSignalMs != MinSignalMs || p.VoiceDutyPercent != VoiceDutyPercent ||
             p.EchoGuardEnabled != EchoGuardEnabled || p.EchoLeakPercent != EchoLeakPercent ||
             p.FirstPhraseDelayMs != FirstPhraseDelayMs || p.TalkHoldEnabled != TalkHoldEnabled || p.TalkHoldMaxMs != TalkHoldMaxMs ||
-            p.SoftReleaseEnabled != SoftReleaseEnabled || p.SoftReleaseMaxPercent != SoftReleaseMaxPercent)
+            p.SoftReleaseEnabled != SoftReleaseEnabled || p.SoftReleaseMaxPercent != SoftReleaseMaxPercent ||
+            p.VolumeLimitEnabled != VolumeLimitEnabled || p.VolumeLimitPercent != VolumeLimitPercent)
             return true;
         if (p.Sources != null && p.Sources.Count > 0 &&
             !new HashSet<string>(p.Sources, System.StringComparer.OrdinalIgnoreCase).SetEquals(EffectiveSources))
@@ -492,7 +516,8 @@ public sealed class AppSettings
 
     private static string TargetKey(TargetRule t) =>
         (t.Process ?? "").Trim().ToLowerInvariant() + "|" + t.Enabled + "|" +
-        (t.LevelPercent.HasValue ? t.LevelPercent.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "");
+        (t.LevelPercent.HasValue ? t.LevelPercent.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "") + "|" +
+        (t.LimitPercent.HasValue ? t.LimitPercent.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "");
 
     /// <summary>Снимок текущих параметров как свой профиль. С <paramref name="includeApps"/> — сценарий: ещё источники и цели.</summary>
     public ProfilePreset CaptureProfile(string name, bool includeApps = false) => new ProfilePreset
@@ -513,7 +538,9 @@ public sealed class AppSettings
         TalkHoldEnabled = TalkHoldEnabled,
         TalkHoldMaxMs = TalkHoldMaxMs,
         SoftReleaseEnabled = SoftReleaseEnabled,
-        SoftReleaseMaxPercent = SoftReleaseMaxPercent
+        SoftReleaseMaxPercent = SoftReleaseMaxPercent,
+        VolumeLimitEnabled = VolumeLimitEnabled,
+        VolumeLimitPercent = VolumeLimitPercent
     };
 
     public void ApplyPreset(ProfilePreset preset)
@@ -533,6 +560,8 @@ public sealed class AppSettings
         TalkHoldMaxMs = preset.TalkHoldMaxMs;
         SoftReleaseEnabled = preset.SoftReleaseEnabled;
         SoftReleaseMaxPercent = preset.SoftReleaseMaxPercent;
+        VolumeLimitEnabled = preset.VolumeLimitEnabled;
+        VolumeLimitPercent = preset.VolumeLimitPercent;
         if (preset.Sources != null && preset.Sources.Count > 0) SetSources(preset.Sources);
         if (preset.Targets != null && preset.Targets.Count > 0) Targets = preset.Targets.Select(t => t.Clone()).ToList();
         Normalize();
@@ -565,11 +594,19 @@ public sealed class AppSettings
         SoftReleaseMaxPercent = Clamp(SoftReleaseMaxPercent, 100, 500);
         ManualChangePercent = Clamp(ManualChangePercent, 1, 50);
         DuckPulsePercent = Clamp(DuckPulsePercent, 0, 100);
+        VolumeLimitPercent = Clamp(VolumeLimitPercent, 10, 100);
 
         if (!System.Enum.IsDefined(TrayClick)) { TrayClick = TrayClickAction.ToggleWindow; fixes++; }
         if (!System.Enum.IsDefined(TrayDoubleClick)) { TrayDoubleClick = TrayClickAction.None; fixes++; }
         if (!System.Enum.IsDefined(DuckLevelDisplay)) { DuckLevelDisplay = DuckLevelDisplay.LevelTo; fixes++; }
         if (!System.Enum.IsDefined(TriggerMode)) { TriggerMode = TriggerMode.VoiceApps; fixes++; }
+        // Режим «только микрофон» не существует без включённого микрофона; старые настройки
+        // с TriggerMode.Microphone получают оба флага, чтобы поведение не изменилось.
+        if (TriggerMode == TriggerMode.Microphone && !MicrophoneWithSources)
+        {
+            MicrophoneWithSources = true;
+            fixes++;
+        }
 
         OutputDeviceId ??= "";
         MicrophoneDeviceId ??= "";
@@ -583,6 +620,13 @@ public sealed class AppSettings
             .Where(n => n.Length > 0)
             .Distinct(System.StringComparer.OrdinalIgnoreCase)
             .ToList();
+        foreach (var target in Targets ?? new List<TargetRule>())
+        {
+            if (target == null) continue;
+            target.Process = (target.Process ?? "").Trim();
+            if (target.LevelPercent.HasValue) target.LevelPercent = Clamp(target.LevelPercent.Value, 0, 100);
+            if (target.LimitPercent.HasValue) target.LimitPercent = Clamp(target.LimitPercent.Value, 10, 100);
+        }
         CustomProfiles = (CustomProfiles ?? new List<ProfilePreset>())
             .Where(p => p != null && !string.IsNullOrWhiteSpace(p.Name) && !IsBuiltInProfile(p.Name))
             .GroupBy(p => p.Name.Trim(), System.StringComparer.OrdinalIgnoreCase)
@@ -602,6 +646,7 @@ public sealed class AppSettings
             preset.FirstPhraseDelayMs = Clamp(preset.FirstPhraseDelayMs, 0, 3000);
             preset.TalkHoldMaxMs = Clamp(preset.TalkHoldMaxMs, 0, 5000);
             preset.SoftReleaseMaxPercent = Clamp(preset.SoftReleaseMaxPercent, 100, 500);
+            preset.VolumeLimitPercent = Clamp(preset.VolumeLimitPercent, 10, 100);
 
             preset.AutoProcess = (preset.AutoProcess ?? "").Trim();
             if (preset.AutoProcess.EndsWith(".exe", System.StringComparison.OrdinalIgnoreCase)) preset.AutoProcess = preset.AutoProcess[..^4];
@@ -622,6 +667,7 @@ public sealed class AppSettings
                 {
                     target.Process = target.Process.Trim();
                     if (target.LevelPercent.HasValue) target.LevelPercent = Clamp(target.LevelPercent.Value, 0, 100);
+                    if (target.LimitPercent.HasValue) target.LimitPercent = Clamp(target.LimitPercent.Value, 10, 100);
                 }
             }
         }

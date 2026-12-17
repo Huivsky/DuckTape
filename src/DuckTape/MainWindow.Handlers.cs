@@ -1,4 +1,4 @@
-﻿// DuckTape: приглушает музыку, когда в голосовом чате говорят.
+// DuckTape: приглушает музыку, когда в голосовом чате говорят.
 // Copyright (C) 2026 Hoovsky
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
@@ -62,17 +62,22 @@ public partial class MainWindow
     private void DuckFader_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_loading) return;
-        // Ползунки уровня притягиваются к шагу 5 %, чтобы 20/35/50 выставлялись без «23,7 %».
-        var value = (int)Math.Clamp(Math.Round(e.NewValue / 5.0) * 5, 0, 100);
+        var slider = sender as Slider;
+        var dragging = Mouse.LeftButton == MouseButtonState.Pressed;
+        // Любое целое доступно при перетаскивании; круглые 5 % притягиваются.
+        // Shift убирает притяжение. Неподвижный бегунок (клавиши, колесо) просто округляем.
+        var fine = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) || !dragging;
+        var value = SliderMath.SnapLevel(e.NewValue, fine);
 
         _loading = true;
         try
         {
-            // Притягиваем и сам ползунок: программное значение 37 должно стать 35,
-            // иначе бегунок Quick setup расходится с подписью и другими ползунками.
-            if (DuckFaderSlider != null && Math.Abs(DuckFaderSlider.Value - value) > 0.001) DuckFaderSlider.Value = value;
-            if (StLevel != null && Math.Abs(StLevel.Value - value) > 0.001) StLevel.Value = value;
-            if (PanelLevel != null && Math.Abs(PanelLevel.Value - value) > 0.001) PanelLevel.Value = value;
+            // Пока тянем мышью, сам бегунок не трогаем: иначе магнитная зона запирает его
+            // на круглом значении и соседние целые не выбрать. На отпускании — SnapLevelSlider.
+            if (!dragging && slider != null && Math.Abs(slider.Value - value) > 0.001) slider.Value = value;
+            if (DuckFaderSlider != null && !ReferenceEquals(slider, DuckFaderSlider) && Math.Abs(DuckFaderSlider.Value - value) > 0.001) DuckFaderSlider.Value = value;
+            if (StLevel != null && !ReferenceEquals(slider, StLevel) && Math.Abs(StLevel.Value - value) > 0.001) StLevel.Value = value;
+            if (PanelLevel != null && !ReferenceEquals(slider, PanelLevel) && Math.Abs(PanelLevel.Value - value) > 0.001) PanelLevel.Value = value;
         }
         finally { _loading = false; }
 
@@ -94,6 +99,23 @@ public partial class MainWindow
         if (PanelLevelOut != null) PanelLevelOut.Text = DuckLevelCaption(value);
         if (LevelInput != null && !LevelInput.IsKeyboardFocused) LevelInput.Text = value.ToString(CultureInfo.InvariantCulture);
         SaveSetting(s => s.DuckLevelPercent = value);
+    }
+
+    /// <summary>Отпустили бегунок — ставим его точно на сохранённое целое (магнитная доводка).</summary>
+    private void LevelSlider_DragCompleted(object? sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e) =>
+        SnapLevelSlider(sender);
+
+    private void LevelSlider_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e) =>
+        SnapLevelSlider(sender);
+
+    private void SnapLevelSlider(object? sender)
+    {
+        if (_loading || sender is not Slider slider) return;
+        var value = Math.Clamp(_settingsStore.Current.DuckLevelPercent, 0, 100);
+        if (Math.Abs(slider.Value - value) <= 0.001) return;
+        _loading = true;
+        try { slider.Value = value; }
+        finally { _loading = false; }
     }
 
     /// <summary>Ручной ввод уровня приглушения числом: «20» = до 20%.</summary>
@@ -231,8 +253,25 @@ public partial class MainWindow
     private void Mode_Changed(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        var microphone = StMicrophoneMode.IsChecked == true;
-        SaveSetting(s => s.TriggerMode = microphone ? TriggerMode.Microphone : TriggerMode.VoiceApps);
+        if (sender == StMicrophoneOnly)
+        {
+            // Галочка «только микрофон» — это старый микрофонный режим: источники не слушаем.
+            var only = StMicrophoneOnly.IsChecked == true;
+            SaveSetting(s =>
+            {
+                s.TriggerMode = only ? TriggerMode.Microphone : TriggerMode.VoiceApps;
+                if (only) s.MicrophoneWithSources = true;
+            });
+        }
+        else
+        {
+            var microphone = StMicrophoneMode.IsChecked == true;
+            SaveSetting(s =>
+            {
+                s.MicrophoneWithSources = microphone;
+                if (!microphone) s.TriggerMode = TriggerMode.VoiceApps;
+            });
+        }
         _lastTargetsRender = DateTime.MinValue;
         ReloadFromSettings();
     }
@@ -277,8 +316,10 @@ public partial class MainWindow
 
     // Своя громкость цели при приглушении: ползунок 0–90 % (как общий уровень), цифра и кнопка
     // «вернуть общий». Пока своего уровня нет, цифра серая и показывает общий уровень.
+    // Когда включён предел громкости, под уровнем появляется второй ползунок предела 10–100 %.
     private FrameworkElement BuildTargetLevel(TargetRule rule, int sharedLevel)
     {
+        var settings = _settingsStore.Current;
         var own = rule.LevelPercent.HasValue;
         var panel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         var slider = new Slider
@@ -289,11 +330,11 @@ public partial class MainWindow
             Width = 104,
             SmallChange = 1,
             LargeChange = 5,
-            TickFrequency = 1,
-            IsSnapToTickEnabled = true,
+            TickFrequency = 5,
+            IsSnapToTickEnabled = false,
             IsMoveToPointEnabled = true,
             VerticalAlignment = VerticalAlignment.Center,
-            ToolTip = Loc.T("Свой уровень громкости, %")
+            ToolTip = Loc.T("Свой уровень громкости, %") + " · " + Loc.T("Любое значение; круглые притягиваются · Shift — без притяжения")
         };
         var value = new TextBlock
         {
@@ -323,10 +364,22 @@ public partial class MainWindow
         }
         Show((int)slider.Value, own);
 
+        var syncing = false;
+        void SnapThumb()
+        {
+            var target = (double)Math.Clamp(rule.LevelPercent ?? sharedLevel, 0, 90);
+            if (Math.Abs(slider.Value - target) <= 0.001) return;
+            syncing = true;
+            try { slider.Value = target; }
+            finally { syncing = false; }
+        }
+
         slider.ValueChanged += (_, e) =>
         {
-            if (_loading) return;
-            var percent = (int)Math.Round(e.NewValue);
+            if (_loading || syncing) return;
+            var dragging = Mouse.LeftButton == MouseButtonState.Pressed;
+            var fine = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) || !dragging;
+            var percent = Math.Clamp(SliderMath.SnapLevel(e.NewValue, fine), 0, 90);
             if (rule.LevelPercent == percent) return;
             rule.LevelPercent = percent;
             Show(percent, true);
@@ -337,7 +390,12 @@ public partial class MainWindow
         slider.AddHandler(System.Windows.Controls.Primitives.Thumb.DragStartedEvent,
             new System.Windows.Controls.Primitives.DragStartedEventHandler((_, _) => _targetLevelDragging = true));
         slider.AddHandler(System.Windows.Controls.Primitives.Thumb.DragCompletedEvent,
-            new System.Windows.Controls.Primitives.DragCompletedEventHandler((_, _) => _targetLevelDragging = false));
+            new System.Windows.Controls.Primitives.DragCompletedEventHandler((_, _) =>
+            {
+                _targetLevelDragging = false;
+                SnapThumb();
+            }));
+        slider.PreviewMouseLeftButtonUp += (_, _) => SnapThumb();
         reset.MouseEnter += (_, _) => { if (reset.Content is Path p) p.Fill = (Brush)FindResource("Amber"); };
         reset.MouseLeave += (_, _) => { if (reset.Content is Path p) p.Fill = (Brush)FindResource("TextDim"); };
         reset.Click += (_, _) =>
@@ -353,7 +411,141 @@ public partial class MainWindow
         panel.Children.Add(slider);
         panel.Children.Add(value);
         panel.Children.Add(reset);
-        return panel;
+
+        if (!settings.VolumeLimitEnabled) return panel;
+
+        var limitPanel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 4, 0, 0)
+        };
+        var levelLabel = new TextBlock
+        {
+            Text = Loc.T("Уровень"),
+            FontSize = 11,
+            Foreground = (Brush)FindResource("TextDim"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 6, 0)
+        };
+        var limitLabel = new TextBlock
+        {
+            Text = Loc.T("Предел"),
+            FontSize = 11,
+            Foreground = (Brush)FindResource("TextDim"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 6, 0)
+        };
+        var limitOwn = rule.LimitPercent.HasValue;
+        var limitSlider = new Slider
+        {
+            Minimum = 10,
+            Maximum = 100,
+            Value = Math.Clamp(rule.LimitPercent ?? settings.VolumeLimitPercent, 10, 100),
+            Width = 104,
+            SmallChange = 1,
+            LargeChange = 5,
+            TickFrequency = 5,
+            IsSnapToTickEnabled = false,
+            IsMoveToPointEnabled = true,
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = Loc.T("Свой предел громкости, %") + " · " + Loc.T("Любое значение; круглые притягиваются · Shift — без притяжения")
+        };
+        var limitValue = new TextBlock
+        {
+            Width = 38,
+            FontSize = 12,
+            TextAlignment = TextAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var limitReset = new Button
+        {
+            Content = new Path { Data = (Geometry)FindResource("IconRefresh"), Fill = (Brush)FindResource("TextDim"), Stretch = Stretch.Uniform, Width = 11, Height = 11 },
+            Style = (Style)FindResource("IconButton"),
+            Width = 24,
+            Height = 24,
+            Margin = new Thickness(4, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = Loc.T("Вернуть общий предел")
+        };
+
+        void ShowLimit(int percent, bool isOwn)
+        {
+            limitValue.Text = percent.ToString(CultureInfo.InvariantCulture) + "%";
+            limitValue.FontWeight = isOwn ? FontWeights.SemiBold : FontWeights.Normal;
+            limitValue.Foreground = (Brush)FindResource(isOwn ? "Text" : "TextDim");
+            limitValue.ToolTip = isOwn ? Loc.T("Свой предел громкости, %") : Loc.T("Общий предел громкости");
+            limitReset.Visibility = isOwn ? Visibility.Visible : Visibility.Hidden;
+        }
+        ShowLimit((int)limitSlider.Value, limitOwn);
+
+        var limitSyncing = false;
+        void SnapLimitThumb()
+        {
+            var target = (double)Math.Clamp(rule.LimitPercent ?? settings.VolumeLimitPercent, 10, 100);
+            if (Math.Abs(limitSlider.Value - target) <= 0.001) return;
+            limitSyncing = true;
+            try { limitSlider.Value = target; }
+            finally { limitSyncing = false; }
+        }
+
+        limitSlider.ValueChanged += (_, e) =>
+        {
+            if (_loading || limitSyncing) return;
+            var dragging = Mouse.LeftButton == MouseButtonState.Pressed;
+            var fine = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) || !dragging;
+            var percent = Math.Clamp(SliderMath.SnapValue(e.NewValue, 5, fine, 10, 100), 10, 100);
+            if (rule.LimitPercent == percent) return;
+            rule.LimitPercent = percent;
+            ShowLimit(percent, true);
+            _settingsStore.NotifyChanged();
+            _targetsSignature = BuildTargetsSignature(_settingsStore.Current, _lastSnapshot?.Sessions ?? new List<SessionInfo>());
+        };
+        limitSlider.AddHandler(System.Windows.Controls.Primitives.Thumb.DragStartedEvent,
+            new System.Windows.Controls.Primitives.DragStartedEventHandler((_, _) => _targetLevelDragging = true));
+        limitSlider.AddHandler(System.Windows.Controls.Primitives.Thumb.DragCompletedEvent,
+            new System.Windows.Controls.Primitives.DragCompletedEventHandler((_, _) =>
+            {
+                _targetLevelDragging = false;
+                SnapLimitThumb();
+            }));
+        limitSlider.PreviewMouseLeftButtonUp += (_, _) => SnapLimitThumb();
+        limitReset.MouseEnter += (_, _) => { if (limitReset.Content is Path p) p.Fill = (Brush)FindResource("Amber"); };
+        limitReset.MouseLeave += (_, _) => { if (limitReset.Content is Path p) p.Fill = (Brush)FindResource("TextDim"); };
+        limitReset.Click += (_, _) =>
+        {
+            rule.LimitPercent = null;
+            _settingsStore.NotifyChanged();
+            _targetsSignature = string.Empty;
+            _tapeTargetsSignature = string.Empty;
+            RenderTargets();
+            RenderTapeTargets();
+        };
+
+        limitPanel.Children.Add(limitSlider);
+        limitPanel.Children.Add(limitValue);
+        limitPanel.Children.Add(limitReset);
+
+        // Колонка подписи общая для обеих строк: ползунки уровня и предела стоят ровно
+        // друг под другом, как и проценты с кнопкой возврата.
+        var grid = new Grid { VerticalAlignment = VerticalAlignment.Center };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(panel, 0);
+        Grid.SetColumn(panel, 1);
+        grid.Children.Add(panel);
+        Grid.SetRow(levelLabel, 0);
+        Grid.SetColumn(levelLabel, 0);
+        grid.Children.Add(levelLabel);
+        Grid.SetRow(limitLabel, 1);
+        Grid.SetColumn(limitLabel, 0);
+        grid.Children.Add(limitLabel);
+        Grid.SetRow(limitPanel, 1);
+        Grid.SetColumn(limitPanel, 1);
+        grid.Children.Add(limitPanel);
+        return grid;
     }
 
     private void AddTarget_Click(object sender, RoutedEventArgs e)
@@ -520,7 +712,10 @@ public partial class MainWindow
         current.VoiceDutyPercent = fresh.VoiceDutyPercent;
         current.EchoGuardEnabled = fresh.EchoGuardEnabled;
         current.EchoLeakPercent = fresh.EchoLeakPercent;
+        current.VolumeLimitEnabled = fresh.VolumeLimitEnabled;
+        current.VolumeLimitPercent = fresh.VolumeLimitPercent;
         current.TriggerMode = fresh.TriggerMode;
+        current.MicrophoneWithSources = fresh.MicrophoneWithSources;
         current.StartMinimized = fresh.StartMinimized;
         current.CloseToTray = fresh.CloseToTray;
         current.AutoAddNewTargets = fresh.AutoAddNewTargets;
@@ -656,7 +851,7 @@ public partial class MainWindow
         if (query.Length == 0)
         {
             ShowSectionCard(_activeSectionCard);
-            if (NoMatches != null) NoMatches.Visibility = Visibility.Collapsed;
+            if (NoMatches != null) HintReveal.SetVisible(NoMatches, false);
             return;
         }
 
@@ -669,7 +864,7 @@ public partial class MainWindow
             element.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
             if (match) visible++;
         }
-        if (NoMatches != null) NoMatches.Visibility = visible == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (NoMatches != null) HintReveal.SetVisible(NoMatches, visible == 0);
     }
 
     /// <summary>Режим разделов, как в макете: видна только карточка выбранного раздела, оглавление подсвечено.</summary>
