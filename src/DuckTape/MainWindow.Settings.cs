@@ -413,16 +413,18 @@ public partial class MainWindow
     {
         ProfilesPanel.Children.Clear();
         var s = _settingsStore.Current;
-        if (string.IsNullOrEmpty(_selectedProfile) || !(AppSettings.IsBuiltInProfile(_selectedProfile) || (s.CustomProfiles ?? new List<ProfilePreset>()).Any(p => p.Name == _selectedProfile)))
+        var names = s.AvailableProfileNames();
+        if (string.IsNullOrEmpty(_selectedProfile) || !s.HasProfile(_selectedProfile))
             _selectedProfile = s.Profile;
 
         var modified = s.IsProfileModified();
 
-        void Chip(string name, bool builtIn)
+        void Chip(string name)
         {
+            var builtIn = AppSettings.IsBuiltInProfile(name);
             var selected = string.Equals(_selectedProfile, name, StringComparison.OrdinalIgnoreCase);
             var active = string.Equals(s.Profile, name, StringComparison.OrdinalIgnoreCase);
-            var preset = builtIn ? null : s.FindCustomProfile(name);
+            var preset = s.FindProfile(name);
             var text = new StackPanel { Orientation = Orientation.Horizontal };
             text.Children.Add(new TextBlock { Text = Loc.T(name), VerticalAlignment = VerticalAlignment.Center });
             if (active)
@@ -436,7 +438,7 @@ public partial class MainWindow
             if (preset != null && !string.IsNullOrWhiteSpace(preset.AutoProcess))
                 tip += "\n" + string.Format(Loc.T("Включается сам, пока запущено {0}"), AppVisuals.DisplayName(preset.AutoProcess));
             if (active && modified)
-                tip += "\n" + Loc.T("Параметры изменены после выбора. Нажмите на профиль, чтобы вернуть его значения, или сохраните как свой.");
+                tip += "\n" + Loc.T("Параметры изменены после выбора. Нажмите на профиль, чтобы вернуть его значения, или сохраните изменения кнопкой «Сохранить».");
             var chip = new Button
             {
                 Style = (Style)FindResource("GhostButton"),
@@ -458,15 +460,15 @@ public partial class MainWindow
             ProfilesPanel.Children.Add(chip);
         }
 
-        foreach (var name in AppSettings.BuiltInProfiles) Chip(name, true);
-        foreach (var preset in (s.CustomProfiles ?? new List<ProfilePreset>()).OrderBy(p => p.Name)) Chip(preset.Name, false);
+        foreach (var name in names) Chip(name);
 
-        var custom = (s.CustomProfiles ?? new List<ProfilePreset>()).Any(p => p.Name == _selectedProfile);
-        RenameProfileButton.IsEnabled = custom;
-        DeleteProfileButton.IsEnabled = custom;
+        var selectedBuiltIn = AppSettings.IsBuiltInProfile(_selectedProfile);
+        var selectedPreset = s.FindProfile(_selectedProfile);
+        RenameProfileButton.IsEnabled = !selectedBuiltIn && selectedPreset != null;
+        DeleteProfileButton.IsEnabled = names.Count > 1 && (selectedBuiltIn || selectedPreset != null);
+        RestoreProfilesButton.IsEnabled = s.HasBuiltInOverrides;
 
-        // Автопереключение настраивается только у своих профилей: встроенные не меняются.
-        var selectedPreset = s.FindCustomProfile(_selectedProfile);
+        // Автопереключение доступно у сохранённых профилей; нетронутый встроенный его не имеет.
         ProfileAutoBlock.Visibility = selectedPreset != null ? Visibility.Visible : Visibility.Collapsed;
         if (selectedPreset != null)
         {
@@ -480,7 +482,7 @@ public partial class MainWindow
 
     private void ProfileAutoPick_Click(object sender, RoutedEventArgs e)
     {
-        var preset = _settingsStore.Current.FindCustomProfile(_selectedProfile);
+        var preset = _settingsStore.Current.FindProfile(_selectedProfile);
         if (preset == null) return;
         var picker = new SourcePickerWindow(_settingsStore, _lastSnapshot, SourcePickerWindow.PickerMode.Trigger) { Owner = this };
         if (picker.ShowDialog() != true || string.IsNullOrWhiteSpace(picker.SelectedProcess)) return;
@@ -494,7 +496,7 @@ public partial class MainWindow
 
     private void ProfileAutoClear_Click(object sender, RoutedEventArgs e)
     {
-        var preset = _settingsStore.Current.FindCustomProfile(_selectedProfile);
+        var preset = _settingsStore.Current.FindProfile(_selectedProfile);
         if (preset == null) return;
         preset.AutoProcess = "";
         _settingsStore.NotifyChanged();
@@ -515,15 +517,13 @@ public partial class MainWindow
         if (AppSettings.IsBuiltInProfile(name)) { SetProfileStatus(Loc.T("Это имя встроенного профиля — выберите другое.")); return; }
 
         var s = _settingsStore.Current;
-        s.CustomProfiles ??= new List<ProfilePreset>();
-        var existing = s.CustomProfiles.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        var existing = s.FindProfile(name);
         // Перезапись сценария оставляет его сценарием и сохраняет правило автопереключения.
         var includeApps = ProfileIncludeApps.IsChecked == true || existing?.HasApps == true;
         var preset = s.CaptureProfile(name, includeApps);
         if (existing != null) preset.AutoProcess = existing.AutoProcess;
-        if (existing != null) s.CustomProfiles[s.CustomProfiles.IndexOf(existing)] = preset;
-        else s.CustomProfiles.Add(preset);
-        s.Profile = name;
+        s.SaveProfilePreset(preset);
+        s.Profile = preset.Name;
         _selectedProfile = name;
         _settingsStore.NotifyChanged();
         SetProfileStatus((includeApps ? Loc.T("Сценарий сохранён: ") : Loc.T("Профиль сохранён: ")) + name);
@@ -535,14 +535,14 @@ public partial class MainWindow
     private void RenameProfile_Click(object sender, RoutedEventArgs e)
     {
         var s = _settingsStore.Current;
-        var preset = (s.CustomProfiles ?? new List<ProfilePreset>()).FirstOrDefault(p => p.Name == _selectedProfile);
-        if (preset == null) return;
+        var preset = s.FindProfile(_selectedProfile);
+        if (preset == null || AppSettings.IsBuiltInProfile(preset.Name)) return;
         var name = ProfileNameBox.Text.Trim();
         if (name.Length == 0 || AppSettings.IsBuiltInProfile(name)) { SetProfileStatus(Loc.T("Введите новое имя профиля.")); return; }
-        if (s.CustomProfiles!.Any(p => !ReferenceEquals(p, preset) && string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
+        if (s.FindProfile(name) != null)
         { SetProfileStatus(Loc.T("Такой профиль уже есть.")); return; }
 
-        var wasActive = s.Profile == preset.Name;
+        var wasActive = string.Equals(s.Profile, preset.Name, StringComparison.OrdinalIgnoreCase);
         preset.Name = name;
         if (wasActive) s.Profile = name;
         _selectedProfile = name;
@@ -555,22 +555,44 @@ public partial class MainWindow
     private void DeleteProfile_Click(object sender, RoutedEventArgs e)
     {
         var s = _settingsStore.Current;
-        var preset = (s.CustomProfiles ?? new List<ProfilePreset>()).FirstOrDefault(p => p.Name == _selectedProfile);
-        if (preset == null) return;
-        var answer = MessageBox.Show(Loc.T("Удалить профиль «") + preset.Name + Loc.T("»?"), "DuckTape", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        var name = _selectedProfile;
+        if (AppSettings.IsBuiltInProfile(name) || s.FindProfile(name) != null)
+        {
+            var answer = MessageBox.Show(Loc.T("Удалить профиль «") + Loc.T(name) + Loc.T("»?"), "DuckTape", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (answer != MessageBoxResult.Yes) return;
+            if (!s.DeleteProfile(name))
+            {
+                SetProfileStatus(Loc.T("Нельзя удалить единственный профиль."));
+                return;
+            }
+            _selectedProfile = s.Profile;
+            _settingsStore.NotifyChanged();
+            SetProfileStatus(Loc.T("Профиль удалён."));
+            ReloadFromSettings();
+            return;
+        }
+        _selectedProfile = s.Profile;
+        ReloadFromSettings();
+    }
+
+    private void RestoreProfiles_Click(object sender, RoutedEventArgs e)
+    {
+        var s = _settingsStore.Current;
+        if (!s.HasBuiltInOverrides) return;
+        var answer = MessageBox.Show(Loc.T("Вернуть встроенные профили «Игры», «Работа», «Ночь» к значениям по умолчанию? Их изменения и удаление будут сброшены."),
+            "DuckTape", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (answer != MessageBoxResult.Yes) return;
-        s.CustomProfiles!.Remove(preset);
-        if (s.Profile == preset.Name) s.Profile = "Игры";
+        s.RestoreBuiltInProfiles();
         _selectedProfile = s.Profile;
         _settingsStore.NotifyChanged();
-        SetProfileStatus(Loc.T("Профиль удалён."));
+        SetProfileStatus(Loc.T("Встроенные профили возвращены к значениям по умолчанию."));
         ReloadFromSettings();
     }
 
     private void ExportProfile_Click(object sender, RoutedEventArgs e)
     {
         var s = _settingsStore.Current;
-        var preset = (s.CustomProfiles ?? new List<ProfilePreset>()).FirstOrDefault(p => p.Name == _selectedProfile) ?? s.CaptureProfile(s.Profile);
+        var preset = s.FindProfile(_selectedProfile) ?? s.CaptureProfile(s.Profile);
         var dialog = new Microsoft.Win32.SaveFileDialog
         {
             FileName = preset.Name + ".duckprofile.json",
@@ -601,9 +623,7 @@ public partial class MainWindow
             if (preset == null || string.IsNullOrWhiteSpace(preset.Name)) { SetProfileStatus(Loc.T("Это не файл профиля DuckTape.")); return; }
             if (AppSettings.IsBuiltInProfile(preset.Name)) preset.Name = preset.Name + " (мой)";
             var s = _settingsStore.Current;
-            s.CustomProfiles ??= new List<ProfilePreset>();
-            s.CustomProfiles.RemoveAll(p => string.Equals(p.Name, preset.Name, StringComparison.OrdinalIgnoreCase));
-            s.CustomProfiles.Add(preset);
+            s.SaveProfilePreset(preset);
             s.Normalize();
             _selectedProfile = preset.Name;
             _settingsStore.NotifyChanged();

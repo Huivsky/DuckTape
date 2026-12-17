@@ -147,9 +147,7 @@ public sealed class TrayIconHost : IDisposable
         try
         {
             var s = _store.Current;
-            var names = AppSettings.BuiltInProfiles
-                .Concat((s.CustomProfiles ?? new System.Collections.Generic.List<ProfilePreset>()).Select(p => p.Name).OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase))
-                .ToList();
+            var names = s.AvailableProfileNames().ToList();
             _profileItem.DropDownItems.Clear();
             foreach (var profile in names)
             {

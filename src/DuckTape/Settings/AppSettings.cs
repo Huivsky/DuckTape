@@ -243,8 +243,11 @@ public sealed class AppSettings
     public TrayClickAction TrayClick { get; set; } = TrayClickAction.ToggleWindow;
     public TrayClickAction TrayDoubleClick { get; set; } = TrayClickAction.None;
 
-    /// <summary>Свои профили пользователя. Встроенные «Игры», «Работа», «Ночь» здесь не хранятся.</summary>
+    /// <summary>Профили пользователя. Изменённые встроенные профили хранятся здесь же под своим именем; удалённые перечислены в <see cref="DeletedBuiltInProfiles"/>.</summary>
     public List<ProfilePreset> CustomProfiles { get; set; } = new List<ProfilePreset>();
+
+    /// <summary>Удалённые пользователем встроенные профили. Их можно вернуть к значениям по умолчанию.</summary>
+    public List<string> DeletedBuiltInProfiles { get; set; } = new List<string>();
 
     /// <summary>Глобальные горячие клавиши. Пустой список — клавиш нет.</summary>
     public List<HotkeyBinding> Hotkeys { get; set; } = new List<HotkeyBinding>();
@@ -455,6 +458,7 @@ public sealed class AppSettings
         TrayClick = TrayClick,
         TrayDoubleClick = TrayDoubleClick,
         CustomProfiles = (CustomProfiles ?? new List<ProfilePreset>()).Select(p => p.Clone()).ToList(),
+        DeletedBuiltInProfiles = new List<string>(DeletedBuiltInProfiles ?? new List<string>()),
         StartMinimized = StartMinimized,
         AutoStart = AutoStart,
         CloseToTray = CloseToTray,
@@ -465,39 +469,113 @@ public sealed class AppSettings
         Targets = Targets.Select(t => t.Clone()).ToList()
     };
 
-    /// <summary>Встроенные профили. Их параметры меняются только явным решением, не молча.</summary>
+    /// <summary>Встроенные профили и их значения по умолчанию. Пользователь может изменить или удалить их в интерфейсе.</summary>
     public static readonly string[] BuiltInProfiles = { "Игры", "Работа", "Ночь" };
 
-    public static bool IsBuiltInProfile(string? name) =>
-        BuiltInProfiles.Any(p => string.Equals(p, name, System.StringComparison.OrdinalIgnoreCase));
+    public static string? CanonicalBuiltInName(string? name) =>
+        BuiltInProfiles.FirstOrDefault(p => string.Equals(p, name, System.StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Значения встроенного профиля. Меняются только явным решением — см. WORK_RULES.</summary>
-    public static (int DuckLevel, int Hold, int Attack, int Release, int Threshold) BuiltInValues(string? profile) => profile switch
+    public static bool IsBuiltInProfile(string? name) => CanonicalBuiltInName(name) != null;
+
+    /// <summary>Значения встроенного профиля по умолчанию.</summary>
+    public static (int DuckLevel, int Hold, int Attack, int Release, int Threshold) BuiltInValues(string? profile) => CanonicalBuiltInName(profile) switch
     {
         "Работа" => (30, 1200, 150, 600, 5),
         "Ночь" => (8, 1500, 90, 700, 3),
         _ => (18, 800, 110, 420, 4)
     };
 
-    /// <summary>Свой профиль по имени; для встроенного или неизвестного имени — null.</summary>
-    public ProfilePreset? FindCustomProfile(string? name) =>
-        IsBuiltInProfile(name) ? null : (CustomProfiles ?? new List<ProfilePreset>())
-            .FirstOrDefault(p => string.Equals(p.Name, name, System.StringComparison.OrdinalIgnoreCase));
+    /// <summary>Сохранённый профиль по имени: свой или изменённый встроенный. Для нетронутого встроенного — null.</summary>
+    public ProfilePreset? FindProfile(string? name) =>
+        string.IsNullOrWhiteSpace(name) ? null : (CustomProfiles ?? new List<ProfilePreset>())
+            .FirstOrDefault(p => p != null && string.Equals(p.Name, name, System.StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Профили, доступные для выбора: не удалённые встроенные, затем свои и изменённые встроенные по алфавиту.</summary>
+    public IReadOnlyList<string> AvailableProfileNames()
+    {
+        var deleted = DeletedBuiltInProfiles ?? new List<string>();
+        var names = BuiltInProfiles
+            .Where(name => !deleted.Any(d => string.Equals(d, name, System.StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        names.AddRange((CustomProfiles ?? new List<ProfilePreset>())
+            .Where(p => p != null && !string.IsNullOrWhiteSpace(p.Name) && !IsBuiltInProfile(p.Name))
+            .Select(p => p.Name.Trim())
+            .OrderBy(n => n, System.StringComparer.CurrentCultureIgnoreCase));
+        return names;
+    }
+
+    public bool HasProfile(string? name) =>
+        !string.IsNullOrWhiteSpace(name) && AvailableProfileNames().Any(n => string.Equals(n, name, System.StringComparison.OrdinalIgnoreCase));
+
+    public bool HasBuiltInOverrides =>
+        (DeletedBuiltInProfiles?.Count ?? 0) > 0 ||
+        (CustomProfiles ?? new List<ProfilePreset>()).Any(p => p != null && IsBuiltInProfile(p.Name));
+
+    /// <summary>Сохраняет свой профиль или изменённый встроенный, заменяя прежний с тем же именем.</summary>
+    public void SaveProfilePreset(ProfilePreset preset)
+    {
+        if (preset == null || string.IsNullOrWhiteSpace(preset.Name)) return;
+        preset.Name = CanonicalBuiltInName(preset.Name) ?? preset.Name.Trim();
+        CustomProfiles ??= new List<ProfilePreset>();
+        var existing = FindProfile(preset.Name);
+        if (existing != null) CustomProfiles[CustomProfiles.IndexOf(existing)] = preset;
+        else CustomProfiles.Add(preset);
+        DeletedBuiltInProfiles?.RemoveAll(n => string.Equals(n, preset.Name, System.StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>
-    /// Текущие параметры отличаются от активного профиля: после выбора что-то подвинули. У встроенных сравниваются
-    /// их пять значений, у своих — все числа и, если профиль хранит приложения, источники и цели. Чистая функция.
+    /// Удаляет профиль по имени: свой — из списка, встроенный — вместе с изменениями и с пометкой об удалении.
+    /// Активный профиль заменяется первым оставшимся. Последний доступный профиль удалить нельзя.
+    /// </summary>
+    public bool DeleteProfile(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        var builtIn = CanonicalBuiltInName(name);
+        var preset = FindProfile(name);
+        if (builtIn == null && preset == null) return false;
+        var remaining = AvailableProfileNames().Where(n => !string.Equals(n, name, System.StringComparison.OrdinalIgnoreCase)).ToList();
+        if (remaining.Count == 0) return false;
+
+        CustomProfiles ??= new List<ProfilePreset>();
+        if (preset != null) CustomProfiles.Remove(preset);
+        if (builtIn != null)
+        {
+            DeletedBuiltInProfiles ??= new List<string>();
+            if (!DeletedBuiltInProfiles.Any(n => string.Equals(n, builtIn, System.StringComparison.OrdinalIgnoreCase)))
+                DeletedBuiltInProfiles.Add(builtIn);
+        }
+        if (string.Equals(Profile, name, System.StringComparison.OrdinalIgnoreCase))
+            ApplyProfile(remaining[0]);
+        return true;
+    }
+
+    /// <summary>Возвращает встроенные профили к значениям по умолчанию: убирает изменения и снимает удаление.</summary>
+    public bool RestoreBuiltInProfiles()
+    {
+        CustomProfiles ??= new List<ProfilePreset>();
+        DeletedBuiltInProfiles ??= new List<string>();
+        var changed = HasBuiltInOverrides;
+        CustomProfiles.RemoveAll(p => p != null && IsBuiltInProfile(p.Name));
+        DeletedBuiltInProfiles.Clear();
+        return changed;
+    }
+
+    /// <summary>
+    /// Текущие параметры отличаются от активного профиля: после выбора что-то подвинули. У нетронутого встроенного
+    /// сравниваются его пять значений, у сохранённого профиля (своего или изменённого встроенного) — все поля и приложения.
+    /// Чистая функция.
     /// </summary>
     public bool IsProfileModified()
     {
-        if (IsBuiltInProfile(Profile))
-        {
-            var v = BuiltInValues(Profile);
-            return DuckLevelPercent != v.DuckLevel || HoldMs != v.Hold || AttackMs != v.Attack || ReleaseMs != v.Release || ThresholdPercent != v.Threshold;
-        }
+        var preset = FindProfile(Profile);
+        if (preset != null) return IsPresetModified(preset);
+        if (!IsBuiltInProfile(Profile)) return false;
+        var v = BuiltInValues(Profile);
+        return DuckLevelPercent != v.DuckLevel || HoldMs != v.Hold || AttackMs != v.Attack || ReleaseMs != v.Release || ThresholdPercent != v.Threshold;
+    }
 
-        var p = FindCustomProfile(Profile);
-        if (p == null) return false;
+    private bool IsPresetModified(ProfilePreset p)
+    {
         if (p.ThresholdPercent != ThresholdPercent || p.DuckLevelPercent != DuckLevelPercent || p.AttackMs != AttackMs ||
             p.ReleaseMs != ReleaseMs || p.HoldMs != HoldMs || p.MinSignalMs != MinSignalMs || p.VoiceDutyPercent != VoiceDutyPercent ||
             p.EchoGuardEnabled != EchoGuardEnabled || p.EchoLeakPercent != EchoLeakPercent ||
@@ -627,14 +705,24 @@ public sealed class AppSettings
             if (target.LevelPercent.HasValue) target.LevelPercent = Clamp(target.LevelPercent.Value, 0, 100);
             if (target.LimitPercent.HasValue) target.LimitPercent = Clamp(target.LimitPercent.Value, 10, 100);
         }
+        DeletedBuiltInProfiles = (DeletedBuiltInProfiles ?? new List<string>())
+            .Select(n => CanonicalBuiltInName((n ?? "").Trim()))
+            .Where(n => n != null)
+            .Select(n => n!)
+            .Distinct(System.StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (IsBuiltInProfile(Profile))
+            DeletedBuiltInProfiles.RemoveAll(n => string.Equals(n, CanonicalBuiltInName(Profile), System.StringComparison.OrdinalIgnoreCase));
+        var deletedBuiltIns = DeletedBuiltInProfiles;
         CustomProfiles = (CustomProfiles ?? new List<ProfilePreset>())
-            .Where(p => p != null && !string.IsNullOrWhiteSpace(p.Name) && !IsBuiltInProfile(p.Name))
+            .Where(p => p != null && !string.IsNullOrWhiteSpace(p.Name) &&
+                        !(IsBuiltInProfile(p.Name) && deletedBuiltIns.Any(d => string.Equals(d, CanonicalBuiltInName(p.Name), System.StringComparison.OrdinalIgnoreCase))))
             .GroupBy(p => p.Name.Trim(), System.StringComparer.OrdinalIgnoreCase)
             .Select(g => g.First())
             .ToList();
         foreach (var preset in CustomProfiles)
         {
-            preset.Name = preset.Name.Trim();
+            preset.Name = CanonicalBuiltInName(preset.Name) ?? preset.Name.Trim();
             preset.ThresholdPercent = Clamp(preset.ThresholdPercent, 1, 50);
             preset.DuckLevelPercent = Clamp(preset.DuckLevelPercent, 0, 100);
             preset.AttackMs = Clamp(preset.AttackMs, 10, 2000);
@@ -676,16 +764,16 @@ public sealed class AppSettings
 
     public void ApplyProfile(string profile)
     {
-        var custom = (CustomProfiles ?? new List<ProfilePreset>())
-            .FirstOrDefault(p => string.Equals(p.Name, profile, System.StringComparison.OrdinalIgnoreCase));
-        if (custom != null && !IsBuiltInProfile(profile))
+        var stored = FindProfile(profile);
+        if (stored != null)
         {
-            ApplyPreset(custom);
+            ApplyPreset(stored);
             return;
         }
 
-        Profile = profile;
-        var v = BuiltInValues(profile);
+        var canonical = CanonicalBuiltInName(profile);
+        Profile = canonical ?? profile;
+        var v = BuiltInValues(canonical ?? profile);
         DuckLevelPercent = v.DuckLevel; HoldMs = v.Hold; AttackMs = v.Attack; ReleaseMs = v.Release; ThresholdPercent = v.Threshold;
     }
 }

@@ -252,6 +252,7 @@ internal static class Program
         failures += RunHotkeyModelTests();
         failures += RunSettingsV4Tests();
         failures += RunVolumeLimitTests();
+        failures += RunBuiltInProfileTests();
         failures += RunLocalizationCoverageTests();
         return failures;
     }
@@ -675,10 +676,10 @@ internal static class Program
             """;
         var store = Load(original);
         var s = store.Current;
-        var saved = s.FindCustomProfile("Игровые цели (2)");
+        var saved = s.FindProfile("Игровые цели (2)");
         failures += Check("59. v4 → v5: обычный список активен, игровой сохранён без конфликта имён",
             s.SettingsVersion == 6 && s.Profile == "Работа" && s.Targets is [{ Process: "Spotify", LevelPercent: 15 }] &&
-            s.FindCustomProfile("Игровые цели")?.HoldMs == 456 && saved is { HoldMs: 1234, Sources: null, AutoProcess: "" } &&
+            s.FindProfile("Игровые цели")?.HoldMs == 456 && saved is { HoldMs: 1234, Sources: null, AutoProcess: "" } &&
             saved.Targets is [{ Process: "cs2", LevelPercent: 60 }, { Process: "game*", Enabled: false }], "без слияния");
         failures += Check("60. Устаревший хоткей удалён, порядок других действий сохранён",
             !Enum.IsDefined((HotkeyAction)5) && s.Hotkeys is [{ Gesture: "Ctrl+Alt+K", Actions: [HotkeyAction.ToggleMicrophoneMode, HotkeyAction.TogglePause] }], "Action и Actions");
@@ -698,14 +699,14 @@ internal static class Program
             AudioDuckingEngine.FindTargetRule(next, "Spotify") == null && next.EffectiveSources.SequenceEqual(new[] { "Discord" });
         if (next.Targets.Count > 0) next.Targets[0].LevelPercent = 40;
         failures += Check("62. Применение сохранённого профиля меняет цели без изменения источников",
-            detached && next.FindCustomProfile("Игровые цели (2)")?.Targets?[0].LevelPercent == 60, "независимая копия");
+            detached && next.FindProfile("Игровые цели (2)")?.Targets?[0].LevelPercent == 60, "независимая копия");
 
         store = Load(original.Replace("\"InverseMode\":false", "\"InverseMode\":true"));
         store.Save();
         s = Load().Current;
         failures += Check("63. Ранее активный игровой список остался основным",
             s.Targets is [{ Process: "cs2", LevelPercent: 60 }, { Enabled: false }] &&
-            s.FindCustomProfile("Обычные цели")?.Targets is [{ Process: "Spotify", LevelPercent: 15 }] &&
+            s.FindProfile("Обычные цели")?.Targets is [{ Process: "Spotify", LevelPercent: 15 }] &&
             File.ReadAllText(backup) == original, "первый бэкап не перезаписан");
         store = Load("""{"SettingsVersion":4,"InverseMode":true,"GameTargets":[],"Targets":[{"Process":"vlc"}]}""");
         store.Save();
@@ -912,7 +913,7 @@ internal static class Program
         var normalized = bad.ThresholdPercent == 1 && bad.AttackMs == 10 && bad.FirstPhraseDelayMs == 3000 && bad.DuckPulsePercent == 100
                          && bad.TrayClick == TrayClickAction.ToggleWindow
                          && bad.NeverDuck.Count == 1 && bad.NeverDuck[0] == "game"
-                         && bad.CustomProfiles.Count == 1 && bad.CustomProfiles[0].Name == "Моё"
+                         && bad.CustomProfiles.Count == 2 && bad.CustomProfiles[0].Name == "Игры" && bad.CustomProfiles[1].Name == "Моё"
                          && clone.FirstPhraseDelayMs == 3000 && bad.NeverDuck.Count == 1;
         failures += Check("50. Settings: значения вне диапазона и мусор исправляются, Clone независим", normalized, "исправлено " + fixes);
 
@@ -1090,6 +1091,64 @@ internal static class Program
         var displayOk = shownIdle == 40 && Math.Abs(shownMid - 30) < 0.001 && shownDuck == 20 && shownCap == 60;
         failures += Check("81. Главная: показывает предел вместо 100% и не уходит выше него при duck", displayOk,
             "idle " + shownIdle + "%, середина " + shownMid + "%, duck " + shownDuck + "%, цель выше предела " + shownCap + "%");
+        return failures;
+    }
+
+    private static int RunBuiltInProfileTests()
+    {
+        var failures = 0;
+
+        // Встроенный профиль редактируется на месте, применяется целиком и возвращается после смены.
+        var s = new AppSettings();
+        s.ApplyProfile("Игры");
+        s.DuckLevelPercent = 42;
+        s.HoldMs = 1234;
+        s.VolumeLimitEnabled = true;
+        s.VolumeLimitPercent = 55;
+        s.SaveProfilePreset(s.CaptureProfile("Игры"));
+        var savedClean = s.FindProfile("Игры") != null && !s.IsProfileModified() && s.AvailableProfileNames().Contains("Игры");
+        s.ApplyProfile("Ночь");
+        s.ApplyProfile("игры");
+        var applied = s.Profile == "Игры" && s.DuckLevelPercent == 42 && s.HoldMs == 1234
+                      && s.VolumeLimitEnabled && s.VolumeLimitPercent == 55 && !s.IsProfileModified();
+
+        // Удаление активного встроенного переключает на первый оставшийся; последний профиль удалить нельзя.
+        var deleted = s.DeleteProfile("Игры")
+                      && !s.AvailableProfileNames().Contains("Игры") && s.DeletedBuiltInProfiles.Contains("Игры")
+                      && s.FindProfile("Игры") == null && s.Profile == "Работа";
+        var deleteWork = s.DeleteProfile("Работа");
+        var deleteLast = s.DeleteProfile("Ночь");
+        var lastGuard = deleteWork && !deleteLast && s.AvailableProfileNames().Count == 1 && s.Profile == "Ночь";
+
+        // Возврат встроенных убирает изменения и удаление, не трогая свои профили.
+        s.CustomProfiles.Add(s.CaptureProfile("Свой"));
+        s.RestoreBuiltInProfiles();
+        var restored = s.AvailableProfileNames().Take(AppSettings.BuiltInProfiles.Length).SequenceEqual(AppSettings.BuiltInProfiles)
+                       && s.DeletedBuiltInProfiles.Count == 0 && s.FindProfile("Игры") == null
+                       && s.FindProfile("Свой") != null;
+        failures += Check("82. Встроенные профили: изменение, применение, удаление и возврат", savedClean && applied && deleted && lastGuard && restored,
+            "сохранён " + savedClean + ", применён " + applied + ", удалён " + deleted + ", последний " + lastGuard + ", возвращён " + restored);
+
+        // Изменение и удаление встроенного переживают запись и чтение settings.json.
+        var p = new AppSettings();
+        p.ApplyProfile("Работа");
+        p.HoldMs = 777;
+        p.SaveProfilePreset(p.CaptureProfile("Работа"));
+        p.DeleteProfile("Ночь");
+        var json = System.Text.Json.JsonSerializer.Serialize(p);
+        var round = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(json)!;
+        round.Normalize();
+        round.ApplyProfile("Работа");
+        var persisted = round.FindProfile("Работа")?.HoldMs == 777 && round.HoldMs == 777 && !round.IsProfileModified()
+                        && round.DeletedBuiltInProfiles.SequenceEqual(new[] { "Ночь" })
+                        && !round.AvailableProfileNames().Contains("Ночь");
+        // Активный встроенный не может остаться удалённым после ручной правки файла.
+        var handEdited = new AppSettings { Profile = "Ночь", DeletedBuiltInProfiles = new List<string> { "ночь" } };
+        handEdited.Normalize();
+        var activeRepaired = handEdited.HasProfile("Ночь") && handEdited.DeletedBuiltInProfiles.Count == 0;
+        failures += Check("83. Встроенные профили: изменение и удаление сохраняются в файле", persisted && activeRepaired,
+            "после чтения " + persisted + ", активный восстановлен " + activeRepaired);
+
         return failures;
     }
 

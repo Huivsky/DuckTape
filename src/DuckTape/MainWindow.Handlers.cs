@@ -940,7 +940,7 @@ public partial class MainWindow
     private void LevelReset_Click(object sender, RoutedEventArgs e)
     {
         var s = _settingsStore.Current;
-        var preset = s.FindCustomProfile(s.Profile);
+        var preset = s.FindProfile(s.Profile);
         var def = preset?.DuckLevelPercent ?? AppSettings.BuiltInValues(s.Profile).DuckLevel;
         SaveSetting(x => x.DuckLevelPercent = def);
         ReloadFromSettings();
@@ -956,38 +956,31 @@ public partial class MainWindow
         ReloadFromSettings();
     }
 
-    /// <summary>«Сохранить» в панели профилей: сохранить изменения в активный профиль.</summary>
+    /// <summary>«Сохранить» в панели профилей: сохранить изменения в активный профиль, в том числе встроенный.</summary>
     private void ProfileSave_Click(object sender, RoutedEventArgs e)
     {
         var s = _settingsStore.Current;
-        if (AppSettings.IsBuiltInProfile(s.Profile))
+        var builtIn = AppSettings.IsBuiltInProfile(s.Profile);
+        var existing = s.FindProfile(s.Profile);
+        if (existing != null || builtIn)
         {
-            var name = s.Profile + " (мой)";
-            var preset = s.CaptureProfile(name, includeApps: true);
-            s.CustomProfiles ??= new List<ProfilePreset>();
-            var existing = s.CustomProfiles.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
-            if (existing != null) s.CustomProfiles[s.CustomProfiles.IndexOf(existing)] = preset;
-            else s.CustomProfiles.Add(preset);
-            s.Profile = name;
-            SetProfileStatus(Loc.T("Профиль сохранён: ") + name);
+            // Изменённый встроенный или свой профиль обновляется на месте; сценарий сохраняет приложения и автопереключение.
+            var preserveApps = existing?.HasApps == true;
+            var preset = s.CaptureProfile(AppSettings.CanonicalBuiltInName(s.Profile) ?? s.Profile, preserveApps);
+            if (existing != null) preset.AutoProcess = existing.AutoProcess;
+            s.SaveProfilePreset(preset);
+            s.Profile = preset.Name;
         }
         else
         {
-            s.CustomProfiles ??= new List<ProfilePreset>();
-            var existing = s.FindCustomProfile(s.Profile);
-            if (existing == null)
-            {
-                // Имя активно, но пресета нет (файл правили руками) — создаём по текущим значениям.
-                s.CustomProfiles.Add(s.CaptureProfile(s.Profile, includeApps: true));
-            }
-            else
-            {
-                var preset = s.CaptureProfile(s.Profile, existing.HasApps);
-                preset.AutoProcess = existing.AutoProcess;
-                s.CustomProfiles[s.CustomProfiles.IndexOf(existing)] = preset;
-            }
-            SetProfileStatus(Loc.T("Профиль сохранён: ") + s.Profile);
+            // Имя активно, но сохранённого профиля нет (файл правили руками) — создаём по текущим значениям.
+            var preset = s.CaptureProfile(s.Profile, includeApps: true);
+            s.SaveProfilePreset(preset);
+            s.Profile = preset.Name;
         }
+        if (builtIn || (existing != null && string.Equals(_selectedProfile, existing.Name, StringComparison.OrdinalIgnoreCase)))
+            _selectedProfile = s.Profile;
+        SetProfileStatus(Loc.T("Профиль сохранён: ") + s.Profile);
 
         _settingsStore.NotifyChanged();
         ReloadFromSettings();
@@ -1010,8 +1003,7 @@ public partial class MainWindow
     {
         var s = _settingsStore.Current;
         var menu = new ContextMenu { PlacementTarget = (UIElement)sender, Placement = PlacementMode.Bottom };
-        foreach (var name in AppSettings.BuiltInProfiles
-                     .Concat((s.CustomProfiles ?? new List<ProfilePreset>()).Select(p => p.Name).OrderBy(n => n, StringComparer.CurrentCulture)))
+        foreach (var name in s.AvailableProfileNames())
         {
             var item = new MenuItem { Header = Loc.T(name), Tag = name };
             if (string.Equals(s.Profile, name, StringComparison.OrdinalIgnoreCase))

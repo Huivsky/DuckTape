@@ -125,7 +125,12 @@ public partial class MainWindow : Window
 
             // Панель профилей внизу окна: включается переключателем «Использовать профили» в настройках.
             if (ProfileLabel != null) ProfileLabel.Text = Loc.T(s.Profile);
-            if (ProfileDirty != null) ProfileDirty.Text = s.IsProfileModified() ? Loc.T("изменён") : "";
+            if (ProfileDirty != null)
+            {
+                var profileModified = s.IsProfileModified();
+                ProfileDirty.Text = profileModified ? Loc.T("изменён") : "";
+                ProfileDirty.Visibility = profileModified ? Visibility.Visible : Visibility.Collapsed;
+            }
             if (ProfileBar != null) ProfileBar.Visibility = s.ShowProfiles ? Visibility.Visible : Visibility.Collapsed;
             if (UseProfiles != null) UseProfiles.IsChecked = s.ShowProfiles;
 
