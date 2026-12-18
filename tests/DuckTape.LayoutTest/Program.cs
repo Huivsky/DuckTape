@@ -166,6 +166,11 @@ internal static class Program
         var ok = tape.ScrollableWidth <= 0.5 && tape.ScrollableHeight <= 0.5 &&
                  tape.ComputedVerticalScrollBarVisibility != Visibility.Visible &&
                  tape.ComputedHorizontalScrollBarVisibility != Visibility.Visible;
+        if (tape.Visibility == Visibility.Visible)
+        {
+            foreach (var name in new[] { "SourceNameText", "SourceSubText", "TargetNameText", "MusicSubText" })
+                if (!HeaderTextFits(window, name, label)) ok = false;
+        }
         if (!ok)
             Console.WriteLine($"SCROLL FAIL [{label}] scrollable={tape.ScrollableWidth:F1}x{tape.ScrollableHeight:F1} " +
                               $"viewport={tape.ViewportWidth:F1}x{tape.ViewportHeight:F1} " +
@@ -173,6 +178,23 @@ internal static class Program
         else
             Console.WriteLine($"TAPE [{label}] no-scroll extent={tape.ExtentWidth:F1}x{tape.ExtentHeight:F1}");
         return ok;
+    }
+
+    /// <summary>Заголовки карточек «Ленты» помещаются целиком, без многоточия.</summary>
+    private static bool HeaderTextFits(MainWindow window, string name, string label)
+    {
+        if (window.FindName(name) is not TextBlock text) return true;
+        var probe = new TextBlock
+        {
+            Text = text.Text, FontFamily = text.FontFamily, FontSize = text.FontSize,
+            FontStyle = text.FontStyle, FontWeight = text.FontWeight, FontStretch = text.FontStretch,
+            Padding = text.Padding, Language = text.Language
+        };
+        probe.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var need = probe.DesiredSize.Width;
+        if (text.ActualWidth + 0.5 >= need) return true;
+        Console.WriteLine($"HEADER TRIM FAIL [{label}] {name}: need={need:F1} width={text.ActualWidth:F1} text='{text.Text}'");
+        return false;
     }
 
     /// <summary>Плашки «эхо» и «добавить приложение» делят тот же слот, что и заголовок, и не прокручивают ленту.</summary>

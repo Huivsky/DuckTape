@@ -236,7 +236,7 @@
                                         </Border>
 
                                         <!-- source: шапка и чипы сверху; осциллограмма с подписью прижата к низу — на одном уровне с карточкой целей -->
-                                        <Border Grid.Column="0" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="12">
+                                        <Border Grid.Column="0" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="12" MinWidth="300">
                                             <Grid>
                                                 <Grid.RowDefinitions>
                                                     <RowDefinition Height="Auto" />
@@ -309,7 +309,7 @@
                                         </StackPanel>
 
                                         <!-- targets: «Цели» (раньше «Музыка», но там не только музыка), иконка первого выбранного приложения (UpdateTargetIcon) -->
-                                        <Border Grid.Column="2" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="12">
+                                        <Border Grid.Column="2" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="12" MinWidth="300">
                                             <Grid>
                                                 <Grid.RowDefinitions>
                                                     <RowDefinition Height="Auto" />
