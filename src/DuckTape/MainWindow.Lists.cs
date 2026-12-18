@@ -517,13 +517,15 @@ public partial class MainWindow
         _autoAddQueue.RemoveAll(p => IsAutoAddSettled(settings, p));
         if (_autoAddQueue.Count == 0 || !settings.AutoAddNewTargets)
         {
-            HintReveal.SetVisible(AutoAddBanner, false);
+            _autoAddBannerWanted = false;
+            SyncTapeBanners();
             return;
         }
         var process = _autoAddQueue[0];
         AutoAddBanner.Tag = process;
         AutoAddTitle.Text = string.Format(CultureInfo.InvariantCulture, Loc.T("Добавить {0} в цели?"), AppVisuals.DisplayName(process));
-        HintReveal.SetVisible(AutoAddBanner, true);
+        _autoAddBannerWanted = true;
+        SyncTapeBanners();
     }
 
     private void AutoAddAccept_Click(object sender, RoutedEventArgs e)

@@ -53,6 +53,9 @@ public partial class MainWindow : Window
     private bool _mascotDucked;
     private DateTime _musicSubFlashUntil = DateTime.MinValue;
     private bool _echoSuggestionDismissed;
+    private bool _disabledBannerWanted;
+    private bool _echoBannerWanted;
+    private bool _autoAddBannerWanted;
     private readonly SettingsMirror _mirror = new();
 
     public MainWindow()

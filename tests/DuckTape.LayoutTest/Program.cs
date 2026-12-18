@@ -78,6 +78,15 @@ internal static class Program
         window.ReloadFromSettings();
         if (!CheckNoTapeScroll(window, root, "reload")) return 4;
 
+        // Плашки в верхнем слоте не должны добавлять высоту и вызывать прокрутку при включении/выключении.
+        App.Store.Current.Enabled = false;
+        window.ReloadFromSettings();
+        if (!CheckNoTapeScroll(window, root, "banner-disabled")) return 4;
+        App.Store.Current.Enabled = true;
+        window.ReloadFromSettings();
+        if (!CheckNoTapeScroll(window, root, "banner-enabled")) return 4;
+        if (!CheckBannerSlot(window, root)) return 4;
+
         var size = new Size(window.Width, window.Height);
         var issues = 0;
         var formattedSize = $"{size.Width}x{size.Height}";
@@ -163,6 +172,42 @@ internal static class Program
                               $"extent={tape.ExtentWidth:F1}x{tape.ExtentHeight:F1}");
         else
             Console.WriteLine($"TAPE [{label}] no-scroll extent={tape.ExtentWidth:F1}x{tape.ExtentHeight:F1}");
+        return ok;
+    }
+
+    /// <summary>Плашки «эхо» и «добавить приложение» делят тот же слот, что и заголовок, и не прокручивают ленту.</summary>
+    private static bool CheckBannerSlot(MainWindow window, FrameworkElement root)
+    {
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var echo = typeof(MainWindow).GetField("_echoBannerWanted", flags);
+        var auto = typeof(MainWindow).GetField("_autoAddBannerWanted", flags);
+        var sync = typeof(MainWindow).GetMethod("SyncTapeBanners", flags);
+        if (echo == null || auto == null || sync == null)
+        {
+            Console.WriteLine("BANNER FAIL: SyncTapeBanners internals not found");
+            return false;
+        }
+        echo.SetValue(window, true);
+        auto.SetValue(window, true);
+        sync.Invoke(window, null);
+        var ok = CheckNoTapeScroll(window, root, "banner-echo+auto");
+        var echoBanner = (FrameworkElement)window.FindName("EchoBanner");
+        var autoBanner = (FrameworkElement)window.FindName("AutoAddBanner");
+        if (echoBanner.Visibility != Visibility.Visible || autoBanner.Visibility == Visibility.Visible)
+        {
+            Console.WriteLine($"BANNER FAIL: priority echo={echoBanner.Visibility} auto={autoBanner.Visibility}");
+            ok = false;
+        }
+        echo.SetValue(window, false);
+        auto.SetValue(window, false);
+        sync.Invoke(window, null);
+        var header = (FrameworkElement)window.FindName("TapeHeader");
+        if (header.Visibility != Visibility.Visible)
+        {
+            Console.WriteLine("BANNER FAIL: header not restored");
+            ok = false;
+        }
+        if (ok) Console.WriteLine("BANNERS slot=ok priority=echo");
         return ok;
     }
 

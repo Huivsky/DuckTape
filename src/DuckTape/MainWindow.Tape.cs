@@ -355,13 +355,32 @@ public partial class MainWindow
         if (MasterLabel != null) MasterLabel.Text = on ? Loc.T("Работает") : Loc.T("Выключен");
         if (MasterSub != null) MasterSub.Text = on ? Loc.T("Выключить") : Loc.T("Включить");
         if (DisabledBanner == null) return;
-        if (on) { HintReveal.SetVisible(DisabledBanner, false); return; }
+        if (on) { _disabledBannerWanted = false; SyncTapeBanners(); return; }
         // Баннер различает «выключен» и «выключен и настраивать нечего»: без активных целей включать нечего.
         var hasTargets = _settingsStore.Current.Targets.Any(t => t.Enabled);
         if (BannerSubtitle != null) BannerSubtitle.Text = hasTargets
             ? Loc.T("Музыка не приглушается, пока его не включить.")
             : Loc.T("Сначала добавьте приложения со звуком — без них приглушать нечего.");
-        HintReveal.SetVisible(DisabledBanner, true);
+        _disabledBannerWanted = true;
+        SyncTapeBanners();
+    }
+
+    /// <summary>
+    /// В верхнем слоте «Ленты» одновременно видна только одна плашка (приоритет: выключен,
+    /// эхо, автодобавление) и заголовок уступает ей место. Высота слота не растёт, поэтому
+    /// фиксированное окно не получает прокрутку при появлении плашек.
+    /// </summary>
+    private void SyncTapeBanners()
+    {
+        if (DisabledBanner == null || EchoBanner == null || AutoAddBanner == null) return;
+        var shown = _disabledBannerWanted ? DisabledBanner
+            : _echoBannerWanted ? EchoBanner
+            : _autoAddBannerWanted ? AutoAddBanner
+            : null;
+        HintReveal.SetVisible(DisabledBanner, ReferenceEquals(shown, DisabledBanner));
+        HintReveal.SetVisible(EchoBanner, ReferenceEquals(shown, EchoBanner));
+        HintReveal.SetVisible(AutoAddBanner, ReferenceEquals(shown, AutoAddBanner));
+        if (TapeHeader != null) TapeHeader.Visibility = shown == null ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void EnableFromBanner_Click(object sender, RoutedEventArgs e) => MasterSwitch.IsChecked = true;
@@ -377,7 +396,8 @@ public partial class MainWindow
                    _settingsStore.Current.Enabled &&
                    !_settingsStore.Current.EchoGuardEnabled &&
                    !_echoSuggestionDismissed;
-        HintReveal.SetVisible(EchoBanner, show);
+        _echoBannerWanted = show;
+        SyncTapeBanners();
     }
 
     private void EchoEnable_Click(object sender, RoutedEventArgs e)

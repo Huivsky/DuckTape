@@ -147,7 +147,9 @@
                         <!-- =================== TAPE =================== -->
                         <ScrollViewer x:Name="PaneTape" VerticalScrollBarVisibility="Auto" Padding="30,24">
                             <StackPanel>
-                                <Grid Margin="0,0,0,18">
+                                <!-- верхний слот «Лента»: заголовок или одна из плашек той же высоты, чтобы окно не прокручивалось -->
+                                <Grid>
+                                <Grid x:Name="TapeHeader" Margin="0,0,0,18">
                                     <StackPanel>
                                         <TextBlock Text="Звуковая лента" FontSize="26" FontWeight="Bold" />
                                         <TextBlock Text="Голос слева, музыка справа. Между ними работает DuckTape." Foreground="{StaticResource TextDim}" FontSize="13" Margin="0,4,0,0" />
@@ -164,7 +166,7 @@
                                 </Grid>
 
                                 <!-- выключенный DuckTape: заметная плашка, чтобы не гадать, почему музыка не приглушается (SetMasterText) -->
-                                <Border x:Name="DisabledBanner" Visibility="Collapsed" Background="{StaticResource AmberSoft}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,14">
+                                <Border x:Name="DisabledBanner" Visibility="Collapsed" Background="{StaticResource AmberSoft}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="12" Padding="14,8" Margin="0,0,0,10">
                                     <Grid>
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                         <Path Data="{StaticResource IconPower}" Fill="{StaticResource Amber}" Stretch="Uniform" Width="18" Height="18" VerticalAlignment="Center" />
@@ -177,7 +179,7 @@
                                 </Border>
 
                                 <!-- похоже на самоприглушение, а фильтр эха выключен: предлагаем включить (EchoSuspected) -->
-                                <Border x:Name="EchoBanner" Visibility="Collapsed" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,14">
+                                <Border x:Name="EchoBanner" Visibility="Collapsed" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="12" Padding="14,8" Margin="0,0,0,10">
                                     <Grid>
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                         <Path Data="{StaticResource IconActivity}" Fill="{StaticResource Amber}" Stretch="Uniform" Width="18" Height="18" VerticalAlignment="Center" />
@@ -193,7 +195,7 @@
                                 </Border>
 
                                 <!-- новое приложение со звуком: спрашиваем, а не добавляем молча (MaybeAutoAddTargets) -->
-                                <Border x:Name="AutoAddBanner" Visibility="Collapsed" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,14">
+                                <Border x:Name="AutoAddBanner" Visibility="Collapsed" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="14,8" Margin="0,0,0,10">
                                     <Grid>
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                         <Path Data="{StaticResource IconPlus}" Fill="{StaticResource Amber}" Stretch="Uniform" Width="14" Height="14" VerticalAlignment="Center" />
@@ -207,6 +209,7 @@
                                         </StackPanel>
                                     </Grid>
                                 </Border>
+                                </Grid>
 
                                 <!-- tape -->
                                 <Border Background="{StaticResource PanelSoft}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="15" Padding="22,20">
