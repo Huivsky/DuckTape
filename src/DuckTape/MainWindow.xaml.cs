@@ -83,10 +83,16 @@ public partial class MainWindow : Window
 
         _engine.SnapshotChanged += OnSnapshot;
 
-        Loaded += (_, _) => { ReloadFromSettings(); StartMascotIdle(); };
+        // Загружаем данные сразу, до создания HWND и расчёта фиксированного размера:
+        // при старте в трей окно ещё не показывается, но размер уже должен быть известен.
+        ReloadFromSettings();
+        ApplyFixedWindowSize();
+
+        Loaded += (_, _) => StartMascotIdle();
         Closing += MainWindow_Closing;
         IsVisibleChanged += (_, _) => UpdateEngineUiState();
-        StateChanged += (_, _) => UpdateEngineUiState();
+        StateChanged += MainWindow_StateChanged;
+        SourceInitialized += MainWindow_SourceInitialized;
     }
 
     // ──────────────────── settings <-> ui ────────────────────
@@ -135,6 +141,7 @@ public partial class MainWindow : Window
             if (UseProfiles != null) UseProfiles.IsChecked = s.ShowProfiles;
 
             RenderTargets();
+            RenderTapeTargets();
             RenderNowPlaying();
             ReloadSettingsPage();
         }

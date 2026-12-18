@@ -1,17 +1,17 @@
 ﻿param(
   [string]$Exe = "",
   [string]$OutDir = "",
-  [int]$Width = 980,
-  [int]$Height = 580,
-  [string]$Tag = "min-ru",
+  [string]$Tag = "fixed-ru",
   [ValidateSet('', 'ru', 'en')][string]$Lang = "",
   [switch]$TextOnly
 )
 # Проверка вёрстки на обрезание: ищет элементы, выходящие за правый/левый край окна,
 # и видимые элементы с нулевой шириной/высотой. Исключает содержимое QuickPanel,
 # когда она закрыта (сдвинута за правый край), и другие оверлеи вне окна.
-# Каждая вкладка прокручивается сверху вниз: UIA не отдаёт размеры элементов за
-# пределами видимой области, поэтому без прокрутки проверялся бы только первый экран.
+# Окно фиксированного размера (порог считается при запуске), поэтому скрипт не меняет
+# его размер: проверяет фактическую ширину/высоту, запрет разворачивания и отсутствие
+# прокрутки на «Ленте». Остальные вкладки прокручиваются сверху вниз: UIA не отдаёт
+# размеры элементов за пределами видимой области.
 # Код выхода: 0 — проблем нет, 4 — найдены проблемы, 1/2/3 — окно/exe/ошибка скрипта.
 # Окно на время проверки появляется на экране; фокус скрипт сам не перехватывает.
 $ErrorActionPreference = 'Stop'
@@ -22,7 +22,7 @@ if (-not $OutDir) { $OutDir = Join-Path $env:TEMP 'ducktape-layout' }
 $probe = Join-Path (Split-Path $PSScriptRoot -Parent) 'tests\DuckTape.LayoutTest\bin\Release\net10.0-windows\DuckTape.LayoutTest.dll'
 if (-not (Test-Path -LiteralPath $probe)) { Write-Output 'Build DuckTape.slnx -c Release first'; exit 2 }
 if (-not $Lang) { $Lang = if ($Tag -match '-en($|-)') { 'en' } else { 'ru' } }
-& dotnet $probe $Lang $Width $Height
+& dotnet $probe $Lang
 $textExit = $LASTEXITCODE
 if ($TextOnly -or $textExit -notin @(0, 4)) { exit $textExit }
 $script:Problems = 0
@@ -33,7 +33,10 @@ using System.Runtime.InteropServices;
 public static class L {
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RR r);
-  [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool repaint);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   [StructLayout(LayoutKind.Sequential)] public struct RR { public int L, T, R, B; }
 }
 '@
@@ -110,6 +113,11 @@ function Scan-Pane($root, $hwnd, [string]$page, [string]$paneId) {
   $sp = $null
   $pane = Find-ById $root $paneId
   if ($pane) { try { $sp = $pane.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern) } catch { $sp = $null } }
+  if ($paneId -eq 'PaneTape' -and $null -ne $sp -and
+      ($sp.Current.VerticallyScrollable -or $sp.Current.HorizontallyScrollable)) {
+    Write-Output ("SCROLL  [tape] vertical=" + $sp.Current.VerticallyScrollable + " horizontal=" + $sp.Current.HorizontallyScrollable)
+    $script:Problems++
+  }
   if ($null -eq $sp -or -not $sp.Current.VerticallyScrollable) {
     Shot $hwnd (Join-Path $OutDir "$Tag-$page.png")
     Scan $root $hwnd $page
@@ -197,11 +205,55 @@ Start-Sleep -Seconds 4
 $root = Get-Root $p.Id
 if (-not $root) { Write-Output 'NO_WINDOW'; $script:ExitCode = 1; throw 'layout-stop' }
 $hwnd = [IntPtr]$root.Current.NativeWindowHandle
-[void][L]::MoveWindow($hwnd, 60, 40, $Width, $Height, $true)
-Start-Sleep -Milliseconds 1200
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $r = New-Object L+RR; [void][L]::GetWindowRect($hwnd, [ref]$r)
-Write-Output ("WINDOW $Tag actual=" + ($r.R - $r.L) + "x" + ($r.B - $r.T) + " requested=${Width}x${Height}")
+$actualW = $r.R - $r.L; $actualH = $r.B - $r.T
+$fixedOk = $true
+$wp = $null
+try { $wp = $root.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern) } catch { $wp = $null }
+if ($null -ne $wp) {
+  Write-Output ("WINDOW_PATTERN $Tag canMaximize=" + $wp.Current.CanMaximize + " canMinimize=" + $wp.Current.CanMinimize)
+  if ($wp.Current.CanMaximize) { Write-Output 'MAXIMIZE FAIL: CanMaximize=true'; $script:Problems++; $fixedOk = $false }
+} else { Write-Output 'WindowPattern NOT FOUND' }
+# Клавиатура/меню шлют WM_SYSCOMMAND SC_MAXIMIZE, Win32 ShowWindow — SW_MAXIMIZE.
+# UIA SetWindowVisualState на нефокусируемом окне без ResizeMode ведёт себя нестабильно,
+# поэтому разворачивание проверяем теми же путями, что и пользователь.
+foreach ($mode in @('syscommand', 'showwindow')) {
+  if ($mode -eq 'syscommand') {
+    [void][L]::SendMessage($hwnd, 0x0112, [IntPtr]0xF030, [IntPtr]::Zero)
+  } else {
+    [void][L]::ShowWindow($hwnd, 3)
+  }
+  Start-Sleep -Milliseconds 450
+  $rr = New-Object L+RR; [void][L]::GetWindowRect($hwnd, [ref]$rr)
+  $rw = $rr.R - $rr.L; $rh = $rr.B - $rr.T
+  if ([L]::IsZoomed($hwnd) -or [L]::IsIconic($hwnd) -or $rw -ne $actualW -or $rh -ne $actualH) {
+    Write-Output ("MAXIMIZE FAIL ($mode): ${actualW}x${actualH} -> ${rw}x${rh} zoomed=" + [L]::IsZoomed($hwnd) + " iconic=" + [L]::IsIconic($hwnd))
+    $script:Problems++; $fixedOk = $false
+    if ([L]::IsIconic($hwnd)) { [void][L]::ShowWindow($hwnd, 9) }
+    try { [void]$wp.SetWindowVisualState([System.Windows.Automation.WindowVisualState]::Normal) } catch {}
+  } else { Write-Output ("MAXIMIZE blocked ($mode)") }
+}
+$tp = $null
+try { $tp = $root.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern) } catch { $tp = $null }
+if ($null -ne $tp) {
+  Write-Output ("TRANSFORM $Tag canResize=" + $tp.Current.CanResize + " canMove=" + $tp.Current.CanMove)
+  if ($tp.Current.CanResize) {
+    try { $tp.Resize($actualW + 120, $actualH + 80); Start-Sleep -Milliseconds 500 } catch { Write-Output 'RESIZE blocked' }
+    $rr = New-Object L+RR; [void][L]::GetWindowRect($hwnd, [ref]$rr)
+    $rw = $rr.R - $rr.L; $rh = $rr.B - $rr.T
+    if ($rw -ne $actualW -or $rh -ne $actualH) {
+      Write-Output "RESIZE FAIL: ${actualW}x${actualH} -> ${rw}x${rh}"; $script:Problems++; $fixedOk = $false
+      try { $tp.Resize($actualW, $actualH) } catch {}
+    } else { Write-Output 'RESIZE blocked' }
+  } else { Write-Output 'RESIZE blocked: not resizable' }
+} else { Write-Output 'TransformPattern NOT FOUND' }
+$rf = New-Object L+RR; [void][L]::GetWindowRect($hwnd, [ref]$rf)
+if (($rf.R - $rf.L) -ne $actualW -or ($rf.B - $rf.T) -ne $actualH) {
+  Write-Output ("SIZE FAIL: ${actualW}x${actualH} -> " + ($rf.R - $rf.L) + "x" + ($rf.B - $rf.T))
+  $script:Problems++; $fixedOk = $false
+}
+Write-Output ("WINDOW $Tag actual=${actualW}x${actualH} fixed=" + $fixedOk.ToString().ToLowerInvariant())
 
 Warmup-Quick $root
 Scan-Pane $root $hwnd 'tape' 'PaneTape'

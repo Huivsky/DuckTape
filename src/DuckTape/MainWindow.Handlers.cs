@@ -299,6 +299,7 @@ public partial class MainWindow
             _lastListRender = DateTime.MinValue;
             ReloadFromSettings();
             Loc.TranslateTree(this);
+            ApplyFixedWindowSize();
         });
     }
 
@@ -792,9 +793,8 @@ public partial class MainWindow
 
     private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ClickCount == 2)
-            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
-        else
+        // Окно фиксированного размера: заголовок только перетаскивает его, без разворачивания.
+        if (e.LeftButton == MouseButtonState.Pressed)
             DragMove();
     }
 
@@ -842,9 +842,22 @@ public partial class MainWindow
     /// <summary>Поиск по настройкам: карточки без совпадений в тексте прячутся, «Ничего не найдено» — когда пусто.</summary>
     private void Search_Changed(object sender, TextChangedEventArgs e) => ApplySearchFilter();
 
+    private void SearchPlaceholder_FocusChanged(object sender, KeyboardFocusChangedEventArgs e) =>
+        UpdateSearchPlaceholder(e.RoutedEvent == Keyboard.GotKeyboardFocusEvent);
+
+    /// <summary>Подсказка поиска видна только в пустом поле без фокуса — иначе она наезжает на каретку.</summary>
+    private void UpdateSearchPlaceholder(bool? focused = null)
+    {
+        if (SearchPlaceholder == null || SettingsSearch == null) return;
+        var isFocused = focused ?? SettingsSearch.IsKeyboardFocusWithin;
+        SearchPlaceholder.Visibility = SettingsSearch.Text.Length == 0 && !isFocused
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
     private void ApplySearchFilter()
     {
-        if (SearchPlaceholder != null) SearchPlaceholder.Visibility = SettingsSearch.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateSearchPlaceholder();
         if (SectionList == null) return; // ещё идёт InitializeComponent
 
         var query = SettingsSearch.Text.Trim();
@@ -954,6 +967,7 @@ public partial class MainWindow
         if (_loading) return;
         SaveSetting(s => s.ShowProfiles = UseProfiles.IsChecked == true);
         ReloadFromSettings();
+        ApplyFixedWindowSize();
     }
 
     /// <summary>«Сохранить» в панели профилей: сохранить изменения в активный профиль, в том числе встроенный.</summary>

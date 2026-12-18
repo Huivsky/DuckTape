@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
 using System.IO;
+using System.Linq;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using DuckTape.Audio;
 using DuckTape.Settings;
@@ -16,16 +19,15 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args.Length != 3 || args[0] is not ("ru" or "en") ||
-            !int.TryParse(args[1], out var width) || !int.TryParse(args[2], out var height)) return 3;
+        if (args.Length != 1 || args[0] is not ("ru" or "en")) return 3;
         var folder = Directory.CreateTempSubdirectory("ducktape-layout-");
         Environment.SetEnvironmentVariable(SettingsStore.DataDirVariable, folder.FullName);
-        try { return Check(args[0], new Size(width, height)); }
+        try { return Check(args[0]); }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 3; }
         finally { folder.Delete(true); }
     }
 
-    private static int Check(string lang, Size size)
+    private static int Check(string lang)
     {
         SelfTest();
         // Не вызываем Run/OnStartup/Show: нет трея, регистрации клавиш и аудиоопроса.
@@ -38,8 +40,34 @@ internal static class Program
         using var engine = new AudioDuckingEngine(App.Store);
         typeof(App).GetProperty(nameof(App.Engine))!.SetValue(null, engine);
         var window = new MainWindow();
-        if (size.Width < window.MinWidth || size.Height < window.MinHeight) return 3;
+        var root = (FrameworkElement)window.Content;
+        if (!CheckFixedWindow(window, "startup")) return 4;
+        var baseHeight = window.Height;
+        if (!CheckNoTapeScroll(window, root, "startup")) return 4;
+        if (!CheckButtonTemplate()) return 4;
+
+        var applyFixed = typeof(MainWindow).GetMethod("ApplyFixedWindowSize",
+            BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("ApplyFixedWindowSize not found");
+
+        // Панель профилей меняет высоту окна; размер по-прежнему фиксируется и лента не прокручивается.
+        App.Store.Current.ShowProfiles = true;
         window.ReloadFromSettings();
+        applyFixed.Invoke(window, null);
+        if (!CheckFixedWindow(window, "profiles") || !CheckNoTapeScroll(window, root, "profiles")) return 4;
+        if (window.Height <= baseHeight + 0.5)
+        {
+            Console.WriteLine($"PROFILES FAIL: height {baseHeight} -> {window.Height}");
+            return 4;
+        }
+
+        // Смена языка пересчитывает фиксированный размер под новые подписи.
+        var other = lang == "ru" ? "en" : "ru";
+        Loc.SetLanguage(other);
+        if (!CheckFixedWindow(window, "lang " + other) || !CheckNoTapeScroll(window, root, "lang " + other)) return 4;
+        Loc.SetLanguage(lang);
+        if (!CheckFixedWindow(window, "lang " + lang) || !CheckNoTapeScroll(window, root, "lang " + lang)) return 4;
+
         if (!CheckMirror(window))
         {
             Console.WriteLine("MIRROR FAIL: Quick setup level/sensitivity are not synchronized");
@@ -48,8 +76,11 @@ internal static class Program
         // Включаем предел громкости, чтобы проверить и вторую строку ползунка у целей.
         App.Store.Current.VolumeLimitEnabled = true;
         window.ReloadFromSettings();
-        var root = (FrameworkElement)window.Content;
+        if (!CheckNoTapeScroll(window, root, "reload")) return 4;
+
+        var size = new Size(window.Width, window.Height);
         var issues = 0;
+        var formattedSize = $"{size.Width}x{size.Height}";
         FrameworkElement Find(string id) => (FrameworkElement)window.FindName(id)
             ?? throw new InvalidOperationException(id);
         foreach (var id in new[] { "PaneTape", "PaneApps", "PaneSettings", "QuickPanel" })
@@ -85,12 +116,122 @@ internal static class Program
                 }
                 Visit(id == "PaneTape" ? root : pane);
             }
-            Console.WriteLine($"TEXT {lang} {size.Width}x{size.Height} {id} checked={count}");
+            Console.WriteLine($"TEXT {lang} {formattedSize} {id} checked={count}");
             if (paneCount == 0) throw new InvalidOperationException("Empty pane: " + id);
             pane.Visibility = Visibility.Collapsed;
         }
+        if (!CheckSearch(window, root, size)) issues++;
         Console.WriteLine($"TEXT TOTAL problems={issues}");
         return issues == 0 ? 0 : 4;
+    }
+
+    /// <summary>Размер окна зафиксирован по вычисленному порогу и не превышает рабочую область.</summary>
+    private static bool CheckFixedWindow(MainWindow window, string label)
+    {
+        var work = SystemParameters.WorkArea;
+        var ok = window.ResizeMode == ResizeMode.NoResize &&
+                 window.WindowState == WindowState.Normal &&
+                 window.Width > 0 && window.Height > 0 &&
+                 Math.Abs(window.MinWidth - window.Width) < 0.01 &&
+                 Math.Abs(window.MaxWidth - window.Width) < 0.01 &&
+                 Math.Abs(window.MinHeight - window.Height) < 0.01 &&
+                 Math.Abs(window.MaxHeight - window.Height) < 0.01 &&
+                 window.Width <= work.Width + 0.5 && window.Height <= work.Height + 0.5;
+        if (!ok)
+            Console.WriteLine($"WINDOW FAIL [{label}] {window.Width}x{window.Height} " +
+                              $"min={window.MinWidth}x{window.MinHeight} max={window.MaxWidth}x{window.MaxHeight} " +
+                              $"mode={window.ResizeMode} work={work.Width}x{work.Height}");
+        else
+            Console.WriteLine($"WINDOW [{label}] {window.Width}x{window.Height} mode={window.ResizeMode}");
+        return ok;
+    }
+
+    /// <summary>Главная страница при фиксированном размере помещается целиком, без полос прокрутки.</summary>
+    private static bool CheckNoTapeScroll(MainWindow window, FrameworkElement root, string label)
+    {
+        var size = new Size(window.Width, window.Height);
+        root.Measure(size);
+        root.Arrange(new Rect(size));
+        root.UpdateLayout();
+        var tape = (ScrollViewer)window.FindName("PaneTape");
+        var ok = tape.ScrollableWidth <= 0.5 && tape.ScrollableHeight <= 0.5 &&
+                 tape.ComputedVerticalScrollBarVisibility != Visibility.Visible &&
+                 tape.ComputedHorizontalScrollBarVisibility != Visibility.Visible;
+        if (!ok)
+            Console.WriteLine($"SCROLL FAIL [{label}] scrollable={tape.ScrollableWidth:F1}x{tape.ScrollableHeight:F1} " +
+                              $"viewport={tape.ViewportWidth:F1}x{tape.ViewportHeight:F1} " +
+                              $"extent={tape.ExtentWidth:F1}x{tape.ExtentHeight:F1}");
+        else
+            Console.WriteLine($"TAPE [{label}] no-scroll extent={tape.ExtentWidth:F1}x{tape.ExtentHeight:F1}");
+        return ok;
+    }
+
+    /// <summary>Кнопки не увеличиваются при наведении и не наезжают на соседние.</summary>
+    private static bool CheckButtonTemplate()
+    {
+        var style = (Style)Application.Current.FindResource(typeof(Button));
+        var button = new Button { Style = style, Content = "OK" };
+        button.ApplyTemplate();
+        var template = button.Template;
+        var animated = template?.Triggers.OfType<TriggerBase>()
+            .Any(t => t.EnterActions.Count > 0 || t.ExitActions.Count > 0) ?? false;
+        var border = template?.FindName("B", button) as Border;
+        var scaled = border?.RenderTransform is ScaleTransform;
+        var ok = template != null && !animated && !scaled;
+        Console.WriteLine(ok ? "BUTTON hover-scale=absent" : "BUTTON FAIL: hover scale is still present");
+        return ok;
+    }
+
+    /// <summary>Поле поиска: подсказка не перекрывает каретку и прячется при фокусе.</summary>
+    private static bool CheckSearch(MainWindow window, FrameworkElement root, Size size)
+    {
+        foreach (var id in new[] { "PaneTape", "PaneApps", "QuickPanel" })
+            ((FrameworkElement)window.FindName(id)).Visibility = Visibility.Collapsed;
+        var settings = (FrameworkElement)window.FindName("PaneSettings");
+        settings.Visibility = Visibility.Visible;
+        root.Measure(size);
+        root.Arrange(new Rect(size));
+        root.UpdateLayout();
+
+        var search = (TextBox)window.FindName("SettingsSearch");
+        var placeholder = (TextBlock)window.FindName("SearchPlaceholder");
+        search.Text = string.Empty;
+        root.UpdateLayout();
+        var ok = placeholder.Visibility == Visibility.Visible;
+        var caret = search.GetRectFromCharacterIndex(0);
+        var placeholderLeft = placeholder.Margin.Left;
+        if (caret.IsEmpty || Math.Abs(caret.X - placeholderLeft) > 3)
+        {
+            Console.WriteLine($"SEARCH FAIL caret X={caret.X:F1} placeholder left={placeholderLeft:F1}");
+            ok = false;
+        }
+        search.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, Environment.TickCount, null, search)
+        {
+            RoutedEvent = Keyboard.GotKeyboardFocusEvent
+        });
+        if (placeholder.Visibility != Visibility.Collapsed)
+        {
+            Console.WriteLine("SEARCH FAIL placeholder stays visible while focused");
+            ok = false;
+        }
+        search.Text = "abc";
+        search.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, Environment.TickCount, search, null)
+        {
+            RoutedEvent = Keyboard.LostKeyboardFocusEvent
+        });
+        if (placeholder.Visibility != Visibility.Collapsed)
+        {
+            Console.WriteLine("SEARCH FAIL placeholder visible over non-empty search");
+            ok = false;
+        }
+        search.Text = string.Empty;
+        if (placeholder.Visibility != Visibility.Visible)
+        {
+            Console.WriteLine("SEARCH FAIL placeholder hidden in empty unfocused search");
+            ok = false;
+        }
+        Console.WriteLine(ok ? $"SEARCH caret={caret.X:F1} placeholder={placeholderLeft:F1} focus-hide=ok" : "SEARCH FAIL");
+        return ok;
     }
 
     private static string? Clipped(TextBlock text)

@@ -108,9 +108,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="B" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" SnapsToDevicePixels="True"
-                                RenderTransformOrigin="0.5,0.5">
-                            <Border.RenderTransform><ScaleTransform x:Name="BS" ScaleX="1" ScaleY="1" /></Border.RenderTransform>
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" SnapsToDevicePixels="True">
                             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                               Margin="{TemplateBinding Padding}" RecognizesAccessKey="True">
@@ -120,14 +118,10 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="B" Property="Background" Value="#2A3C49" /><Setter TargetName="B" Property="BorderBrush" Value="#465B69" />
-                                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="BS" Storyboard.TargetProperty="ScaleX" To="1.025" Duration="0:0:0.12" /><DoubleAnimation Storyboard.TargetName="BS" Storyboard.TargetProperty="ScaleY" To="1.025" Duration="0:0:0.12" /></Storyboard></BeginStoryboard></Trigger.EnterActions>
-                                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="BS" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.14" /><DoubleAnimation Storyboard.TargetName="BS" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.14" /></Storyboard></BeginStoryboard></Trigger.ExitActions>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="{StaticResource Amber}" /></Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="B" Property="Background" Value="#192630" />
-                                <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="BS" Storyboard.TargetProperty="ScaleX" To="0.97" Duration="0:0:0.07" /><DoubleAnimation Storyboard.TargetName="BS" Storyboard.TargetProperty="ScaleY" To="0.97" Duration="0:0:0.07" /></Storyboard></BeginStoryboard></Trigger.EnterActions>
-                                <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="BS" Storyboard.TargetProperty="ScaleX" To="1.025" Duration="0:0:0.1" /><DoubleAnimation Storyboard.TargetName="BS" Storyboard.TargetProperty="ScaleY" To="1.025" Duration="0:0:0.1" /></Storyboard></BeginStoryboard></Trigger.ExitActions>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="B" Property="Opacity" Value=".42" /></Trigger>
                         </ControlTemplate.Triggers>
@@ -326,7 +320,7 @@
             <Setter Property="CaretBrush" Value="{StaticResource Amber}" /><Setter Property="SelectionBrush" Value="{StaticResource AmberDark}" /><Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
                 <Border x:Name="B" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8">
-                    <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" />
+                    <ScrollViewer x:Name="PART_ContentHost" />
                 </Border>
                 <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="#526672" /></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="{StaticResource Amber}" /></Trigger></ControlTemplate.Triggers>
             </ControlTemplate></Setter.Value></Setter>
