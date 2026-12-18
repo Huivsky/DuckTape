@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>DuckTape-Setup</AssemblyName>
+    <RootNamespace>DuckTape.Setup</RootNamespace>
+    <ApplicationIcon>..\..\src\DuckTape\Assets\DuckTape.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>0.2.0</Version>
+    <Product>DuckTape</Product>
+    <Authors>Hoovsky</Authors>
+    <Copyright>Copyright c 2026 Hoovsky</Copyright>
+    <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/Huivsky/DuckTape</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Huivsky/DuckTape</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="..\..\src\DuckTape\Assets\DuckTape.ico" Link="Assets\DuckTape.ico" />
+    <Resource Include="..\..\design\icons\png\ducktape-256.png" Link="Assets\ducktape-256.png" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('payload\DuckTape.payload.zip')">
+    <EmbeddedResource Include="payload\DuckTape.payload.zip" LogicalName="DuckTape.Setup.payload.zip" />
+  </ItemGroup>
+
+  <Target Name="EnsurePayload" BeforeTargets="BeforeBuild" Condition="!Exists('payload\DuckTape.payload.zip')">
+    <Error Text="Installer payload is missing. Build it first: powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-installer.ps1" />
+  </Target>
+</Project>

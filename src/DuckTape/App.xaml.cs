@@ -29,7 +29,11 @@ namespace DuckTape;
 
 public partial class App : Application
 {
+    private const string ExitEventName = "DuckTape.ExitRequest.v1";
+
     private Mutex? _singleInstance;
+    private EventWaitHandle? _exitSignal;
+    private RegisteredWaitHandle? _exitWait;
     private TrayIconHost? _tray;
     private GlobalHotkeys? _hotkeys;
     private ProfileAutoSwitcher? _autoSwitcher;
@@ -75,9 +79,35 @@ public partial class App : Application
         catch { /* crash.log — последний рубеж, писать ошибку логирования уже некуда */ }
     }
 
+    private static bool SignalRunningInstanceExit()
+    {
+        try
+        {
+            using var signal = EventWaitHandle.OpenExisting(ExitEventName);
+            return signal.Set();
+        }
+        catch (WaitHandleCannotBeOpenedException)
+        {
+            return false;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("app.exitRequest", ex);
+            return false;
+        }
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        // Установщик и обслуживающие скрипты просят уже работающую копию выйти штатно:
+        // движок вернёт громкость, сохранит настройки и удалит restore point.
+        if (e.Args.Any(a => string.Equals(a, "--exit", StringComparison.OrdinalIgnoreCase)))
+        {
+            Shutdown(SignalRunningInstanceExit() ? 0 : 1);
+            return;
+        }
 
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
         {
@@ -114,6 +144,31 @@ public partial class App : Application
             MessageBox.Show(Loc.T("DuckTape уже запущен. Он работает в трее."), "DuckTape", MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown();
             return;
+        }
+
+        try
+        {
+            _exitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, ExitEventName, out _);
+            _exitWait = ThreadPool.RegisterWaitForSingleObject(_exitSignal, (_, timedOut) =>
+            {
+                if (timedOut) return;
+                try
+                {
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (!IsExiting) RequestExit();
+                    }));
+                }
+                catch (Exception ex) { Log.Warn("app.exitSignal", ex); }
+            }, null, Timeout.Infinite, false);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("app.exitSignal", ex);
+            _exitWait?.Unregister(null);
+            _exitWait = null;
+            _exitSignal?.Dispose();
+            _exitSignal = null;
         }
 
         Store.Load();
@@ -193,6 +248,10 @@ public partial class App : Application
         catch (Exception ex) { Log.Warn("app.exit", ex); }
         finally
         {
+            _exitWait?.Unregister(null);
+            _exitWait = null;
+            _exitSignal?.Dispose();
+            _exitSignal = null;
             _singleInstance?.Dispose();
         }
         base.OnExit(e);
