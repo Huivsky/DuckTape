@@ -62,7 +62,7 @@ public static class InstallerEngine
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", ProductName);
 
     public static string Version =>
-        typeof(InstallerEngine).Assembly.GetName().Version?.ToString(3) ?? "0.2.0";
+        typeof(InstallerEngine).Assembly.GetName().Version?.ToString(3) ?? "0.4.0";
 
     public static string? GetInstalledDir()
     {
@@ -424,12 +424,12 @@ public static class InstallerEngine
                 {
                     if (options.StartMenuShortcut)
                         ShellLink.Create(StartMenuShortcutPath, targetExe, target,
-                            "DuckTape — музыка тише, голос слышен", targetExe);
+                            "DuckTape: музыка тише, голос слышен", targetExe);
                     else if (IsShortcutFor(StartMenuShortcutPath, target))
                         File.Delete(StartMenuShortcutPath);
                     if (options.DesktopShortcut)
                         ShellLink.Create(DesktopShortcutPath, targetExe, target,
-                            "DuckTape — музыка тише, голос слышен", targetExe);
+                            "DuckTape: музыка тише, голос слышен", targetExe);
                     else if (IsShortcutFor(DesktopShortcutPath, target))
                         File.Delete(DesktopShortcutPath);
                 }

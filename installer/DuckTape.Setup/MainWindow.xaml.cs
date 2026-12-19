@@ -23,6 +23,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using ShapePath = System.Windows.Shapes.Path;
 
@@ -42,6 +43,17 @@ public partial class MainWindow : Window
     private string _currentTarget = InstallerEngine.DefaultInstallDir;
     private InstallOptions? _lastOptions;
     private CancellationTokenSource? _cts;
+    private bool _isUpdate;
+    private string? _installedVersion;
+
+    private DispatcherTimer? _duckTimer;
+    private double _duckTime;
+    private double _duckMood;
+    private double _duckNextBlinkAt = 2.4;
+    private double _duckBlinkStart = -10;
+    private double _duckHopStart = -10;
+    private double _duckClickUntil = -10;
+    private readonly Random _duckRandom = new();
 
     public MainWindow()
     {
@@ -60,10 +72,7 @@ public partial class MainWindow : Window
         TitleCloseBtn.ToolTip = Loc.T("Закрыть");
 
         SideTitle.Text = "DuckTape";
-        SideTagline.Text = Loc.T("Музыка тише — голос слышен");
-        Feature1.Text = Loc.T("Голос и музыка — отдельно");
-        Feature2.Text = Loc.T("Автозапуск и работа в трее");
-        Feature3.Text = Loc.T("Настройки и профили сохраняются");
+        SideTagline.Text = Loc.T("Музыка тише, голос слышен");
         SideVersion.Text = Loc.F("Версия {0}", InstallerEngine.Version);
 
         OptionsKicker.Text = Loc.T("УСТАНОВКА");
@@ -99,10 +108,62 @@ public partial class MainWindow : Window
         ErrorCloseBtn.Content = Loc.T("Закрыть");
         ErrorRetryBtn.Content = Loc.T("Повторить");
 
-        RunningTitle.Text = Loc.T("DuckTape уже запущен");
-        RunningText.Text = Loc.T("Чтобы заменить файлы, установщик закроет запущенный DuckTape. Настройки и профили сохранятся.");
-        RunningOkBtn.Content = Loc.T("Понятно");
+        RunningPageKicker.Text = Loc.T("УСТАНОВКА");
+        RunningPageTitle.Text = Loc.T("DuckTape уже запущен");
+        RunningPageText.Text = Loc.T("Чтобы заменить файлы, установщик закроет запущенный DuckTape. Настройки и профили сохранятся.");
+        RunningPageHint.Text = Loc.T("Закрытие идёт штатно: DuckTape сохранит настройки и выйдет в трей.");
+        RunningBackBtn.Content = Loc.T("Назад");
         RunningConfirmBtn.Content = Loc.T("Закрыть и установить");
+        RunningHintText.Text = Loc.T("DuckTape уже запущен: установщик закроет его и сохранит настройки.");
+    }
+
+    private void ApplyModeTexts()
+    {
+        var mode = Loc.T(_isUpdate ? "ОБНОВЛЕНИЕ" : "УСТАНОВКА");
+        Title = Loc.T(_isUpdate ? "Обновление DuckTape" : "Установка DuckTape");
+        TitleChip.Text = mode;
+        OptionsKicker.Text = mode;
+        ProgressKicker.Text = mode;
+        RunningPageKicker.Text = mode;
+        InstallBtn.Content = Loc.T(_isUpdate ? "Обновить" : "Установить");
+        ProgressTitle.Text = Loc.T(_isUpdate ? "Обновляем DuckTape" : "Устанавливаем DuckTape");
+        ProgressSub.Text = Loc.T(_isUpdate
+            ? "Заменяем файлы приложения, сохраняя настройки и профили."
+            : "Распаковываем приложение и настраиваем ярлыки.");
+        RunningConfirmBtn.Content = Loc.T(_isUpdate ? "Закрыть и обновить" : "Закрыть и установить");
+    }
+
+    private void UpdateWelcomeText()
+    {
+        if (_isUpdate)
+        {
+            var from = _installedVersion ?? InstallerEngine.GetInstalledVersion() ?? InstallerEngine.Version;
+            WelcomeTitle.Text = !string.Equals(from, InstallerEngine.Version, StringComparison.OrdinalIgnoreCase)
+                ? Loc.F("Обновим DuckTape {0} → {1}? Настройки и профили сохранятся.", from, InstallerEngine.Version)
+                : Loc.F("DuckTape {0} уже установлен. Переустановим поверх, настройки и профили сохранятся.", InstallerEngine.Version);
+        }
+        else
+        {
+            WelcomeTitle.Text = Loc.T("Установим DuckTape?");
+        }
+    }
+
+    private void UpdateInstallMode()
+    {
+        var installedDir = InstallerEngine.GetInstalledDir();
+        var update = installedDir != null && InstallerEngine.IsSamePath(installedDir, _currentTarget);
+        if (update == _isUpdate) return;
+        _isUpdate = update;
+        ApplyModeTexts();
+        UpdateWelcomeText();
+        UpdateDuckStatus();
+    }
+
+    private void RefreshRunningHint()
+    {
+        var running = InstallerEngine.IsAnyRunning();
+        RunningHint.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
+        if (running) RunningHintText.Text = Loc.T("DuckTape уже запущен: установщик закроет его и сохранит настройки.");
     }
 
     private void InitializeOptions()
@@ -117,29 +178,30 @@ public partial class MainWindow : Window
             catch { target = args.InstallDir; }
         }
         _currentTarget = target;
-        var updating = installedDir != null && InstallerEngine.IsSamePath(installedDir, target);
-        if (updating)
+        _installedVersion = InstallerEngine.GetInstalledVersion();
+        _isUpdate = installedDir != null && InstallerEngine.IsSamePath(installedDir, target);
+        ApplyModeTexts();
+        if (_isUpdate)
         {
-            WelcomeTitle.Text = Loc.F("Установлена версия {0}. Обновим её поверх — настройки и профили сохранятся.",
-                InstallerEngine.GetInstalledVersion() ?? InstallerEngine.Version);
             DesktopCheck.IsChecked = InstallerEngine.IsShortcutFor(InstallerEngine.DesktopShortcutPath, installedDir!);
             AutoStartCheck.IsChecked = InstallerEngine.IsAutoStartEnabled();
         }
         else
         {
-            WelcomeTitle.Text = Loc.T("Установим DuckTape?");
             DesktopCheck.IsChecked = true;
             AutoStartCheck.IsChecked = true;
         }
+        UpdateWelcomeText();
         if (args.NoDesktop) DesktopCheck.IsChecked = false;
         if (args.NoAutoStart) AutoStartCheck.IsChecked = false;
-        WelcomeSubtitle.Text = Loc.T("Пара минут — и утка уже следит за балансом звука на этом компьютере.");
+        WelcomeSubtitle.Text = Loc.T("Пара минут, и утка уже следит за балансом звука на этом компьютере.");
         LaunchCheck.IsChecked = !args.NoLaunch;
         FolderBox.Text = target;
         SizeHint.Text = Loc.F("Потребуется около {0} МБ · только для текущего пользователя, права администратора не нужны.",
             InstallerEngine.FormatMegabytes(_requiredBytes));
         _loading = false;
         ValidateFolder();
+        RefreshRunningHint();
     }
 
     private void ValidateFolder()
@@ -153,6 +215,7 @@ public partial class MainWindow : Window
             FolderError.Text = string.Empty;
             FolderError.Visibility = Visibility.Collapsed;
             InstallBtn.IsEnabled = true;
+            UpdateInstallMode();
         }
         else
         {
@@ -165,20 +228,22 @@ public partial class MainWindow : Window
     private void ShowOnly(UIElement page)
     {
         OptionsPage.Visibility = ReferenceEquals(page, OptionsPage) ? Visibility.Visible : Visibility.Collapsed;
+        RunningPage.Visibility = ReferenceEquals(page, RunningPage) ? Visibility.Visible : Visibility.Collapsed;
         ProgressPage.Visibility = ReferenceEquals(page, ProgressPage) ? Visibility.Visible : Visibility.Collapsed;
         DonePage.Visibility = ReferenceEquals(page, DonePage) ? Visibility.Visible : Visibility.Collapsed;
         ErrorPage.Visibility = ReferenceEquals(page, ErrorPage) ? Visibility.Visible : Visibility.Collapsed;
+        if (ReferenceEquals(page, OptionsPage)) RefreshRunningHint();
+        UpdateDuckStatus();
     }
 
-    private void ShowRunningOverlay()
+    private void ShowRunningPage()
     {
-        RunningOverlay.Visibility = Visibility.Visible;
-        RunningOkBtn.Focus();
-    }
-
-    private void HideRunningOverlay()
-    {
-        RunningOverlay.Visibility = Visibility.Collapsed;
+        RunningPageTitle.Text = Loc.T("DuckTape уже запущен");
+        RunningPageText.Text = Loc.T("Чтобы заменить файлы, установщик закроет запущенный DuckTape. Настройки и профили сохранятся.");
+        RunningPageHint.Text = Loc.T("Закрытие идёт штатно: DuckTape сохранит настройки и выйдет в трей.");
+        RunningConfirmBtn.Content = Loc.T(_isUpdate ? "Закрыть и обновить" : "Закрыть и установить");
+        ShowOnly(RunningPage);
+        RunningConfirmBtn.Focus();
     }
 
     private void BeginInstall()
@@ -190,7 +255,7 @@ public partial class MainWindow : Window
         var target = _currentTarget;
         if (!_closeRunningConsent && InstallerEngine.IsAnyRunning())
         {
-            ShowRunningOverlay();
+            ShowRunningPage();
             return;
         }
         _ = RunInstallAsync(target);
@@ -223,7 +288,7 @@ public partial class MainWindow : Window
         // Согласие действует на одну попытку; при новой ошибке и повторном запуске спросим снова.
         _closeRunningConsent = false;
 
-        HideRunningOverlay();
+        ApplyModeTexts();
         ShowOnly(ProgressPage);
         ResetSteps();
         SetupProgress.Value = 1;
@@ -294,17 +359,26 @@ public partial class MainWindow : Window
 
     private void ShowDone(string target, InstallOptions options)
     {
-        DoneTitle.Text = Loc.T(_launched ? "DuckTape установлен и запущен" : "DuckTape установлен");
+        if (_isUpdate)
+            DoneTitle.Text = Loc.T(_launched ? "DuckTape обновлён и запущен" : "DuckTape обновлён");
+        else
+            DoneTitle.Text = Loc.T(_launched ? "DuckTape установлен и запущен" : "DuckTape установлен");
         if (_launchError != null)
         {
-            DoneSubtitle.Text = Loc.F("Приложение установлено, но не удалось запустить DuckTape: {0}", _launchError);
+            DoneSubtitle.Text = Loc.F(_isUpdate
+                ? "Приложение обновлено, но не удалось запустить DuckTape: {0}"
+                : "Приложение установлено, но не удалось запустить DuckTape: {0}", _launchError);
             DoneSubtitle.Foreground = (Brush)FindResource("Danger");
         }
         else
         {
-            DoneSubtitle.Text = Loc.T(_launched
-                ? "Установка завершена. DuckTape запущен — при желании загляните в трей."
-                : "Всё готово. Настройки и профили можно менять в самом приложении.");
+            DoneSubtitle.Text = Loc.T(_isUpdate
+                ? (_launched
+                    ? "Обновление завершено. DuckTape запущен, при желании загляните в трей."
+                    : "Обновление завершено. Настройки и профили сохранены.")
+                : (_launched
+                    ? "Установка завершена. DuckTape запущен, при желании загляните в трей."
+                    : "Всё готово. Настройки и профили можно менять в самом приложении."));
             DoneSubtitle.Foreground = (Brush)FindResource("TextSoft");
         }
         DoneFolderValue.Text = target;
@@ -313,7 +387,10 @@ public partial class MainWindow : Window
             ? "Меню «Пуск» и рабочий стол"
             : "Меню «Пуск»");
         DoneAutoStartValue.Text = Loc.T(options.AutoStart ? "Включён" : "Выключен");
-        DoneVersionValue.Text = InstallerEngine.Version;
+        DoneVersionValue.Text = _isUpdate && !string.IsNullOrWhiteSpace(_installedVersion) &&
+                                !string.Equals(_installedVersion, InstallerEngine.Version, StringComparison.OrdinalIgnoreCase)
+            ? _installedVersion + " → " + InstallerEngine.Version
+            : InstallerEngine.Version;
         LaunchAgainBtn.Visibility = _launched ? Visibility.Collapsed : Visibility.Visible;
         ShowOnly(DonePage);
         DoneBtn.Focus();
@@ -321,7 +398,7 @@ public partial class MainWindow : Window
 
     private void ShowError(Exception ex)
     {
-        ErrorTitle.Text = Loc.T("Не удалось установить DuckTape");
+        ErrorTitle.Text = Loc.T(_isUpdate ? "Не удалось обновить DuckTape" : "Не удалось установить DuckTape");
         ErrorMessage.Text = ex is SetupException
             ? ex.Message
             : Loc.F("Непредвиденная ошибка: {0}", ex.Message);
@@ -428,7 +505,7 @@ public partial class MainWindow : Window
         }
         catch
         {
-            // Некорректный путь — откроем диалог без начальной папки.
+            // При некорректном пути откроем диалог без начальной папки.
         }
         return null;
     }
@@ -442,8 +519,33 @@ public partial class MainWindow : Window
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
     {
+        RefreshRunningHint();
+        UpdateDuckStatus();
+        StartDuckAnimation();
         if (OptionsPage.Visibility == Visibility.Visible && InstallBtn.IsEnabled)
             InstallBtn.Focus();
+    }
+
+    /// <summary>Обрезает левую колонку по нижнему скруглению, чтобы вода доходила до самого края.</summary>
+    private void SidePanelRoot_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (sender is not FrameworkElement panel) return;
+        var w = panel.ActualWidth;
+        var h = panel.ActualHeight;
+        if (w <= 0 || h <= 0) return;
+        const double radius = 15;
+        var clip = new StreamGeometry();
+        using (var ctx = clip.Open())
+        {
+            ctx.BeginFigure(new Point(0, 0), true, true);
+            ctx.LineTo(new Point(w, 0), true, false);
+            ctx.LineTo(new Point(w, h), true, false);
+            ctx.LineTo(new Point(radius, h), true, false);
+            ctx.ArcTo(new Point(0, h - radius), new Size(radius, radius), 0, false, SweepDirection.Clockwise, true, false);
+            ctx.LineTo(new Point(0, 0), true, false);
+        }
+        clip.Freeze();
+        panel.Clip = clip;
     }
 
     private void FolderBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -545,16 +647,16 @@ public partial class MainWindow : Window
 
     private void ErrorRetryBtn_Click(object sender, RoutedEventArgs e) => BeginInstall();
 
-    private void RunningOkBtn_Click(object sender, RoutedEventArgs e)
+    private void RunningBackBtn_Click(object sender, RoutedEventArgs e)
     {
         _closeRunningConsent = false;
-        HideRunningOverlay();
+        ShowOnly(OptionsPage);
+        ValidateFolder();
     }
 
     private void RunningConfirmBtn_Click(object sender, RoutedEventArgs e)
     {
         _closeRunningConsent = true;
-        HideRunningOverlay();
         BeginInstall();
     }
 
@@ -564,10 +666,9 @@ public partial class MainWindow : Window
     {
         if (e.Key == Key.Escape)
         {
-            if (RunningOverlay.Visibility == Visibility.Visible)
+            if (RunningPage.Visibility == Visibility.Visible)
             {
-                _closeRunningConsent = false;
-                HideRunningOverlay();
+                RunningBackBtn_Click(RunningBackBtn, new RoutedEventArgs());
                 e.Handled = true;
             }
             else if (ProgressPage.Visibility == Visibility.Visible)
@@ -598,6 +699,13 @@ public partial class MainWindow : Window
             BeginInstall();
             e.Handled = true;
         }
+        else if (e.Key == Key.Enter &&
+                 RunningPage.Visibility == Visibility.Visible &&
+                 Keyboard.FocusedElement is not Button)
+        {
+            RunningConfirmBtn_Click(RunningConfirmBtn, new RoutedEventArgs());
+            e.Handled = true;
+        }
     }
 
     private void Window_Closing(object? sender, CancelEventArgs e)
@@ -607,5 +715,159 @@ public partial class MainWindow : Window
         _closeAfterCancel = true;
         try { _cts?.Cancel(); }
         catch (ObjectDisposedException) { }
+    }
+
+    private void Window_Closed(object? sender, EventArgs e)
+    {
+        if (_duckTimer == null) return;
+        _duckTimer.Stop();
+        _duckTimer.Tick -= DuckTimer_Tick;
+        _duckTimer = null;
+    }
+
+    private void SetupDuckScene_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_duckTimer == null) return;
+        _duckHopStart = _duckTime;
+        _duckBlinkStart = _duckTime;
+        _duckClickUntil = _duckTime + 0.5;
+        e.Handled = true;
+    }
+
+    private void UpdateDuckStatus()
+    {
+        if (DuckHint == null) return;
+        string text;
+        if (DonePage.Visibility == Visibility.Visible)
+            text = Loc.T("Готово! Утка довольна.");
+        else if (ErrorPage.Visibility == Visibility.Visible)
+            text = Loc.T("Что-то пошло не так, попробуем ещё раз.");
+        else if (RunningPage.Visibility == Visibility.Visible)
+            text = Loc.T("Закрою запущенную копию и продолжу.");
+        else if (ProgressPage.Visibility == Visibility.Visible)
+            text = Loc.T(_isUpdate ? "Помогаю обновить…" : "Помогаю установить…");
+        else
+            text = Loc.T(_isUpdate ? "Готова обновить DuckTape" : "Готова помочь с установкой");
+        if (!string.Equals(DuckHint.Text, text, StringComparison.Ordinal)) DuckHint.Text = text;
+    }
+
+    private void StartDuckAnimation()
+    {
+        if (_duckTimer != null) return;
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            ApplyDuckStaticPose();
+            return;
+        }
+        _duckTimer = new DispatcherTimer(DispatcherPriority.Render)
+        {
+            Interval = TimeSpan.FromMilliseconds(33)
+        };
+        _duckTimer.Tick += DuckTimer_Tick;
+        _duckTimer.Start();
+    }
+
+    private void ApplyDuckStaticPose()
+    {
+        SetupDuckBreath.ScaleX = 1;
+        SetupDuckBreath.ScaleY = 1;
+        SetupDuckTilt.Angle = 0;
+        SetupDuckLift.Y = 0;
+        SetupDuckWing.Angle = 4;
+        SetupDuckHeadTilt.Angle = 0;
+        SetupDuckHeadMove.X = 0;
+        SetupDuckHeadMove.Y = 0;
+        SetupDuckCrest.Angle = 0;
+        SetupDuckBeak.Angle = 0;
+        SetupDuckBeakUpper.Angle = 0;
+        SetupDuckEyeBlink.ScaleY = 1;
+        SetupDuckEyeGlint.Opacity = 1;
+        SetupDuckTear.Opacity = 0;
+        SetupDuckTearMove.Y = 0;
+        SetupDuckWaterShift.X = 0;
+        SetupDuckWaterShift2.X = 0;
+        SetupDuckWaterLift.Y = 0;
+        SetupDuckWaterLift2.Y = 0;
+        SetupDuckBubble1.Opacity = 0;
+        SetupDuckBubble2.Opacity = 0;
+        SetupDuckBubble3.Opacity = 0;
+    }
+
+    private void DuckTimer_Tick(object? sender, EventArgs e)
+    {
+        const double dt = 0.033;
+        _duckTime += dt;
+        var target = _installing
+            ? 1.0
+            : DonePage.Visibility == Visibility.Visible
+                ? 2.0
+                : ErrorPage.Visibility == Visibility.Visible ? -1.0 : 0.0;
+        _duckMood += (target - _duckMood) * (1 - Math.Exp(-dt * 2.4));
+        var t = _duckTime;
+        var mood = _duckMood;
+        var energy = Math.Clamp(mood, 0, 1.6);
+        var happy = Math.Clamp(mood - 1, 0, 1);
+        var sad = Math.Clamp(-mood, 0, 1);
+        var progress = _installing ? Math.Clamp(SetupProgress.Value / 100.0, 0, 1) : 0;
+
+        var breathPhase = Math.Sin(t * 2.2);
+        SetupDuckBreath.ScaleY = 1 + 0.022 * breathPhase + 0.008 * happy;
+        SetupDuckBreath.ScaleX = 1 - 0.012 * breathPhase;
+
+        SetupDuckTilt.Angle = Math.Sin(t * 1.55) * 1.7 - happy * 2.5 + sad * 5.5;
+        SetupDuckHeadTilt.Angle = Math.Sin(t * 1.9 + 0.6) * 1.4 - happy * 2.2 + sad * 3.2;
+        SetupDuckHeadMove.X = Math.Sin(t * 1.3) * 0.8;
+        SetupDuckHeadMove.Y = Math.Sin(t * 1.7 + 0.4) * 0.6 + sad * 1.2 - happy * 0.6;
+
+        var wingFreq = 2.2 + energy * (5.5 + progress * 3.0) + happy * 2;
+        SetupDuckWing.Angle = Math.Clamp(Math.Sin(t * wingFreq) * (2.4 + energy * 7 + happy * 6) + happy * 4 - sad * 4, -12, 18);
+        SetupDuckCrest.Angle = Math.Clamp(Math.Sin(t * (2.7 + energy * 7.5) + 0.8) * (2 + energy * 5 + happy * 4) - sad * 6, -14, 18);
+
+        if (t >= _duckNextBlinkAt)
+        {
+            _duckBlinkStart = t;
+            _duckNextBlinkAt = t + 2.4 + _duckRandom.NextDouble() * 3.6;
+        }
+        var blink = 1.0;
+        var blinkAge = t - _duckBlinkStart;
+        if (blinkAge >= 0 && blinkAge < 0.15)
+            blink = 1 - 0.92 * Math.Pow(Math.Sin(Math.PI * blinkAge / 0.15), 0.65);
+        var eyeScale = Math.Clamp(blink * (1 - sad * 0.25) * (1 + happy * 0.04), 0.06, 1.08);
+        SetupDuckEyeBlink.ScaleY = eyeScale;
+        SetupDuckEyeGlint.Opacity = Math.Clamp((eyeScale - 0.35) / 0.45, 0, 1);
+
+        var clickOpen = 0.0;
+        if (t < _duckClickUntil)
+            clickOpen = Math.Sin(Math.PI * Math.Clamp((_duckClickUntil - t) / 0.5, 0, 1)) * 9;
+        var beak = Math.Clamp(happy * 8 + clickOpen + energy * (2 + Math.Sin(t * 7) * 1.5), 0, 18);
+        SetupDuckBeak.Angle = beak;
+        SetupDuckBeakUpper.Angle = -beak * 0.6;
+
+        var hop = 0.0;
+        var hopAge = t - _duckHopStart;
+        if (hopAge >= 0 && hopAge < 0.85) hop = -Math.Sin(Math.PI * hopAge / 0.85) * 10;
+        SetupDuckLift.Y = hop - happy * 2.0;
+
+        SetupDuckWaterShift.X = (t * 12.5) % 40;
+        SetupDuckWaterShift2.X = 32 - ((t * 13.33) % 32);
+        SetupDuckWaterLift.Y = Math.Sin(t * 2.2) * 0.7 + Math.Sin(t * 8) * energy * 0.4;
+        SetupDuckWaterLift2.Y = Math.Sin(t * 2.8 + 1) * 0.5;
+
+        AnimateDuckBubble(SetupDuckBubble1, 0, t, energy + progress * 0.5);
+        AnimateDuckBubble(SetupDuckBubble2, 1, t, energy + progress * 0.5);
+        AnimateDuckBubble(SetupDuckBubble3, 2, t, energy + progress * 0.5);
+
+        SetupDuckTear.Opacity += (sad * 0.78 - SetupDuckTear.Opacity) * (1 - Math.Exp(-dt * 5));
+        SetupDuckTearMove.Y = sad > 0.05 ? 1 + 2 * (0.5 + 0.5 * Math.Sin(t * 1.4)) : 0;
+    }
+
+    private static void AnimateDuckBubble(System.Windows.Shapes.Ellipse bubble, int index, double t, double energy)
+    {
+        var phase = (t * (0.32 + index * 0.06) + index * 0.29) % 1.0;
+        var x = 172 + index * 9 + Math.Sin(t * 2.1 + index * 1.3) * 2.2;
+        var y = 120 - phase * (10 + Math.Min(1.6, energy) * 12);
+        Canvas.SetLeft(bubble, x);
+        Canvas.SetTop(bubble, y);
+        bubble.Opacity = Math.Clamp((0.18 + energy * 0.5) * Math.Sin(Math.PI * phase), 0, 0.8);
     }
 }

@@ -30,6 +30,14 @@
         <SolidColorBrush x:Key="ButtonPressed" Color="#192630" />
         <SolidColorBrush x:Key="TextOnAmber" Color="#151B20" />
         <SolidColorBrush x:Key="Overlay" Color="#D90D141C" />
+        <Color x:Key="WaterMidColor">#2C7A8F</Color>
+        <SolidColorBrush x:Key="WaterDeep" Color="#1E4F63" />
+        <SolidColorBrush x:Key="WaterMid" Color="{StaticResource WaterMidColor}" />
+        <SolidColorBrush x:Key="WaterFoam" Color="#63C9DA" />
+        <LinearGradientBrush x:Key="WaterSheen" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="{StaticResource WaterMidColor}" Offset="0" />
+            <GradientStop Color="#002C7A8F" Offset="1" />
+        </LinearGradientBrush>
 
         <LinearGradientBrush x:Key="AmberGradient" StartPoint="0,0" EndPoint="1,1">
             <GradientStop Color="#FFD078" Offset="0" />
@@ -41,6 +49,43 @@
             <GradientStop Color="#1FF0AD42" Offset="0.55" />
             <GradientStop Color="#00F0AD42" Offset="1" />
         </RadialGradientBrush>
+
+        <!-- Иконка приложения (вариант B) для заголовка: упрощённая оптика под 20-24 px, вектор -->
+        <DrawingImage x:Key="AppIconImage">
+            <DrawingImage.Drawing>
+                <DrawingGroup>
+                    <GeometryDrawing Brush="#121A24">
+                        <GeometryDrawing.Geometry>
+                            <RectangleGeometry Rect="0,0,256,256" RadiusX="52" RadiusY="52" />
+                        </GeometryDrawing.Geometry>
+                    </GeometryDrawing>
+                    <GeometryDrawing Geometry="M32,144 C51,118 80,108 109,113 C116,83 139,61 170,61 C206,61 231,88 231,124 C231,170 190,209 137,209 C84,209 46,185 32,144 Z">
+                        <GeometryDrawing.Brush>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Color="#FFE182" Offset="0" />
+                                <GradientStop Color="#FF9424" Offset="1" />
+                            </LinearGradientBrush>
+                        </GeometryDrawing.Brush>
+                    </GeometryDrawing>
+                    <GeometryDrawing Brush="#FFB13B" Geometry="M209,116 H241 C250,116 254,127 247,134 L214,162 C218,149 216,130 209,116 Z" />
+                    <GeometryDrawing Brush="#121A24">
+                        <GeometryDrawing.Geometry>
+                            <EllipseGeometry Center="86,174" RadiusX="42" RadiusY="42" />
+                        </GeometryDrawing.Geometry>
+                    </GeometryDrawing>
+                    <GeometryDrawing Brush="#FFD86B">
+                        <GeometryDrawing.Geometry>
+                            <EllipseGeometry Center="86,174" RadiusX="29" RadiusY="29" />
+                        </GeometryDrawing.Geometry>
+                    </GeometryDrawing>
+                    <GeometryDrawing Brush="#121A24">
+                        <GeometryDrawing.Geometry>
+                            <EllipseGeometry Center="86,174" RadiusX="15" RadiusY="15" />
+                        </GeometryDrawing.Geometry>
+                    </GeometryDrawing>
+                </DrawingGroup>
+            </DrawingImage.Drawing>
+        </DrawingImage>
 
         <!-- Векторные иконки -->
         <Geometry x:Key="IconCheck">M5,12.5 L9.7,17.2 L19,7.2</Geometry>

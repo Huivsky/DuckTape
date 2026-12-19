@@ -18,7 +18,7 @@ public static class SetupLog
             {
                 File.WriteAllText(LogPath,
                     DateTime.Now.ToString("s") + " DuckTape Setup " +
-                    (typeof(SetupLog).Assembly.GetName().Version?.ToString(3) ?? "0.2.0") + Environment.NewLine);
+                    (typeof(SetupLog).Assembly.GetName().Version?.ToString(3) ?? "0.4.0") + Environment.NewLine);
             }
         }
         catch
