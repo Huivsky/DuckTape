@@ -22,6 +22,57 @@
         <SolidColorBrush x:Key="GoodSoft" Color="#173527" />
         <SolidColorBrush x:Key="Danger" Color="#FF7474" />
         <SolidColorBrush x:Key="DangerSoft" Color="#3A2023" />
+        <Color x:Key="WaterMidColor">#2C7A8F</Color>
+        <SolidColorBrush x:Key="WaterDeep" Color="#1E4F63" />
+        <SolidColorBrush x:Key="WaterMid" Color="{StaticResource WaterMidColor}" />
+        <SolidColorBrush x:Key="WaterFoam" Color="#63C9DA" />
+        <LinearGradientBrush x:Key="WaterSheen" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="{StaticResource WaterMidColor}" Offset="0" />
+            <GradientStop Color="#002C7A8F" Offset="1" />
+        </LinearGradientBrush>
+        <SolidColorBrush x:Key="Blush" Color="#FF8F5A" />
+
+        <!-- Иконка приложения (вариант B) для заголовка: упрощённая оптика под 20-24 px, вектор -->
+        <DrawingImage x:Key="AppIconImage">
+            <DrawingImage.Drawing>
+                <DrawingGroup>
+                    <GeometryDrawing Brush="#121A24">
+                        <GeometryDrawing.Geometry>
+                            <RectangleGeometry Rect="0,0,256,256" RadiusX="52" RadiusY="52" />
+                        </GeometryDrawing.Geometry>
+                    </GeometryDrawing>
+                    <GeometryDrawing Geometry="M32,144 C51,118 80,108 109,113 C116,83 139,61 170,61 C206,61 231,88 231,124 C231,170 190,209 137,209 C84,209 46,185 32,144 Z">
+                        <GeometryDrawing.Brush>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Color="#FFE182" Offset="0" />
+                                <GradientStop Color="#FF9424" Offset="1" />
+                            </LinearGradientBrush>
+                        </GeometryDrawing.Brush>
+                    </GeometryDrawing>
+                    <GeometryDrawing Brush="#FFB13B" Geometry="M209,116 H241 C250,116 254,127 247,134 L214,162 C218,149 216,130 209,116 Z" />
+                    <GeometryDrawing Brush="#121A24">
+                        <GeometryDrawing.Geometry>
+                            <EllipseGeometry Center="180,100" RadiusX="17" RadiusY="17" />
+                        </GeometryDrawing.Geometry>
+                    </GeometryDrawing>
+                    <GeometryDrawing Brush="#121A24">
+                        <GeometryDrawing.Geometry>
+                            <EllipseGeometry Center="86,174" RadiusX="42" RadiusY="42" />
+                        </GeometryDrawing.Geometry>
+                    </GeometryDrawing>
+                    <GeometryDrawing Brush="#FFD86B">
+                        <GeometryDrawing.Geometry>
+                            <EllipseGeometry Center="86,174" RadiusX="29" RadiusY="29" />
+                        </GeometryDrawing.Geometry>
+                    </GeometryDrawing>
+                    <GeometryDrawing Brush="#121A24">
+                        <GeometryDrawing.Geometry>
+                            <EllipseGeometry Center="86,174" RadiusX="15" RadiusY="15" />
+                        </GeometryDrawing.Geometry>
+                    </GeometryDrawing>
+                </DrawingGroup>
+            </DrawingImage.Drawing>
+        </DrawingImage>
 
         <!-- Пустой стиль: кладётся в ContentPresenter.Resources, чтобы текст кнопки наследовал её Foreground,
              а не брал цвет из общего стиля TextBlock ниже. -->
@@ -326,6 +377,22 @@
             </ControlTemplate></Setter.Value></Setter>
         </Style>
         <Style TargetType="CheckBox"><Setter Property="Foreground" Value="{StaticResource Text}" /><Setter Property="FontSize" Value="12" /></Style>
+        <!-- Серое слово-переключатель «на» рядом с действием горячей клавиши -->
+        <Style x:Key="InlineToggle" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{StaticResource TextDim}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+                <Border Background="Transparent" Padding="3,2">
+                    <ContentPresenter VerticalAlignment="Center" />
+                </Border>
+            </ControlTemplate></Setter.Value></Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource TextSoft}" /></Trigger>
+                <Trigger Property="IsChecked" Value="True"><Setter Property="Foreground" Value="{StaticResource Amber}" /></Trigger>
+            </Style.Triggers>
+        </Style>
         <Style TargetType="ComboBox">
             <Setter Property="Background" Value="{StaticResource PanelDeep}" /><Setter Property="Foreground" Value="{StaticResource Text}" />
             <Setter Property="BorderBrush" Value="{StaticResource LineStrong}" /><Setter Property="BorderThickness" Value="1" />

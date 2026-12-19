@@ -46,13 +46,13 @@ public sealed class GlobalHotkeys : IDisposable
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
-    private readonly Action<HotkeyAction> _onTriggered;
+    private readonly Action<HotkeyAction, HotkeyBinding> _onTriggered;
     private readonly HwndSource _source;
-    private readonly Dictionary<int, List<HotkeyAction>> _registered = new();
+    private readonly Dictionary<int, HotkeyBinding> _registered = new();
     private int _nextId = 0xD0C0;
     private bool _disposed;
 
-    public GlobalHotkeys(Action<HotkeyAction> onTriggered)
+    public GlobalHotkeys(Action<HotkeyAction, HotkeyBinding> onTriggered)
     {
         _onTriggered = onTriggered ?? throw new ArgumentNullException(nameof(onTriggered));
         var parameters = new HwndSourceParameters("DuckTape.Hotkeys")
@@ -77,12 +77,12 @@ public sealed class GlobalHotkeys : IDisposable
         foreach (var binding in list)
         {
             if (!binding.Enabled || errors.ContainsKey(binding)) continue;
-            if (binding.Actions == null || binding.Actions.Count == 0) continue; // нечего выполнять — и регистрировать незачем
+            if (binding.Actions == null || binding.Actions.Count == 0) continue; // нечего выполнять, и регистрировать незачем
             if (!TryParse(binding.Gesture, out var mods, out var vk, out _)) continue;
 
             var id = _nextId++;
             if (RegisterHotKey(_source.Handle, id, mods | ModNoRepeat, vk))
-                _registered[id] = new List<HotkeyAction>(binding.Actions);
+                _registered[id] = binding.Clone(); // снимок настроек действия на момент регистрации
             else
                 errors[binding] = Loc.T("Занята системой или другой программой");
         }
@@ -92,7 +92,7 @@ public sealed class GlobalHotkeys : IDisposable
 
     /// <summary>
     /// Ошибки записи без обращения к Windows: нет модификатора или мусор, повтор той же комбинации
-    /// у другой включённой привязки. Чистая логика — проверяется smoke-тестом.
+    /// у другой включённой привязки. Чистая логика проверяется smoke-тестом.
     /// </summary>
     public static Dictionary<HotkeyBinding, string> Validate(IReadOnlyList<HotkeyBinding> bindings)
     {
@@ -139,15 +139,15 @@ public sealed class GlobalHotkeys : IDisposable
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (msg != WmHotkey) return IntPtr.Zero;
-        if (!_registered.TryGetValue(wParam.ToInt32(), out var actions)) return IntPtr.Zero;
+        if (!_registered.TryGetValue(wParam.ToInt32(), out var binding)) return IntPtr.Zero;
 
         handled = true;
-        Execute(actions, _onTriggered);
+        Execute(binding.Actions ?? new List<HotkeyAction>(), action => _onTriggered(action, binding));
         return IntPtr.Zero;
     }
 
     /// <summary>
-    /// Разбирает строку вида «Ctrl+Alt+D». Чистая логика без WinAPI — проверяется smoke-тестом.
+    /// Разбирает строку вида «Ctrl+Alt+D». Чистая логика без WinAPI проверяется smoke-тестом.
     /// Требуется хотя бы один модификатор, иначе клавиша перехватывала бы ввод во всей системе.
     /// </summary>
     public static bool TryParse(string? gesture, out uint modifiers, out uint virtualKey, out string normalized)

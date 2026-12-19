@@ -28,10 +28,10 @@ namespace DuckTape;
 
 /// <summary>
 /// Автопереключение сценариев: пока запущено приложение из <see cref="ProfilePreset.AutoProcess"/>, действует этот
-/// профиль; когда приложение закрыли — возвращаются параметры, которые были до переключения.
+/// профиль; когда приложение закрыли, возвращаются параметры, которые были до переключения.
 /// Если во время автопрофиля пользователь сам выбрал другой, DuckTape не спорит и ждёт, пока приложение
 /// закроют. Процессы опрашиваются раз в 5 с в пуле потоков и только если есть хотя бы одно правило;
-/// решение и смена профиля — в UI-потоке, как и любая другая правка настроек.
+/// решение и смена профиля выполняются в UI-потоке, как и любая другая правка настроек.
 /// </summary>
 public sealed class ProfileAutoSwitcher : IDisposable
 {
@@ -87,7 +87,7 @@ public sealed class ProfileAutoSwitcher : IDisposable
         foreach (var process in System.Diagnostics.Process.GetProcesses())
         {
             try { names.Add(process.ProcessName); }
-            catch (InvalidOperationException) { /* процесс успел завершиться — просто пропускаем */ }
+            catch (InvalidOperationException) { /* процесс успел завершиться, просто пропускаем */ }
             finally { process.Dispose(); }
         }
         return names;
@@ -134,7 +134,7 @@ public sealed class ProfileAutoSwitcher : IDisposable
                 s.ApplyPreset(rule);
                 _store.NotifyChanged();
                 Log.Info("profile.auto", "Запущено " + rule.AutoProcess + ", включён профиль " + rule.Name + " (вернётся " + _returnState.Name + ")");
-                _onSwitched(string.Format(Loc.T("Запущено {0} — включён профиль «{1}»."), AppVisuals.DisplayName(rule.AutoProcess), rule.Name));
+                _onSwitched(string.Format(Loc.T("Запущено {0}: включён профиль «{1}»."), AppVisuals.DisplayName(rule.AutoProcess), rule.Name));
                 break;
         }
         RefreshRules(s);

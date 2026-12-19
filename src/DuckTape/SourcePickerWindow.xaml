@@ -41,7 +41,7 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBox x:Name="ManualBox" Text="" ToolTip="Имя без * — точное совпадение. * заменяет любой кусок имени, например opera*" />
+                        <TextBox x:Name="ManualBox" Text="" ToolTip="Имя без * требует точного совпадения. * заменяет любой кусок имени, например opera*" />
                         <Button Grid.Column="1" Style="{StaticResource PrimaryButton}" Margin="10,0,0,0" Click="ManualChoose_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconPlus}" Fill="{StaticResource Bg}" Stretch="Uniform" Width="12" Height="12" Margin="0,0,7,0" /><TextBlock Text="Выбрать" Foreground="{StaticResource Bg}" FontWeight="Bold" FontSize="12" /></StackPanel></Button>
                     </Grid>
                     <TextBlock Text="Например: Discord, Telegram, chrome, YandexMusic. .exe писать не нужно." Style="{StaticResource Caption}" Margin="0,6,0,0" />

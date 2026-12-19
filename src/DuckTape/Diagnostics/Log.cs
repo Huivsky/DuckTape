@@ -24,7 +24,7 @@ namespace DuckTape.Diagnostics;
 
 /// <summary>
 /// Тихий дневник проблем. Пишет в <c>%APPDATA%\DuckTape\duck.log</c>, одной строкой на событие,
-/// не чаще, чем раз в <see cref="ThrottleWindow"/> для одного и того же этапа — чтобы одна
+/// не чаще, чем раз в <see cref="ThrottleWindow"/> для одного и того же этапа, чтобы одна
 /// сломанная сессия Core Audio не превращала лог в мегабайтный спам.
 /// Ротация: когда файл переваливает за <see cref="MaxBytes"/>, старый переименовывается в <c>duck.log.old</c>.
 /// </summary>
@@ -106,7 +106,7 @@ public static class Log
             }
             catch (System.ComponentModel.Win32Exception)
             {
-                // У .log нет ассоциации — открываем Блокнотом.
+                // У .log нет ассоциации, поэтому открываем Блокнотом.
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
                 {
                     FileName = "notepad.exe",

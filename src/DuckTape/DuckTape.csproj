@@ -11,7 +11,8 @@
     <RootNamespace>DuckTape</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\DuckTape.ico</ApplicationIcon>
-    <Version>0.2.0</Version>
+    <Version>0.4.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>DuckTape</Product>
     <Authors>Hoovsky</Authors>
     <Copyright>Copyright © 2026 Hoovsky</Copyright>

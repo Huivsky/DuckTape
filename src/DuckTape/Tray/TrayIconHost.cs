@@ -37,6 +37,7 @@ public sealed class TrayIconHost : IDisposable
     private readonly SettingsStore _store;
     private readonly ToolStripMenuItem _pauseItem;
     private readonly ToolStripMenuItem _profileItem;
+    private readonly ToolStripMenuItem _forceDuckItem;
 
     private Icon? _idleIcon;
     private Icon? _duckIcon;
@@ -103,7 +104,10 @@ public sealed class TrayIconHost : IDisposable
         menu.Items.Add(_pauseItem);
         menu.Items.Add(_profileItem);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(Item("Приглушить сейчас (10 с)", (_, _) => _engine.ForceDuck(TimeSpan.FromSeconds(10))));
+        _forceDuckItem = new ToolStripMenuItem(Loc.T("Приглушить сейчас")) { Tag = "Приглушить сейчас" };
+        _forceDuckItem.Click += (_, _) => ForceDuckFromSettings();
+        UpdateForceDuckText();
+        menu.Items.Add(_forceDuckItem);
         menu.Items.Add(Item("Восстановить громкость", (_, _) => _engine.RestoreNow()));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(Item("Открыть DuckTape", (_, _) => RunOnUi(ShowWindow)));
@@ -114,6 +118,13 @@ public sealed class TrayIconHost : IDisposable
 
         foreach (ToolStripItem item in menu.Items)
             if (item is ToolStripMenuItem mi) StyleItem(mi);
+
+        // Подписи с текущей длительностью и состоянием паузы обновляются при каждом открытии меню.
+        menu.Opening += (_, _) =>
+        {
+            UpdateForceDuckText();
+            UpdatePauseText();
+        };
 
         _icon = new NotifyIcon
         {
@@ -201,8 +212,25 @@ public sealed class TrayIconHost : IDisposable
         {
             if (_icon.ContextMenuStrip != null) Walk(_icon.ContextMenuStrip.Items);
             UpdatePauseText();
+            UpdateForceDuckText();
         }
         catch (Exception ex) { Log.Warn("tray.retranslate", ex); }
+    }
+
+    private void UpdateForceDuckText()
+    {
+        if (_forceDuckItem == null) return;
+        var seconds = _store.Current.ManualDuckSeconds;
+        _forceDuckItem.Text = seconds > 0
+            ? Loc.F("Приглушить сейчас ({0} с)", seconds)
+            : Loc.T("Приглушить сейчас");
+    }
+
+    private void ForceDuckFromSettings()
+    {
+        var seconds = Math.Clamp(_store.Current.ManualDuckSeconds, 0, 600);
+        if (seconds > 0) _engine.ForceDuck(TimeSpan.FromSeconds(seconds));
+        else _engine.ForceDuckIndefinitely();
     }
 
     private void OnSnapshot(EngineSnapshot snapshot)
@@ -271,7 +299,7 @@ public sealed class TrayIconHost : IDisposable
                 _store.NotifyChanged();
                 _window.ReloadFromSettings();
                 break;
-            case TrayClickAction.ForceDuck: _engine.ForceDuck(TimeSpan.FromSeconds(10)); break;
+            case TrayClickAction.ForceDuck: ForceDuckFromSettings(); break;
             case TrayClickAction.RestoreVolume: _engine.RestoreNow(); break;
         }
     }

@@ -36,6 +36,7 @@ public partial class MainWindow
     private const int ScMaximize2 = 0xF032;
 
     private HwndSource? _windowSource;
+    private WindowState _lastWindowState = WindowState.Normal;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativePoint
@@ -87,7 +88,7 @@ public partial class MainWindow
                 desired.Width <= 0 || desired.Height <= 0)
                 return;
 
-            // Экран меньше естественного размера — упираемся в рабочую область, иначе окно
+            // Если экран меньше естественного размера, упираемся в рабочую область, иначе окно
             // вылезет за пределы монитора и часть интерфейса станет недоступна.
             var work = SystemParameters.WorkArea;
             var areaWidth = work.Width > 0 ? work.Width : SystemParameters.PrimaryScreenWidth;
@@ -180,12 +181,15 @@ public partial class MainWindow
 
     private void MainWindow_StateChanged(object? sender, EventArgs e)
     {
-        // Даже если система попыталась развернуть окно в обход меню и клавиш — возвращаем обычный вид.
+        // Даже если система попыталась развернуть окно в обход меню и клавиш, возвращаем обычный вид.
         if (WindowState == WindowState.Maximized)
         {
             WindowState = WindowState.Normal;
             return;
         }
+        var restored = WindowState == WindowState.Normal && _lastWindowState == WindowState.Minimized;
+        _lastWindowState = WindowState;
         UpdateEngineUiState();
+        if (restored) OnMascotWindowRestored();
     }
 }

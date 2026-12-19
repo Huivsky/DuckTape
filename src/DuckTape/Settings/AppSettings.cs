@@ -27,7 +27,7 @@ public sealed class TargetRule
     public bool Enabled { get; set; } = true;
     public int? LevelPercent { get; set; }
 
-    /// <summary>Свой предел громкости цели, %. null — общий предел из настроек.</summary>
+    /// <summary>Свой предел громкости цели, %. null означает общий предел из настроек.</summary>
     public int? LimitPercent { get; set; }
 
     public TargetRule Clone() => new TargetRule { Process = Process, Enabled = Enabled, LevelPercent = LevelPercent, LimitPercent = LimitPercent };
@@ -44,9 +44,31 @@ public enum HotkeyAction
     TogglePause = 0,
     ForceDuck = 1,
     RestoreVolume = 2,
+    // Значение 3 означает старое «Открыть DuckTape»; при загрузке переводится в ToggleWindow.
     OpenWindow = 3,
     ToggleMicrophoneMode = 4,
     // Значение 5 зарезервировано: старое переключение списка. Не использовать повторно.
+    ToggleEnabled = 6,
+    NextProfile = 7,
+    // 8–10 означают старые отдельные профили; при загрузке переводятся в Profile с именем профиля.
+    ProfileGames = 8,
+    ProfileWork = 9,
+    ProfileNight = 10,
+    ToggleVolumeLimit = 11,
+    MicrophoneOnly = 12,
+    DuckLevelDown = 13,
+    DuckLevelUp = 14,
+    // Значение 15 означает старое «Скрыть окно»; при загрузке переводится в ToggleWindow.
+    HideWindow = 15,
+    // 16–18 означают старую паузу на фиксированное время; переводится в Pause с минутами.
+    Pause5Minutes = 16,
+    Pause15Minutes = 17,
+    Pause30Minutes = 18,
+    ResetManualVolume = 19,
+    ToggleLevelDisplay = 20,
+    Pause = 21,
+    Profile = 22,
+    ToggleWindow = 23
 }
 
 /// <summary>Что делает щелчок по иконке в трее.</summary>
@@ -68,7 +90,7 @@ public enum DuckLevelDisplay
 }
 
 /// <summary>
-/// Сохранённый пользователем набор параметров приглушения (свой профиль). Сценарий — профиль, который ещё хранит
+/// Сохранённый пользователем набор параметров приглушения (свой профиль). Сценарий представляет собой профиль, который ещё хранит
 /// источники и цели (<see cref="Sources"/>, <see cref="Targets"/>) и может включаться сам по запущенному приложению.
 /// </summary>
 public sealed class ProfilePreset
@@ -91,15 +113,15 @@ public sealed class ProfilePreset
     public bool VolumeLimitEnabled { get; set; }
     public int VolumeLimitPercent { get; set; } = 80;
 
-    /// <summary>Сценарий: свои источники голоса. null — профиль не меняет источники.</summary>
+    /// <summary>Сценарий: свои источники голоса. null означает, что профиль не меняет источники.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? Sources { get; set; }
 
-    /// <summary>Сценарий: свои цели (что приглушать) вместе с уровнями. null — профиль не меняет цели.</summary>
+    /// <summary>Сценарий: свои цели (что приглушать) вместе с уровнями. null означает, что профиль не меняет цели.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<TargetRule>? Targets { get; set; }
 
-    /// <summary>Включать профиль самостоятельно, пока запущен этот процесс (шаблон как у целей). Пусто — только вручную.</summary>
+    /// <summary>Включать профиль самостоятельно, пока запущен этот процесс (шаблон как у целей). Пустое значение означает ручное включение.</summary>
     public string AutoProcess { get; set; } = "";
 
     /// <summary>Профиль хранит приложения (источники или цели), то есть является сценарием.</summary>
@@ -119,19 +141,55 @@ public sealed class HotkeyBinding
 {
     public string Gesture { get; set; } = "Ctrl+Alt+D";
 
-    /// <summary>Действия, которые выполняются по порядку при нажатии. Пустой список — клавиша ничего не делает.</summary>
+    /// <summary>Действия, которые выполняются по порядку при нажатии. Пустой список означает, что клавиша ничего не делает.</summary>
     public List<HotkeyAction> Actions { get; set; } = new List<HotkeyAction>();
 
     /// <summary>Одиночное действие из settings.json до версии 3. Читается только для миграции в <see cref="Actions"/>.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HotkeyAction? Action { get; set; }
 
+    /// <summary>«Приглушить»: своя длительность в секундах; null означает ManualDuckSeconds из настроек (0 означает отсутствие таймера).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ForceDuckSeconds { get; set; }
+
+    /// <summary>«Пауза»: своя длительность в минутах; null означает паузу без автовозврата.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? PauseMinutes { get; set; }
+
+    /// <summary>«Тише»: своё значение в процентах; null означает 5%.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DuckDownPercent { get; set; }
+
+    /// <summary>«Громче»: своё значение в процентах; null означает 5%.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DuckUpPercent { get; set; }
+
+    /// <summary>«Профиль»: имя выбираемого профиля.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ProfileName { get; set; }
+
     public bool Enabled { get; set; } = true;
+
+    /// <summary>Приводит действия и их параметры к допустимым значениям после чтения файла.</summary>
+    public void Normalize()
+    {
+        Actions ??= new List<HotkeyAction>();
+        if (ForceDuckSeconds.HasValue) ForceDuckSeconds = System.Math.Clamp(ForceDuckSeconds.Value, 1, 600);
+        if (PauseMinutes.HasValue) PauseMinutes = System.Math.Clamp(PauseMinutes.Value, 1, 600);
+        if (DuckDownPercent.HasValue) DuckDownPercent = System.Math.Clamp(DuckDownPercent.Value, 1, 100);
+        if (DuckUpPercent.HasValue) DuckUpPercent = System.Math.Clamp(DuckUpPercent.Value, 1, 100);
+        ProfileName = string.IsNullOrWhiteSpace(ProfileName) ? null : ProfileName.Trim();
+    }
 
     public HotkeyBinding Clone() => new HotkeyBinding
     {
         Gesture = Gesture,
         Actions = new List<HotkeyAction>(Actions ?? new List<HotkeyAction>()),
+        ForceDuckSeconds = ForceDuckSeconds,
+        PauseMinutes = PauseMinutes,
+        DuckDownPercent = DuckDownPercent,
+        DuckUpPercent = DuckUpPercent,
+        ProfileName = ProfileName,
         Enabled = Enabled
     };
 }
@@ -139,24 +197,28 @@ public sealed class HotkeyBinding
 public sealed class AppSettings
 {
     /// <summary>Текущая версия схемы настроек. Повышается, когда нужна миграция старых файлов.</summary>
-    public const int CurrentVersion = 6;
+    public const int CurrentVersion = 7;
 
-    /// <summary>Версия схемы в файле. 0 или 1 — до перехода на точное сопоставление процессов,
-    /// 2 — горячая клавиша с одним действием (<see cref="HotkeyBinding.Action"/>),
-    /// 3 — до настраиваемой задержки первой фразы, устройств, исключений и своих профилей,
-    /// 4 — до объединения целей в один рабочий список,
-    /// 5 — до опции «Использовать профили» (<see cref="ShowProfiles"/>).</summary>
+    /// <summary>Версия схемы в файле. 0 или 1 означают версии до перехода на точное сопоставление процессов,
+    /// 2 означает горячую клавишу с одним действием (<see cref="HotkeyBinding.Action"/>),
+    /// 3 соответствует версиям до настраиваемой задержки первой фразы, устройств, исключений и своих профилей,
+    /// 4 соответствует версиям до объединения целей в один рабочий список,
+    /// 5 соответствует версиям до опции «Использовать профили» (<see cref="ShowProfiles"/>),
+    /// 6 соответствует версиям до параметров действий горячих клавиш: профиль, пауза, своё время и процент.</summary>
     public int SettingsVersion { get; set; }
 
     public bool Enabled { get; set; } = true;
 
-    /// <summary>Оставлено для совместимости со старыми settings.json. Актуальный список — <see cref="Sources"/>.</summary>
+    /// <summary>Оставлено для совместимости со старыми settings.json. Актуальный список хранится в <see cref="Sources"/>.</summary>
     public string SourceProcess { get; set; } = "Discord";
 
     /// <summary>Источники голоса. Пустой список означает «использовать SourceProcess».</summary>
     public List<string> Sources { get; set; } = new List<string>();
     public int ThresholdPercent { get; set; } = 4;
     public int DuckLevelPercent { get; set; } = 20;
+
+    /// <summary>Сколько секунд держится принудительное приглушение из трея, меню и горячей клавиши. 0 означает отсутствие таймера и работу до ручного возврата громкости.</summary>
+    public int ManualDuckSeconds { get; set; } = 0;
 
     /// <summary>Не давать целям играть громче заданного предела.</summary>
     public bool VolumeLimitEnabled { get; set; }
@@ -170,19 +232,19 @@ public sealed class AppSettings
     public int MinSignalMs { get; set; } = 60;
 
     /// <summary>Доля времени выше порога за последние 700 мс, нужная чтобы счесть сигнал голосом.
-    /// Отсекает короткие звуки Discord (уведомления, вход/выход, клики) при пустом войсе. 0 — выключено.</summary>
+    /// Отсекает короткие звуки Discord (уведомления, вход/выход, клики) при пустом войсе. 0 означает, что фильтр выключен.</summary>
     public int VoiceDutyPercent { get; set; } = 35;
 
     /// <summary>
     /// Отсекать эхо музыки в сессии голосового приложения, чтобы музыка не приглушалась
-    /// от собственного отражения. Выключено — прежний порог без эхо-защиты.
+    /// от собственного отражения. При выключенной защите действует прежний порог без эхо-защиты.
     /// </summary>
     public bool EchoGuardEnabled { get; set; } = true;
 
     /// <summary>
     /// Ожидаемая доля пика музыки, которая просачивается в сессию голосового приложения (эхо), %.
     /// Сигнал источника ниже «пик цели × это значение × запас» считается фоном, а не голосом.
-    /// Больше — строже фильтр. 0 — фильтр эха выключен; когда сигнал берётся только с микрофона,
+    /// Чем больше значение, тем строже фильтр. 0 означает, что фильтр эха выключен; когда сигнал берётся только с микрофона,
     /// фон целей не применяется.
     /// </summary>
     public int EchoLeakPercent { get; set; } = 40;
@@ -199,8 +261,8 @@ public sealed class AppSettings
 
     /// <summary>
     /// Сколько после тишины сигнал должен звучать, прежде чем музыка начнёт затихать (холодный старт).
-    /// 0 — сразу: первая реакция определяется только <see cref="MinSignalMs"/> и фильтром щелчков.
-    /// Раньше было зашито 1200 мс — из-за этого музыка уходила примерно через секунду.
+    /// 0 означает немедленную реакцию: первая реакция определяется только <see cref="MinSignalMs"/> и фильтром щелчков.
+    /// Раньше было зашито 1200 мс, из-за этого музыка уходила примерно через секунду.
     /// </summary>
     public int FirstPhraseDelayMs { get; set; }
 
@@ -219,9 +281,9 @@ public sealed class AppSettings
     /// <summary>На сколько процентных пунктов нужно сдвинуть ползунок, чтобы это считалось ручным изменением.</summary>
     public int ManualChangePercent { get; set; } = 3;
 
-    /// <summary>Устройство вывода (ID Core Audio). Пусто — устройство Windows по умолчанию.</summary>
+    /// <summary>Устройство вывода (ID Core Audio). Пустое значение означает устройство Windows по умолчанию.</summary>
     public string OutputDeviceId { get; set; } = "";
-    /// <summary>Микрофон, когда он учитывается вместе с источниками или вместо них. Пусто — устройство связи Windows по умолчанию.</summary>
+    /// <summary>Микрофон, когда он учитывается вместе с источниками или вместо них. Пустое значение означает устройство связи Windows по умолчанию.</summary>
     public string MicrophoneDeviceId { get; set; } = "";
 
     /// <summary>Приложения, которые никогда не приглушаются, даже если попали под правило цели.</summary>
@@ -249,7 +311,7 @@ public sealed class AppSettings
     /// <summary>Удалённые пользователем встроенные профили. Их можно вернуть к значениям по умолчанию.</summary>
     public List<string> DeletedBuiltInProfiles { get; set; } = new List<string>();
 
-    /// <summary>Глобальные горячие клавиши. Пустой список — клавиш нет.</summary>
+    /// <summary>Глобальные горячие клавиши. Пустой список означает отсутствие клавиш.</summary>
     public List<HotkeyBinding> Hotkeys { get; set; } = new List<HotkeyBinding>();
 
     public bool StartMinimized { get; set; }
@@ -262,14 +324,14 @@ public sealed class AppSettings
     public List<string> DeclinedTargets { get; set; } = new List<string>();
     public string Profile { get; set; } = "Игры";
 
-    /// <summary>Панель выбора профиля внизу окна. Опция: старое поведение — обычные настройки без панели.</summary>
+    /// <summary>Панель выбора профиля внизу окна. Опция включает старое поведение: обычные настройки без панели.</summary>
     public bool ShowProfiles { get; set; }
 
     /// <summary>Язык интерфейса: "auto" (как в Windows), "ru" или "en".</summary>
     public string Language { get; set; } = "auto";
     public List<TargetRule> Targets { get; set; } = DefaultTargets();
 
-    // Шаблоны: без * — точное имя процесса, с * — любой кусок (см. AudioDuckingEngine.IsProcessMatch).
+    // Шаблоны: без * требуется точное имя процесса, с * подходит любой кусок (см. AudioDuckingEngine.IsProcessMatch).
     // Широкие правила (*yandex*, *browser*) заданы явно, чтобы ловить семейства, но не хватать лишнего.
     public static List<TargetRule> DefaultTargets() => new List<TargetRule>
     {
@@ -312,7 +374,7 @@ public sealed class AppSettings
     /// <summary>
     /// Правила целей, записанные до перехода на точное сопоставление (версия &lt; 2).
     /// Раньше имя сравнивалось двусторонним Contains, поэтому <c>opera</c> ловил <c>opera_gx</c>,
-    /// а <c>browser</c> — <c>YandexBrowser</c>. После ужесточения такие правила перестали работать,
+    /// а <c>browser</c> ловил <c>YandexBrowser</c>. После ужесточения такие правила перестали работать,
     /// поэтому при загрузке старого файла они заменяются эквивалентными шаблонами.
     /// </summary>
     private static readonly Dictionary<string, string> LegacyTargetUpgrades = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase)
@@ -322,7 +384,7 @@ public sealed class AppSettings
         ["yandexmusic"] = "*yandexmusic*",
         ["yandex"] = "*yandex*",
         ["music"] = "*music*",
-        ["chrome"] = "chrome",      // точное имя и раньше было корректным — оставляем как есть
+        ["chrome"] = "chrome",      // точное имя и раньше было корректным, оставляем как есть
         ["msedge"] = "msedge",
         ["firefox"] = "firefox",
         ["vlc"] = "vlc",
@@ -330,7 +392,7 @@ public sealed class AppSettings
 
     /// <summary>
     /// Приводит правила целей из старого файла к шаблонам нового сопоставления.
-    /// Возвращает число изменённых правил. Чистая функция — проверяется тестом.
+    /// Возвращает число изменённых правил. Чистая функция проверяется тестом.
     /// </summary>
     public static int UpgradeLegacyTargets(List<TargetRule> targets)
     {
@@ -354,7 +416,7 @@ public sealed class AppSettings
 
     /// <summary>
     /// Переносит старое одиночное <see cref="HotkeyBinding.Action"/> в список <see cref="HotkeyBinding.Actions"/>.
-    /// Возвращает число перенесённых привязок. Чистая функция — проверяется тестом.
+    /// Возвращает число перенесённых привязок. Чистая функция проверяется тестом.
     /// </summary>
     public static int MigrateHotkeys(List<HotkeyBinding>? hotkeys)
     {
@@ -370,6 +432,43 @@ public sealed class AppSettings
                 h.Action = null;
                 migrated++;
             }
+            // Старые отдельные профили и пауза на фиксированное время → общие действия с параметром.
+            for (var i = 0; i < h.Actions.Count; i++)
+            {
+                switch (h.Actions[i])
+                {
+                    case HotkeyAction.ProfileGames:
+                        h.Actions[i] = HotkeyAction.Profile;
+                        if (string.IsNullOrWhiteSpace(h.ProfileName)) h.ProfileName = "Игры";
+                        break;
+                    case HotkeyAction.ProfileWork:
+                        h.Actions[i] = HotkeyAction.Profile;
+                        if (string.IsNullOrWhiteSpace(h.ProfileName)) h.ProfileName = "Работа";
+                        break;
+                    case HotkeyAction.ProfileNight:
+                        h.Actions[i] = HotkeyAction.Profile;
+                        if (string.IsNullOrWhiteSpace(h.ProfileName)) h.ProfileName = "Ночь";
+                        break;
+                    case HotkeyAction.Pause5Minutes:
+                        h.Actions[i] = HotkeyAction.Pause;
+                        if (!h.PauseMinutes.HasValue) h.PauseMinutes = 5;
+                        break;
+                    case HotkeyAction.Pause15Minutes:
+                        h.Actions[i] = HotkeyAction.Pause;
+                        if (!h.PauseMinutes.HasValue) h.PauseMinutes = 15;
+                        break;
+                    case HotkeyAction.Pause30Minutes:
+                        h.Actions[i] = HotkeyAction.Pause;
+                        if (!h.PauseMinutes.HasValue) h.PauseMinutes = 30;
+                        break;
+                    case HotkeyAction.OpenWindow:
+                    case HotkeyAction.HideWindow:
+                        h.Actions[i] = HotkeyAction.ToggleWindow;
+                        break;
+                }
+            }
+            var seen = new HashSet<HotkeyAction>();
+            h.Actions = h.Actions.Where(a => seen.Add(a)).ToList();
         }
         // Удаляем только отменённое действие, сохраняя порядок остальных команд сочетания.
         hotkeys.RemoveAll(h => h == null ||
@@ -378,7 +477,7 @@ public sealed class AppSettings
     }
 
     /// <summary>
-    /// Стандартные горячие клавиши: пауза и «тише на 10 секунд». Выдаются только при первом запуске
+    /// Стандартные горячие клавиши: пауза и «приглушить сейчас». Выдаются только при первом запуске
     /// (нет settings.json) или по кнопке «Добавить стандартные»: в существующие настройки молча не добавляются.
     /// Буквы P и D выбраны так, чтобы Ctrl+Alt (= AltGr) не перехватывал символы немецкой и польской раскладок.
     /// </summary>
@@ -397,9 +496,9 @@ public sealed class AppSettings
 
     /// <summary>
     /// Добавляет недостающие стандартные клавиши. Пропускает действие, которое уже есть у какой-либо клавиши;
-    /// если комбинация занята, берёт запасную с Shift, а если занята и она — не добавляет. Существующие
+    /// если комбинация занята, берёт запасную с Shift, а если занята и она, не добавляет. Существующие
     /// клавиши не меняются. <paramref name="normalizeGesture"/> приводит строку к единому виду (порядок модификаторов).
-    /// Возвращает число добавленных. Чистая функция — проверяется тестом.
+    /// Возвращает число добавленных. Чистая функция проверяется тестом.
     /// </summary>
     public static int AddMissingDefaultHotkeys(List<HotkeyBinding> hotkeys, System.Func<string?, string> normalizeGesture)
     {
@@ -428,6 +527,7 @@ public sealed class AppSettings
         Sources = new List<string>(Sources ?? new List<string>()),
         ThresholdPercent = ThresholdPercent,
         DuckLevelPercent = DuckLevelPercent,
+        ManualDuckSeconds = ManualDuckSeconds,
         AttackMs = AttackMs,
         ReleaseMs = ReleaseMs,
         HoldMs = HoldMs,
@@ -485,7 +585,7 @@ public sealed class AppSettings
         _ => (18, 800, 110, 420, 4)
     };
 
-    /// <summary>Сохранённый профиль по имени: свой или изменённый встроенный. Для нетронутого встроенного — null.</summary>
+    /// <summary>Сохранённый профиль по имени: свой или изменённый встроенный. Для нетронутого встроенного возвращается null.</summary>
     public ProfilePreset? FindProfile(string? name) =>
         string.IsNullOrWhiteSpace(name) ? null : (CustomProfiles ?? new List<ProfilePreset>())
             .FirstOrDefault(p => p != null && string.Equals(p.Name, name, System.StringComparison.OrdinalIgnoreCase));
@@ -524,7 +624,7 @@ public sealed class AppSettings
     }
 
     /// <summary>
-    /// Удаляет профиль по имени: свой — из списка, встроенный — вместе с изменениями и с пометкой об удалении.
+    /// Удаляет профиль по имени: свой из списка, встроенный вместе с изменениями и с пометкой об удалении.
     /// Активный профиль заменяется первым оставшимся. Последний доступный профиль удалить нельзя.
     /// </summary>
     public bool DeleteProfile(string? name)
@@ -562,7 +662,7 @@ public sealed class AppSettings
 
     /// <summary>
     /// Текущие параметры отличаются от активного профиля: после выбора что-то подвинули. У нетронутого встроенного
-    /// сравниваются его пять значений, у сохранённого профиля (своего или изменённого встроенного) — все поля и приложения.
+    /// сравниваются его пять значений, у сохранённого профиля (своего или изменённого встроенного) сравниваются все поля и приложения.
     /// Чистая функция.
     /// </summary>
     public bool IsProfileModified()
@@ -597,7 +697,7 @@ public sealed class AppSettings
         (t.LevelPercent.HasValue ? t.LevelPercent.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "") + "|" +
         (t.LimitPercent.HasValue ? t.LimitPercent.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "");
 
-    /// <summary>Снимок текущих параметров как свой профиль. С <paramref name="includeApps"/> — сценарий: ещё источники и цели.</summary>
+    /// <summary>Снимок текущих параметров как свой профиль. С <paramref name="includeApps"/> создаётся сценарий: ещё источники и цели.</summary>
     public ProfilePreset CaptureProfile(string name, bool includeApps = false) => new ProfilePreset
     {
         Sources = includeApps ? EffectiveSources.ToList() : null,
@@ -647,7 +747,7 @@ public sealed class AppSettings
 
     /// <summary>
     /// Приводит значения к допустимым диапазонам (файл мог быть отредактирован руками или пришёл
-    /// из импорта). Возвращает число исправленных полей. Чистая функция — проверяется тестом.
+    /// из импорта). Возвращает число исправленных полей. Чистая функция проверяется тестом.
     /// </summary>
     public int Normalize()
     {
@@ -661,6 +761,7 @@ public sealed class AppSettings
 
         ThresholdPercent = Clamp(ThresholdPercent, 1, 50);
         DuckLevelPercent = Clamp(DuckLevelPercent, 0, 100);
+        ManualDuckSeconds = Clamp(ManualDuckSeconds, 0, 600);
         AttackMs = Clamp(AttackMs, 10, 2000);
         ReleaseMs = Clamp(ReleaseMs, 20, 5000);
         HoldMs = Clamp(HoldMs, 0, 10000);
@@ -704,6 +805,12 @@ public sealed class AppSettings
             target.Process = (target.Process ?? "").Trim();
             if (target.LevelPercent.HasValue) target.LevelPercent = Clamp(target.LevelPercent.Value, 0, 100);
             if (target.LimitPercent.HasValue) target.LimitPercent = Clamp(target.LimitPercent.Value, 10, 100);
+        }
+        Hotkeys ??= new List<HotkeyBinding>();
+        foreach (var binding in Hotkeys)
+        {
+            if (binding == null) continue;
+            binding.Normalize();
         }
         DeletedBuiltInProfiles = (DeletedBuiltInProfiles ?? new List<string>())
             .Select(n => CanonicalBuiltInName((n ?? "").Trim()))

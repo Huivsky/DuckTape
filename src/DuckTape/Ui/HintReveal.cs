@@ -126,7 +126,7 @@ public static class HintReveal
     {
         var width = element.ActualWidth;
         if (width <= 0 && element.Parent is FrameworkElement parent) width = parent.ActualWidth;
-        if (width <= 0) width = 600; // подсказка ещё ни разу не мерилась — берём разумную ширину
+        if (width <= 0) width = 600; // подсказка ещё ни разу не мерилась, поэтому берём разумную ширину
         element.Measure(new Size(width, double.PositiveInfinity));
         return Math.Max(0, element.DesiredSize.Height - margin.Top - margin.Bottom);
     }

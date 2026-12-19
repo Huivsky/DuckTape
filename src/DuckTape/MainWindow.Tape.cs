@@ -65,24 +65,22 @@ public partial class MainWindow
         var ducking = snapshot.DuckAmount > 0.05;
         var peak01 = Math.Clamp(snapshot.SourcePeak, 0, 1);
         var peakPercent = peak01 * 100.0;
-        var mirrored = snapshot.SourceMirrorsTarget;
 
-        SourcePeakText.Text = mirrored ? Loc.T("эхо") : peakPercent.ToString("0", CultureInfo.InvariantCulture) + "%";
-        SourcePeakText.Foreground = (Brush)FindResource(snapshot.Speaking && !mirrored ? "Amber" : "TextDim");
+        SourcePeakText.Text = peakPercent.ToString("0", CultureInfo.InvariantCulture) + "%";
+        SourcePeakText.Foreground = (Brush)FindResource(snapshot.Speaking ? "Amber" : "TextDim");
 
-        // На главной показываем реальную верхнюю громкость целей: предел — это не только
+        // На главной показываем реальную верхнюю громкость целей: предел задаёт не только
         // приглушение, поэтому без duck при включённом пределе уже не 100%, а предел.
         var tapeSettings = _settingsStore.Current;
         var idlePercent = (double)AudioDuckingEngine.EffectiveIdleVolumePercent(tapeSettings);
         var musicVol = AudioDuckingEngine.DisplayMusicVolume(tapeSettings, snapshot.DuckAmount, snapshot.TargetLevelPercent);
         MusicVolumeText.Text = musicVol.ToString("0", CultureInfo.InvariantCulture) + "%";
 
-        // Осциллограммы — реальные пики: источник — голос (пунктир — порог), цели — самая громкая из целей;
+        // Осциллограммы показывают реальные пики: для источника это голос (пунктир обозначает порог), для целей берётся самая громкая из целей;
         // пока идёт приглушение или действует предел, пунктир у целей показывает их потолок громкости.
         SourceWave.Threshold = WaveformView.Scale(_settingsStore.Current.ThresholdPercent / 100.0);
-        // Скопированный музыкой сигнал источника — эхо, а не голос: не рисуем его как речь.
-        SourceWave.Push(mirrored ? 0 : peak01);
-        CollectCalibrationSample(mirrored ? 0 : peak01);
+        SourceWave.Push(peak01);
+        CollectCalibrationSample(peak01);
         var targetPeak = snapshot.Sessions.Where(s => s.IsTarget).Select(s => (double)s.Peak).DefaultIfEmpty(0).Max();
         TargetWave.Ceiling = ducking || idlePercent < 99.5 ? WaveformView.Scale(musicVol / 100.0) : double.NaN;
         TargetWave.Push(targetPeak);
@@ -92,7 +90,7 @@ public partial class MainWindow
         SetMascot(snapshot);
         UpdateEchoBanner(snapshot);
 
-        // Подпись под именем цели — как у источников: сколько целей выбрано.
+        // Подпись под именем цели сделана как у источников: сколько целей выбрано.
         // Не перезаписывать подпись, если показываем флэш от восстановления.
         if (DateTime.UtcNow >= _musicSubFlashUntil)
         {
@@ -103,7 +101,7 @@ public partial class MainWindow
         }
 
         DeviceLabel.Text = string.IsNullOrWhiteSpace(snapshot.DeviceName)
-            ? Loc.T("Устройство: —")
+            ? Loc.T("Устройство: не выбрано")
             : Loc.T("Устройство: ") + snapshot.DeviceName;
 
         if ((DateTime.UtcNow - _lastListRender).TotalMilliseconds < 1000) return;
@@ -153,103 +151,9 @@ public partial class MainWindow
 
         MascotTitle.Text = title;
         MascotSub.Text = sub;
+        MascotSub.ToolTip = sub;
 
-        if (ducked != _mascotDucked)
-        {
-            _mascotDucked = ducked;
-            MascotCard.BorderBrush = (Brush)FindResource(ducked ? "Amber" : "Line");
-            AnimateMascotDive(ducked);
-        }
-    }
-
-    // ──────────────────── mascot ────────────────────
-
-    private void StartMascotIdle()
-    {
-        if (_settingsStore.Current.ReduceMotion) { AnimateMascotDive(_mascotDucked); return; }
-        var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
-
-        // лёгкое покачивание на воде
-        MascotTilt.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(-2.6, 3, TimeSpan.FromSeconds(1.7))
-        { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease });
-
-        // дыхание: тело чуть сжимается и расширяется
-        MascotBreath.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, 1.035, TimeSpan.FromSeconds(1.35))
-        { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease });
-        MascotBreath.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, 0.99, TimeSpan.FromSeconds(1.35))
-        { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease });
-
-        // крыло мягко шевелится
-        MascotWingRotate.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(-2, -11, TimeSpan.FromSeconds(1.05))
-        { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease });
-
-        StartMascotBlink();
-
-        WaterShift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, 40, TimeSpan.FromSeconds(3.2))
-        { RepeatBehavior = RepeatBehavior.Forever });
-        WaterShift2.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(32, 0, TimeSpan.FromSeconds(2.4))
-        { RepeatBehavior = RepeatBehavior.Forever });
-        AnimateMascotDive(_mascotDucked);
-    }
-
-    // редкое моргание: держим глаз открытым, затем быстрый двойной клип по Y
-    private void StartMascotBlink()
-    {
-        var blink = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
-        blink.KeyFrames.Add(new LinearDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(0))));
-        blink.KeyFrames.Add(new LinearDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(3.2))));
-        blink.KeyFrames.Add(new LinearDoubleKeyFrame(0.1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(3.32))));
-        blink.KeyFrames.Add(new LinearDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(3.44))));
-        blink.KeyFrames.Add(new LinearDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(4.2))));
-        blink.KeyFrames.Add(new LinearDoubleKeyFrame(0.1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(4.32))));
-        blink.KeyFrames.Add(new LinearDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(4.44))));
-        MascotEyeBlink.BeginAnimation(ScaleTransform.ScaleYProperty, blink);
-    }
-
-    private void AnimateMascotDive(bool dive)
-    {
-        var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
-        // сначала плавный переход в новое положение, затем бесконечное покачивание вокруг него
-        var from = dive ? 34.0 : 0.0;
-        var to = dive ? 39.0 : 3.0;
-        var period = dive ? 0.85 : 1.35;
-        var move = new DoubleAnimation(from, TimeSpan.FromMilliseconds(dive ? 340 : 420))
-        { EasingFunction = new CubicEase { EasingMode = dive ? EasingMode.EaseIn : EasingMode.EaseOut } };
-        move.Completed += (_, _) =>
-        {
-            if (_mascotDucked != dive) return;
-            MascotDuck.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(from, to, TimeSpan.FromSeconds(period))
-            { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease });
-        };
-        MascotDuck.BeginAnimation(TranslateTransform.YProperty, move);
-
-        // при нырке — наклон головой вниз и короткий всплеск воды
-        MascotTilt.BeginAnimation(RotateTransform.AngleProperty, null);
-        if (dive)
-        {
-            MascotTilt.BeginAnimation(RotateTransform.AngleProperty,
-                new DoubleAnimation(10, TimeSpan.FromMilliseconds(300)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-            PlayDiveSplash();
-        }
-        else
-        {
-            var back = new DoubleAnimation(-2.6, 3, TimeSpan.FromSeconds(1.7))
-            { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease };
-            MascotTilt.BeginAnimation(RotateTransform.AngleProperty, back);
-        }
-    }
-
-    private void PlayDiveSplash()
-    {
-        if (DiveSplash == null) return;
-        var fade = new DoubleAnimationUsingKeyFrames();
-        fade.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
-        fade.KeyFrames.Add(new LinearDoubleKeyFrame(0.9, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(140))));
-        fade.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(620))));
-        DiveSplash.BeginAnimation(OpacityProperty, fade);
-        var grow = new DoubleAnimation(0.6, 1.1, TimeSpan.FromMilliseconds(620)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
-        DiveSplashScale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
-        DiveSplashScale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
+        OnMascotSnapshot(snapshot, ducked);
     }
 
     // ──────────────────── duck node ────────────────────
@@ -360,7 +264,7 @@ public partial class MainWindow
         var hasTargets = _settingsStore.Current.Targets.Any(t => t.Enabled);
         if (BannerSubtitle != null) BannerSubtitle.Text = hasTargets
             ? Loc.T("Музыка не приглушается, пока его не включить.")
-            : Loc.T("Сначала добавьте приложения со звуком — без них приглушать нечего.");
+            : Loc.T("Сначала добавьте приложения со звуком: без них приглушать нечего.");
         _disabledBannerWanted = true;
         SyncTapeBanners();
     }

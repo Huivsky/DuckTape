@@ -20,7 +20,7 @@ using Path = System.Windows.Shapes.Path;
 namespace DuckTape;
 
 /// <summary>
-/// Страница «Настройки»: разделы-карточки без сворачивания, ряды «подпись — подсказка — регулятор — сброс»,
+/// Страница «Настройки»: разделы-карточки без сворачивания, ряды «подпись, подсказка, регулятор, сброс»,
 /// устройства, профили, исключения и параметры интерфейса. Строится из модели <see cref="AppSettings"/>.
 /// </summary>
 public partial class MainWindow
@@ -63,10 +63,11 @@ public partial class MainWindow
     // ─── построение рядов ───
 
     private IntRow AddIntRow(Panel host, string label, string hint, int min, int max, int step, int def,
-        Func<AppSettings, int> get, Action<AppSettings, int> set, Func<int, string>? format = null, Func<string>? hintFor = null, string id = "")
+        Func<AppSettings, int> get, Action<AppSettings, int> set, Func<int, string>? format = null, Func<string>? hintFor = null, string id = "", bool nested = false)
     {
-        var grid = new Grid { Margin = new Thickness(0, 3, 0, 8) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(200) });
+        var indent = nested ? 16 : 0;
+        var grid = new Grid { Margin = new Thickness(indent, 3, 0, 8) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(200 - indent) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -252,7 +253,14 @@ public partial class MainWindow
             var limitRow = AddIntRow(MuteRows, "Общий предел громкости", "Максимальная громкость целей. Свой предел цели важнее общего.",
                 10, 100, 5, 80, s => s.VolumeLimitPercent, (s, v) => s.VolumeLimitPercent = v, v => v + "%");
             _settingsSync.Add(() => limitRow.Slider.IsEnabled = limitToggle.IsChecked == true);
-            AddIntRow(MuteSpeedRows, "Как быстро музыка затихает", "Время плавного опускания громкости. Меньше — резче, но быстрее.",
+            AddIntRow(MuteRows, "Приглушить по кнопке на", "Сколько секунд держится принудительное приглушение из трея, меню и горячей клавиши. 0 означает работу до ручного возврата громкости.",
+                0, 600, 5, 0, s => s.ManualDuckSeconds, (s, v) =>
+                {
+                    if (s.ManualDuckSeconds == v) return;
+                    s.ManualDuckSeconds = v;
+                    RenderHotkeys(); // подпись действия «Приглушить» в карточках клавиш
+                }, v => v <= 0 ? Loc.T("до отмены") : v + Loc.T(" с"));
+            AddIntRow(MuteSpeedRows, "Как быстро музыка затихает", "Время плавного опускания громкости. Меньшие значения звучат резче, но быстрее.",
                 10, 2000, 10, 120, s => s.AttackMs, (s, v) => s.AttackMs = v, v => v + Loc.T(" мс"),
                 () => _settingsStore.Current.AttackMs <= 80 ? Loc.T("мгновенно") : _settingsStore.Current.AttackMs <= 180 ? Loc.T("быстро") : Loc.T("плавно"));
             AddIntRow(MuteSpeedRows, "Как плавно музыка возвращается", "Время плавного возврата громкости после разговора.",
@@ -260,7 +268,7 @@ public partial class MainWindow
                 () => _settingsStore.Current.ReleaseMs <= 250 ? Loc.T("почти сразу") : _settingsStore.Current.ReleaseMs <= 800 ? Loc.T("плавно") : Loc.T("очень мягко"));
 
             // Распознавание голоса
-            var sens = AddIntRow(VoiceRows, "Чувствительность к голосу", "Порог — пунктир на графике голоса в «Ленте», его можно тянуть мышью. Ниже порог — DuckTape реагирует на более тихую речь; тихий голос часто не доходит до 20%.",
+            var sens = AddIntRow(VoiceRows, "Чувствительность к голосу", "Порог задаётся пунктиром на графике голоса в «Ленте», его можно тянуть мышью. Чем ниже порог, тем на более тихую речь реагирует DuckTape; тихий голос часто не доходит до 20%.",
                 1, 50, 1, 4, s => s.ThresholdPercent, (s, v) => s.ThresholdPercent = v,
                 v => v + "% · " + (v <= 5 ? Loc.T("очень чувствительно") : v <= 15 ? Loc.T("обычная") : v <= 30 ? Loc.T("спокойная") : Loc.T("только громкий голос")));
             var calibrate = new Button
@@ -270,22 +278,22 @@ public partial class MainWindow
                 Padding = new Thickness(10, 5, 10, 5),
                 Margin = new Thickness(0, 0, 0, 10),
                 HorizontalAlignment = HorizontalAlignment.Left,
-                ToolTip = Loc.T("5 с тишины и 5 с голоса на «Ленте» — порог подберётся сам.")
+                ToolTip = Loc.T("5 с тишины и 5 с голоса на «Ленте»: порог подберётся сам.")
             };
             calibrate.Click += (_, _) => StartCalibrationFromSettings();
             VoiceRows.Children.Add(calibrate);
             var echoToggle = AddToggleRow(VoiceRows, "Фильтр эха", "Любое голосовое приложение может возвращать приглушённую музыку в свою сессию, и она может приниматься за голос. Фильтр не даёт музыке приглушаться самой от себя, независимо от выбранного источника.",
                 s => s.EchoGuardEnabled, (s, v) => s.EchoGuardEnabled = v, true);
-            var echoStrength = AddIntRow(VoiceRows, "Поправка на эхо", "Сколько пика музыки может просачиваться в голосовое приложение. Больше — строже фильтр, но тихая речь может не пройти. 0 — выключено.",
+            var echoStrength = AddIntRow(VoiceRows, "Поправка на эхо", "Сколько пика музыки может просачиваться в голосовое приложение. Чем больше значение, тем строже фильтр, но тихая речь может не пройти. 0 означает, что функция выключена.",
                 0, 100, 5, 40, s => s.EchoLeakPercent, (s, v) => s.EchoLeakPercent = v,
                 v => v <= 0 ? Loc.T("выкл") : v + "% · " + (v <= 20 ? Loc.T("мягкий") : v <= 50 ? Loc.T("обычный") : Loc.T("строгий")));
             _settingsSync.Add(() => echoStrength.Slider.IsEnabled = echoToggle.IsChecked == true);
             AddIntRow(AdvancedVoiceRows, "Игнорировать звуки короче", "Фильтр щелчков: звуки короче этого времени не считаются голосом.",
                 0, 1000, 10, 60, s => s.MinSignalMs, (s, v) => s.MinSignalMs = v, v => v + Loc.T(" мс"));
-            AddIntRow(AdvancedVoiceRows, "Фильтр щелчков и уведомлений", "Доля времени со звуком за 0,7 с: отсекает редкие всплески Discord в пустом войсе. 0 — выключено.",
+            AddIntRow(AdvancedVoiceRows, "Фильтр щелчков и уведомлений", "Доля времени со звуком за 0,7 с: отсекает редкие всплески Discord в пустом войсе. 0 означает, что функция выключена.",
                 0, 90, 5, 35, s => s.VoiceDutyPercent, (s, v) => s.VoiceDutyPercent = v,
                 v => v <= 0 ? Loc.T("выкл") : v + "% · " + (v <= 20 ? Loc.T("мягкий") : v <= 50 ? Loc.T("обычный") : Loc.T("строгий")));
-            AddIntRow(AdvancedVoiceRows, "Задержка первой фразы после тишины", "Отсекает одиночные звуки входа/выхода Discord. 0 — музыка затихает сразу по первой фразе.",
+            AddIntRow(AdvancedVoiceRows, "Задержка первой фразы после тишины", "Отсекает одиночные звуки входа/выхода Discord. При 0 музыка затихает сразу по первой фразе.",
                 0, 3000, 100, 0, s => s.FirstPhraseDelayMs, (s, v) => s.FirstPhraseDelayMs = v,
                 v => v <= 0 ? Loc.T("без задержки") : v + Loc.T(" мс"), null, "first-phrase");
 
@@ -294,16 +302,16 @@ public partial class MainWindow
                 0, 5000, 100, 900, s => s.HoldMs, (s, v) => s.HoldMs = v, v => v <= 0 ? Loc.T("сразу") : (v / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + Loc.T(" с"));
             AddToggleRow(AdvancedReturnRows, "Не возвращать музыку в паузах разговора", "Пока разговор продолжается, короткие паузы между фразами не поднимают громкость.",
                 s => s.TalkHoldEnabled, (s, v) => s.TalkHoldEnabled = v, true);
-            AddIntRow(AdvancedReturnRows, "…максимальная добавка к паузе", "Насколько дольше ждать тишины в разгар разговора, сверх базовой паузы.",
-                0, 5000, 100, 1800, s => s.TalkHoldMaxMs, (s, v) => s.TalkHoldMaxMs = v, v => v + Loc.T(" мс"));
+            AddIntRow(AdvancedReturnRows, "Максимальная добавка к паузе", "Насколько дольше ждать тишины в разгар разговора, сверх базовой паузы.",
+                0, 5000, 100, 1800, s => s.TalkHoldMaxMs, (s, v) => s.TalkHoldMaxMs = v, v => v + Loc.T(" мс"), nested: true);
             AddToggleRow(AdvancedReturnRows, "Мягкий возврат после долгого разговора", "После длинного разговора музыка возвращается медленнее, чтобы не было скачка.",
                 s => s.SoftReleaseEnabled, (s, v) => s.SoftReleaseEnabled = v, true);
-            AddIntRow(AdvancedReturnRows, "…во сколько раз дольше", "Во сколько раз медленнее возврат после полноценного разговора.",
-                100, 500, 10, 250, s => s.SoftReleaseMaxPercent, (s, v) => s.SoftReleaseMaxPercent = v, v => (v / 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "×");
+            AddIntRow(AdvancedReturnRows, "Во сколько раз дольше возвращать", "Во сколько раз медленнее возврат после полноценного разговора.",
+                100, 500, 10, 250, s => s.SoftReleaseMaxPercent, (s, v) => s.SoftReleaseMaxPercent = v, v => (v / 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "×", nested: true);
             AddToggleRow(AdvancedReturnRows, "Не трогать громкость, если я поменял её сам", "Если во время приглушения вы подвинули ползунок приложения, DuckTape не будет его перезаписывать.",
                 s => s.RespectManualVolume, (s, v) => s.RespectManualVolume = v, true);
-            AddIntRow(AdvancedReturnRows, "…порог ручного изменения", "На сколько процентных пунктов надо сдвинуть громкость, чтобы считаться ручным изменением.",
-                1, 50, 1, 3, s => s.ManualChangePercent, (s, v) => s.ManualChangePercent = v, v => v + Loc.T(" п.п."));
+            AddIntRow(AdvancedReturnRows, "Порог ручного изменения", "На сколько процентных пунктов надо сдвинуть громкость, чтобы считаться ручным изменением.",
+                1, 50, 1, 3, s => s.ManualChangePercent, (s, v) => s.ManualChangePercent = v, v => v + Loc.T(" п.п."), nested: true);
 
             // Устройства
             BuildDeviceRows();
@@ -315,7 +323,7 @@ public partial class MainWindow
             // Интерфейс
             AddToggleRow(InterfaceRows, "Уменьшить анимации", "Меньше движения: без покачивания утки, каскадов списков и слайдов вкладок.",
                 s => s.ReduceMotion, (s, v) => s.ReduceMotion = v, false);
-            AddIntRow(InterfaceRows, "Сила пульса DUCK", "Насколько круг DUCK увеличивается в такт голосу. 0 — без пульса.",
+            AddIntRow(InterfaceRows, "Сила пульса DUCK", "Насколько круг DUCK увеличивается в такт голосу. 0 отключает пульс.",
                 0, 100, 5, 100, s => s.DuckPulsePercent, (s, v) => s.DuckPulsePercent = v, v => v + "%");
             AddPickerRow(InterfaceRows, "Одиночный клик по иконке в трее", "Что делает один клик по утке в трее.",
                 TrayActionNames, s => (int)s.TrayClick, (s, v) => s.TrayClick = (TrayClickAction)v);
@@ -337,7 +345,7 @@ public partial class MainWindow
     private static readonly string[] TrayActionNames =
     {
         "Открыть или спрятать окно", "Пауза / продолжить", "Включить / выключить",
-        "Приглушить на 10 секунд", "Вернуть громкость", "Ничего не делать"
+        "Приглушить сейчас", "Вернуть громкость", "Ничего не делать"
     };
 
     private void SyncSettingsRows()
@@ -365,7 +373,7 @@ public partial class MainWindow
         if (FirstReactionText == null) return;
         var s = _settingsStore.Current;
         var ms = (int)Math.Round(VoiceGate.FirstReactionMs(s.MinSignalMs, s.VoiceDutyPercent, s.FirstPhraseDelayMs));
-        FirstReactionText.Text = Loc.T("Первая реакция на голос — примерно ") + ms + Loc.T(" мс.");
+        FirstReactionText.Text = Loc.T("Первая реакция на голос: примерно ") + ms + Loc.T(" мс.");
     }
 
     // ─── устройства ───
@@ -379,7 +387,7 @@ public partial class MainWindow
         var inNames = new List<string> { "Микрофон Windows по умолчанию" };
         inNames.AddRange(inputs.Select(d => d.Name));
 
-        AddPickerRow(DeviceRows, "Устройство вывода", "Чьи аудиосессии приглушать. По умолчанию — устройство Windows.",
+        AddPickerRow(DeviceRows, "Устройство вывода", "Чьи аудиосессии приглушать. По умолчанию используется устройство Windows.",
             outNames,
             s => Math.Max(0, outputs.FindIndex(d => d.Id == s.OutputDeviceId) + 1),
             (s, v) => s.OutputDeviceId = v <= 0 || v > outputs.Count ? "" : outputs[v - 1].Id);
@@ -514,7 +522,7 @@ public partial class MainWindow
     {
         var name = ProfileNameBox.Text.Trim();
         if (name.Length == 0) { SetProfileStatus(Loc.T("Введите имя профиля.")); return; }
-        if (AppSettings.IsBuiltInProfile(name)) { SetProfileStatus(Loc.T("Это имя встроенного профиля — выберите другое.")); return; }
+        if (AppSettings.IsBuiltInProfile(name)) { SetProfileStatus(Loc.T("Это имя встроенного профиля, выберите другое.")); return; }
 
         var s = _settingsStore.Current;
         var existing = s.FindProfile(name);

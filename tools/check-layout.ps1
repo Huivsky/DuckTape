@@ -12,7 +12,7 @@
 # его размер: проверяет фактическую ширину/высоту, запрет разворачивания и отсутствие
 # прокрутки на «Ленте». Остальные вкладки прокручиваются сверху вниз: UIA не отдаёт
 # размеры элементов за пределами видимой области.
-# Код выхода: 0 — проблем нет, 4 — найдены проблемы, 1/2/3 — окно/exe/ошибка скрипта.
+# Код выхода: 0 означает отсутствие проблем, 4 означает найденные проблемы, 1/2/3 означают ошибку окна, exe или скрипта.
 # Окно на время проверки появляется на экране; фокус скрипт сам не перехватывает.
 $ErrorActionPreference = 'Stop'
 if (-not $Exe) { $Exe = Join-Path (Split-Path $PSScriptRoot -Parent) 'dist\DuckTape-win-x64\DuckTape.exe' }
@@ -90,7 +90,7 @@ function Scan($root, $hwnd, [string]$page) {
     $b = $c.BoundingRectangle
     if ($b.Width -le 0 -and $b.Height -le 0) { continue }
     # Закрытая выезжающая Quick-панель стоит целиком за правым краем окна
-    # (X=330) и UIA не помечает её IsOffscreen. Такие элементы — не обрезка.
+    # (X=330) и UIA не помечает её IsOffscreen. Такие элементы не считаются обрезкой.
     if ($b.Left -ge ($r.R - 2) -or $b.Right -le ($r.L + 2) -or $b.Top -ge ($r.B - 2) -or $b.Bottom -le ($r.T + 2)) { continue }
     $checked++
     $name = $c.Name; if ([string]::IsNullOrWhiteSpace($name)) { $name = '<' + $c.ControlType.ProgrammaticName + '>' }
@@ -215,7 +215,7 @@ if ($null -ne $wp) {
   Write-Output ("WINDOW_PATTERN $Tag canMaximize=" + $wp.Current.CanMaximize + " canMinimize=" + $wp.Current.CanMinimize)
   if ($wp.Current.CanMaximize) { Write-Output 'MAXIMIZE FAIL: CanMaximize=true'; $script:Problems++; $fixedOk = $false }
 } else { Write-Output 'WindowPattern NOT FOUND' }
-# Клавиатура/меню шлют WM_SYSCOMMAND SC_MAXIMIZE, Win32 ShowWindow — SW_MAXIMIZE.
+# Клавиатура/меню шлют WM_SYSCOMMAND SC_MAXIMIZE, Win32 ShowWindow использует SW_MAXIMIZE.
 # UIA SetWindowVisualState на нефокусируемом окне без ResizeMode ведёт себя нестабильно,
 # поэтому разворачивание проверяем теми же путями, что и пользователь.
 foreach ($mode in @('syscommand', 'showwindow')) {

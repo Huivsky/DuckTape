@@ -259,7 +259,7 @@ internal static class Program
 
     // Синтетические сценарии VoiceGate: имитируем тики по 50 мс без звука и COM.
     // Используется реальный замер 08.12: Discord в пустом войсе даёт всплески 139–1142 мс
-    // с долей активности ~28% за 14 с; речь — почти непрерывный сигнал.
+    // с долей активности ~28% за 14 с; речь почти непрерывный сигнал.
     private static int RunVoiceGateTests()
     {
         var failures = 0;
@@ -277,7 +277,7 @@ internal static class Program
 
         // Сценарий B: всплеск 300 мс после 1,5 с тишины (уведомление Discord) → не голос
         // (непрерывность 300 ≥ 60 мс пройдена, но доля за 0,7 с = 300/700 ≈ 43% только к концу;
-        //  первые тики всплеска отсекаются, а к 43% порог 40 едва достигнут — допускаем 0–1 срабатывание,
+        //  первые тики всплеска отсекаются, а к 43% порог 40 едва достигнут, поэтому допускаем 0–1 срабатывание,
         //  но не устойчивое приглушение).
         {
             var gate = new VoiceGate();
@@ -296,7 +296,7 @@ internal static class Program
             failures += Check("13. VoiceGate: редкие всплески 150 мс/с не глушат музыку", fired == 0, "срабатываний " + fired);
         }
 
-        // Сценарий D: речь — 2 с почти непрерывного сигнала с паузами по 100 мс → срабатывает устойчиво.
+        // Сценарий D: речь длится 2 с почти непрерывного сигнала с паузами по 100 мс → срабатывает устойчиво.
         {
             var gate = new VoiceGate();
             var t = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -393,7 +393,7 @@ internal static class Program
         var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
         // 69. Музыка играет без приглушения: эхо 0,20 при пике цели 0,60 не голос,
-        // а речь 0,40 — заметно выше фона и проходит.
+        // а речь 0,40 заметно выше фона и проходит.
         {
             var guard = new EchoGuard();
             var t = start;
@@ -492,20 +492,20 @@ internal static class Program
                 detectedAt is >= 900 and <= 1500, "эхо через " + detectedAt + " мс");
         }
 
-        // 75. Источник повторяет музыку 1:1 — это эхо, а не голос.
+        // 75. Источник повторяет музыку 1:1, это эхо, а не голос.
         {
             var guard = new EchoGuard();
             var t = start;
             var reading = default(EchoReading);
             for (var i = 0; i < 10; i++, t = t.AddMilliseconds(tick))
                 reading = guard.Update(0.60, 0.60, 0, t, 100);
-            failures += Check("75. EchoGuard: источник 1:1 с музыкой — зеркало, а не голос",
+            failures += Check("75. EchoGuard: источник 1:1 с музыкой даёт зеркало, а не голос",
                 reading.MirrorsTarget && reading.MirrorGatePeak > 0.65,
                 "зеркало " + (reading.MirrorsTarget ? "да" : "нет") +
                 ", порог " + Pct((float)reading.MirrorGatePeak));
         }
 
-        // 76. Ровный голос поверх ровной музыки — не зеркало: отношение стабильно,
+        // 76. Ровный голос поверх ровной музыки не является зеркалом: отношение стабильно,
         // но музыка не меняется, значит это может быть настоящая речь.
         {
             var guard = new EchoGuard();
@@ -517,7 +517,7 @@ internal static class Program
                 !reading.MirrorsTarget, "источник 85% при музыке 60%");
         }
 
-        // 77. Копия громче музыки, но музыка меняется — тоже зеркало.
+        // 77. Копия громче музыки, но музыка меняется, так что это тоже зеркало.
         {
             var guard = new EchoGuard();
             var t = start;
@@ -626,7 +626,7 @@ internal static class Program
 
         s.TriggerMode = TriggerMode.VoiceApps;
         s.MicrophoneWithSources = false;
-        failures += Check("32. Mode: в обычном режиме Discord — источник",
+        failures += Check("32. Mode: в обычном режиме Discord является источником",
             AudioDuckingEngine.IsVoiceAppSource(s, "Discord"), "Discord.exe");
         s.MicrophoneWithSources = true;
         failures += Check("33. Mode: микрофон вместе с источниками не отменяет Discord как источник",
@@ -678,7 +678,7 @@ internal static class Program
         var s = store.Current;
         var saved = s.FindProfile("Игровые цели (2)");
         failures += Check("59. v4 → v5: обычный список активен, игровой сохранён без конфликта имён",
-            s.SettingsVersion == 6 && s.Profile == "Работа" && s.Targets is [{ Process: "Spotify", LevelPercent: 15 }] &&
+            s.SettingsVersion == 7 && s.Profile == "Работа" && s.Targets is [{ Process: "Spotify", LevelPercent: 15 }] &&
             s.FindProfile("Игровые цели")?.HoldMs == 456 && saved is { HoldMs: 1234, Sources: null, AutoProcess: "" } &&
             saved.Targets is [{ Process: "cs2", LevelPercent: 60 }, { Process: "game*", Enabled: false }], "без слияния");
         failures += Check("60. Устаревший хоткей удалён, порядок других действий сохранён",
@@ -729,7 +729,7 @@ internal static class Program
         store.Save();
         s = Load().Current;
         failures += Check("67. v5 → v6: панель профилей остаётся включённой",
-            s.SettingsVersion == 6 && s.ShowProfiles && s.Profile == "Работа", "опция сохранена");
+            s.SettingsVersion == 7 && s.ShowProfiles && s.Profile == "Работа", "опция сохранена");
         store = Load("""{"SettingsVersion":6,"ShowProfiles":false,"Targets":[]}""");
         store.Save();
         s = Load().Current;
@@ -764,7 +764,9 @@ internal static class Program
             failures += Check("38. Loc: перевод, запасной вариант и русский", en && ru, "en " + en + ", ru " + ru);
 
             var keys = new[] { "Лента", "Приложения", "Горячие клавиши", "Вернуть громкость", "Открыть лог",
-                               "Пауза / продолжить", "Приглушить на 10 секунд", "Открыть DuckTape", "Выход" };
+                               "Пауза / продолжить", "Приглушить", "Открыть DuckTape", "Открыть / скрыть окно", "Выход",
+                               "Приглушить сейчас", "Только микрофон", "Пауза", "на", "до отмены", "DuckTape вкл/выкл",
+                               "Сбросить ручные изменения", "Приглушить по кнопке на" };
             var missing = string.Join(", ", Loc.MissingTranslations(keys));
             failures += Check("39. Loc: ключевые строки переведены", missing.Length == 0,
                 missing.Length == 0 ? keys.Length + " строк" : "нет: " + missing);
@@ -830,7 +832,7 @@ internal static class Program
     {
         var failures = 0;
 
-        // Старый settings.json: одно поле Action. После загрузки — список Actions, а Action не пишется.
+        // Старый settings.json: одно поле Action. После загрузки используется список Actions, а Action не пишется.
         const string legacy = "{\"SettingsVersion\":2,\"Hotkeys\":[{\"Gesture\":\"Ctrl+Alt+D\",\"Action\":1,\"Enabled\":true},{\"Gesture\":\"Ctrl+Alt+M\",\"Actions\":[0,3]}]}";
         var loaded = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(legacy)!;
         var migrated = AppSettings.MigrateHotkeys(loaded.Hotkeys);
@@ -858,6 +860,74 @@ internal static class Program
         failures += Check("46. Hotkey: дубликат и клавиша без модификатора помечаются на своей привязке",
             !errors.ContainsKey(a1) && errors.ContainsKey(a2) && errors.ContainsKey(a3) && !errors.ContainsKey(a4),
             "ошибок " + errors.Count);
+
+        var actions = Enum.GetValues<HotkeyAction>();
+        var unique = actions.Distinct().Count() == actions.Length && !Enum.IsDefined((HotkeyAction)5);
+        var expected = new[]
+        {
+            HotkeyAction.ToggleEnabled, HotkeyAction.NextProfile, HotkeyAction.Profile,
+            HotkeyAction.ProfileGames, HotkeyAction.ProfileWork, HotkeyAction.ProfileNight,
+            HotkeyAction.ToggleVolumeLimit, HotkeyAction.MicrophoneOnly,
+            HotkeyAction.DuckLevelDown, HotkeyAction.DuckLevelUp, HotkeyAction.HideWindow,
+            HotkeyAction.Pause, HotkeyAction.Pause5Minutes, HotkeyAction.Pause15Minutes, HotkeyAction.Pause30Minutes,
+            HotkeyAction.ResetManualVolume, HotkeyAction.ToggleLevelDisplay, HotkeyAction.ToggleWindow
+        }.All(Enum.IsDefined);
+        var defaults = new AppSettings();
+        var low = new AppSettings { ManualDuckSeconds = -5 };
+        low.Normalize();
+        var high = new AppSettings { ManualDuckSeconds = 9999 };
+        high.Normalize();
+        var copied = new AppSettings { ManualDuckSeconds = 25 }.Clone();
+        var manualOk = defaults.ManualDuckSeconds == 0 && low.ManualDuckSeconds == 0 && high.ManualDuckSeconds == 600 &&
+                       copied.ManualDuckSeconds == 25 && copied.Normalize() == 0;
+        failures += Check("84. Hotkey: новые действия и длительность ручного приглушения",
+            unique && expected && manualOk, "действий " + actions.Length + ", длительность " + copied.ManualDuckSeconds + " с");
+
+        bool pauseOk, forceOk;
+        var pauseStore = new SettingsStore();
+        using (var pauseEngine = new AudioDuckingEngine(pauseStore))
+        {
+            var initiallyRunning = !pauseEngine.Paused;
+            pauseEngine.PauseFor(TimeSpan.FromHours(1));
+            var timed = pauseEngine.Paused;
+            pauseEngine.SetPaused(false);
+            pauseEngine.PauseFor(TimeSpan.FromHours(1));
+            pauseEngine.TogglePaused(); // ручная пауза снимает отложенный возврат
+            pauseOk = initiallyRunning && timed && !pauseEngine.Paused;
+            forceOk = !pauseEngine.ForceDucked;
+            pauseEngine.ForceDuckIndefinitely();
+            forceOk &= pauseEngine.ForceDucked;
+            pauseEngine.RestoreNow(); // ручной возврат громкости снимает приглушение без таймера
+            forceOk &= !pauseEngine.ForceDucked;
+        }
+        failures += Check("85. Пауза на время и приглушение без таймера: включаются и снимаются вручную", pauseOk && forceOk,
+            pauseOk && forceOk ? "таймер снят, приглушение до отмены снято" : "состояние паузы или приглушения неверно");
+
+        // Старые отдельные профили и пауза на время переводятся в общие действия с параметром;
+        // значения ограничиваются, копия независима.
+        var legacyHotkeys = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(
+            "{\"SettingsVersion\":6,\"Hotkeys\":[{\"Gesture\":\"Ctrl+Alt+1\",\"Actions\":[8,16]},{\"Gesture\":\"Ctrl+Alt+2\",\"Actions\":[9,17]},{\"Gesture\":\"Ctrl+Alt+3\",\"Actions\":[10,18]},{\"Gesture\":\"Ctrl+Alt+4\",\"Actions\":[3,15]}]}")!;
+        AppSettings.MigrateHotkeys(legacyHotkeys.Hotkeys);
+        var migratedOk = legacyHotkeys.Hotkeys.Count == 4
+                         && legacyHotkeys.Hotkeys[0].Actions.SequenceEqual(new[] { HotkeyAction.Profile, HotkeyAction.Pause })
+                         && legacyHotkeys.Hotkeys[0].ProfileName == "Игры" && legacyHotkeys.Hotkeys[0].PauseMinutes == 5
+                         && legacyHotkeys.Hotkeys[1].ProfileName == "Работа" && legacyHotkeys.Hotkeys[1].PauseMinutes == 15
+                         && legacyHotkeys.Hotkeys[2].ProfileName == "Ночь" && legacyHotkeys.Hotkeys[2].PauseMinutes == 30
+                         && legacyHotkeys.Hotkeys[3].Actions.SequenceEqual(new[] { HotkeyAction.ToggleWindow });
+        var custom = new HotkeyBinding
+        {
+            Gesture = "Ctrl+Alt+4", Actions = new List<HotkeyAction> { HotkeyAction.ForceDuck, HotkeyAction.DuckLevelDown, HotkeyAction.Profile },
+            ForceDuckSeconds = 9999, PauseMinutes = 0, DuckDownPercent = 0, DuckUpPercent = 200, ProfileName = "  Ночь  "
+        };
+        custom.Normalize();
+        var customCopy = custom.Clone();
+        customCopy.ForceDuckSeconds = 15;
+        customCopy.ProfileName = "Работа";
+        var customOk = custom.ForceDuckSeconds == 600 && custom.PauseMinutes == 1 && custom.DuckDownPercent == 1
+                       && custom.DuckUpPercent == 100 && custom.ProfileName == "Ночь"
+                       && customCopy.ForceDuckSeconds == 15 && customCopy.ProfileName == "Работа" && custom.ProfileName == "Ночь";
+        failures += Check("86. Hotkey: старые профили, пауза и действия окна переводятся в параметры и общий переключатель, значения ограничиваются",
+            migratedOk && customOk, "профиль " + legacyHotkeys.Hotkeys[0].ProfileName + ", пауза " + legacyHotkeys.Hotkeys[0].PauseMinutes + " мин, окно " + string.Join("/", legacyHotkeys.Hotkeys[3].Actions) + ", копия независима");
         return failures;
     }
 
@@ -878,7 +948,7 @@ internal static class Program
         }
         var instant = FirstFire(0);
         var legacy = FirstFire(1200);
-        failures += Check("47. VoiceGate: без задержки первой фразы музыка уходит сразу, с 1,2 с — через секунду",
+        failures += Check("47. VoiceGate: без задержки первой фразы музыка уходит сразу, а с 1,2 с через секунду",
             instant is >= 0 and <= 150 && legacy >= 1150, "0 мс → " + instant + " мс, 1200 мс → " + legacy + " мс");
 
         var est = VoiceGate.FirstReactionMs(20, 15, 0) == 105
@@ -983,8 +1053,8 @@ internal static class Program
             "встроенный " + builtInClean + "/" + builtInModified + ", применён " + applied + ", изменён " + scenarioModified +
             ", без приложений " + plainHasNoApps + ", авто " + d1.Action + "/" + d2.Action + "/" + d3.Action + "/" + d4.Action + "/" + d5.Action + "/" + d6.Action);
 
-        // Калибровка: тишина ~1% и голос ~14% дают порог между ними (как стандартные 4%), тихий голос —
-        // низкий порог; голос на уровне шума и пустой замер — отказ без смены порога.
+        // Калибровка: тишина ~1% и голос ~14% дают порог между ними (как стандартные 4%), для тихого голоса
+        // получается низкий порог; голос на уровне шума и пустой замер дают отказ без смены порога.
         var silenceSamples = Enumerable.Range(0, 50).Select(i => 0.004 + (i % 5) * 0.0015).ToList();
         var voiceSamples = Enumerable.Range(0, 50).Select(i => i % 4 == 0 ? 0.02 : 0.12 + (i % 3) * 0.02).ToList();
         var quietVoice = Enumerable.Range(0, 50).Select(i => i % 4 == 0 ? 0.005 : 0.05).ToList();
@@ -1023,7 +1093,7 @@ internal static class Program
     {
         var failures = 0;
 
-        // Предел — только верхняя граница: выключенный не ограничивает, включённый берёт общий
+        // Предел задаёт только верхнюю границу: выключенный не ограничивает, включённый берёт общий
         // уровень, свой предел цели важнее общего, а громкость ниже предела не поднимается.
         var off = new AppSettings { VolumeLimitEnabled = false, VolumeLimitPercent = 60 };
         var shared = new AppSettings { VolumeLimitEnabled = true, VolumeLimitPercent = 80 };

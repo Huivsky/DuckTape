@@ -1,4 +1,4 @@
-﻿// DuckTape — осциллограмма уровня для карточек Ленты.
+﻿// DuckTape: осциллограмма уровня для карточек Ленты.
 using System;
 using System.Windows;
 using System.Windows.Input;
@@ -7,9 +7,9 @@ using System.Windows.Media;
 namespace DuckTape.Ui;
 
 /// <summary>
-/// Прокручивающаяся осциллограмма: история реальных пиков, зеркально от средней линии — так звук
-/// привыкли видеть в плеерах и редакторах. Новые значения появляются справа, один столбик — 50 мс.
-/// <see cref="Threshold"/> рисует пунктир порога (столбики ниже него тусклые), <see cref="Ceiling"/> — пунктир
+/// Прокручивающаяся осциллограмма: история реальных пиков, зеркально от средней линии, так звук
+/// привыкли видеть в плеерах и редакторах. Новые значения появляются справа, один столбик соответствует 50 мс.
+/// <see cref="Threshold"/> рисует пунктир порога (столбики ниже него тусклые), <see cref="Ceiling"/> рисует пунктир
 /// потолка громкости (часть столбика выше него тусклая). С <see cref="ThresholdDraggable"/> пунктир порога
 /// можно тянуть мышью: контрол только сообщает значение (<see cref="ThresholdDragged"/>), а новый порог ставит владелец.
 /// </summary>
@@ -50,7 +50,7 @@ public sealed class WaveformView : FrameworkElement
         set { _accent = value; BuildBrushes(); InvalidateVisual(); }
     }
 
-    /// <summary>Порог в шкале отображения (0..1, см. <see cref="Scale"/>) или NaN — без порога.</summary>
+    /// <summary>Порог в шкале отображения (0..1, см. <see cref="Scale"/>) или NaN, если порога нет.</summary>
     public double Threshold
     {
         get => _threshold;
@@ -63,7 +63,7 @@ public sealed class WaveformView : FrameworkElement
     /// <summary>Пользователь тянет пунктир: значение в шкале отображения (0..1) и признак «отпустил».</summary>
     public event Action<double, bool>? ThresholdDragged;
 
-    /// <summary>Потолок громкости в шкале отображения (0..1) или NaN — без потолка.</summary>
+    /// <summary>Потолок громкости в шкале отображения (0..1) или NaN, если потолка нет.</summary>
     public double Ceiling
     {
         get => _ceiling;
@@ -92,7 +92,7 @@ public sealed class WaveformView : FrameworkElement
         }
         else if (elapsed < SlotMs)
         {
-            if (v > _ring[_head]) _ring[_head] = v; // тот же слот — держим максимум
+            if (v > _ring[_head]) _ring[_head] = v; // тот же слот, держим максимум
         }
         else
         {
@@ -101,7 +101,7 @@ public sealed class WaveformView : FrameworkElement
             for (var i = 1; i <= slots; i++)
             {
                 _head = (_head + 1) % _ring.Length;
-                _ring[_head] = prev + (v - prev) * i / slots; // пропущенные слоты — плавный переход
+                _ring[_head] = prev + (v - prev) * i / slots; // пропущенные слоты заполняем плавно
             }
             _slotStart = _slotStart.AddMilliseconds(slots * SlotMs);
         }
@@ -143,7 +143,7 @@ public sealed class WaveformView : FrameworkElement
             var rect = new Rect(x0 + i * period, mid - bh / 2, BarWidth, bh);
             if (hasCeiling && v > _ceiling)
             {
-                // то, что выше потолка, срезано приглушением — рисуется тускло
+                // то, что выше потолка, срезано приглушением и рисуется тускло
                 dc.DrawRoundedRectangle(_dim, null, rect, 1.5, 1.5);
                 var ch = Math.Max(2, _ceiling * half * 2);
                 dc.DrawRoundedRectangle(_bright, null, new Rect(rect.X, mid - ch / 2, BarWidth, ch), 1.5, 1.5);

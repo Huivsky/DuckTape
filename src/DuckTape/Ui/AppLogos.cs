@@ -22,9 +22,9 @@ using System.Windows.Media;
 namespace DuckTape.Ui;
 
 /// <summary>
-/// Вшитые векторные логотипы популярных приложений (Simple Icons, CC0 1.0) — запасной вариант,
-/// если приложения нет на этом компьютере. Сами логотипы — товарные знаки правообладателей и
-/// используются только чтобы пользователь узнал приложение. Данные — в <c>AppLogos.g.cs</c>.
+/// Вшитые векторные логотипы популярных приложений (Simple Icons, CC0 1.0) служат запасным вариантом,
+/// если приложения нет на этом компьютере. Сами логотипы являются товарными знаками правообладателей и
+/// используются только чтобы пользователь узнал приложение. Данные находятся в <c>AppLogos.g.cs</c>.
 /// </summary>
 public static partial class AppLogos
 {
@@ -64,7 +64,7 @@ public static partial class AppLogos
         return Aliases.TryGetValue(key, out var alias) ? alias : key;
     }
 
-    /// <summary>Готовый логотип или <c>null</c>. Кисти и геометрия заморожены — их можно отдавать в любой поток.</summary>
+    /// <summary>Готовый логотип или <c>null</c>. Кисти и геометрия заморожены, поэтому их можно отдавать в любой поток.</summary>
     public static Logo? TryGet(string? process)
     {
         var key = KeyOf(process);

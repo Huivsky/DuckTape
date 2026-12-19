@@ -50,7 +50,6 @@ public partial class MainWindow : Window
     private readonly List<string> _autoAddQueue = new();
     private string _nowPlayingSignature = string.Empty;
     private string _tapeTargetsSignature = string.Empty;
-    private bool _mascotDucked;
     private DateTime _musicSubFlashUntil = DateTime.MinValue;
     private bool _echoSuggestionDismissed;
     private bool _disabledBannerWanted;
@@ -78,7 +77,7 @@ public partial class MainWindow : Window
         ApplySearchFilter(); // стартовый режим разделов: видна только первая карточка
         SourceWave.ThresholdDraggable = true;
         SourceWave.ThresholdDragged += SourceWave_ThresholdDragged;
-        // Окно ушло в фон или в трей посреди записи сочетания — запись отменяется, клавиши возвращаются.
+        // Окно ушло в фон или в трей посреди записи сочетания, поэтому запись отменяется, а клавиши возвращаются.
         Deactivated += (_, _) => StopHotkeyRecording(save: false);
 
         Loc.TranslateTree(this);
@@ -92,8 +91,9 @@ public partial class MainWindow : Window
         ApplyFixedWindowSize();
 
         Loaded += (_, _) => StartMascotIdle();
+        Closed += (_, _) => StopMascot();
         Closing += MainWindow_Closing;
-        IsVisibleChanged += (_, _) => UpdateEngineUiState();
+        IsVisibleChanged += MainWindow_IsVisibleChanged;
         StateChanged += MainWindow_StateChanged;
         SourceInitialized += MainWindow_SourceInitialized;
     }
@@ -107,7 +107,7 @@ public partial class MainWindow : Window
         {
             var s = _settingsStore.Current;
 
-            // Регуляторы, продублированные на «Ленте», в Quick setup и в «Настройках», — одним вызовом (BindMirrors).
+            // Регуляторы, продублированные на «Ленте», в Quick setup и в «Настройках», привязываются одним вызовом (BindMirrors).
             _mirror.Refresh(s);
             UpdateEchoBanner(_lastSnapshot);
 
@@ -147,6 +147,7 @@ public partial class MainWindow : Window
             RenderTapeTargets();
             RenderNowPlaying();
             ReloadSettingsPage();
+            OnMascotSettingsChanged();
         }
         finally
         {
@@ -159,7 +160,7 @@ public partial class MainWindow : Window
     /// <summary>Футер «Настроек»: версия, ссылка на changelog и кликабельный путь к файлу настроек.</summary>
     private void BuildFooter()
     {
-        var version = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.2.0";
+        var version = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.4.0";
         FooterText.Inlines.Clear();
         FooterText.Inlines.Add(new Run("DuckTape " + version + " · "));
 
@@ -265,7 +266,7 @@ public partial class MainWindow : Window
         if (PanelSensOut != null) PanelSensOut.Text = text;
     }
 
-    /// <summary>«до 20%» или «на 80% тише» — как выбрал пользователь в настройках.</summary>
+    /// <summary>Вариант «до 20%» или «на 80% тише» зависит от выбора пользователя в настройках.</summary>
     private string DuckLevelCaption(int level)
     {
         level = Math.Clamp(level, 0, 100);

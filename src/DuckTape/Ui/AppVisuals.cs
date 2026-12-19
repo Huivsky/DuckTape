@@ -67,7 +67,7 @@ public static class AppVisuals
 
     public static string DisplayName(string process)
     {
-        if (string.IsNullOrWhiteSpace(process)) return "—";
+        if (string.IsNullOrWhiteSpace(process)) return "?";
         if (Known.TryGetValue(process, out var k)) return k.Title;
 
         // Шаблон вроде *yandexmusic* или opera* должен показываться человеческим именем, если оно известно.
@@ -111,7 +111,7 @@ public static class AppVisuals
 
     // ─── Фоновый поиск иконок ─────────────────────────────────────────────
     // Порядок: exe запущенного процесса → установленный exe → вшитый логотип → плитка с буквой.
-    // Поиск идёт на отдельном STA-потоке (ярлыки и shell-иконки — COM), UI сразу получает
+    // Поиск идёт на отдельном STA-потоке (ярлыки и shell-иконки работают через COM), UI сразу получает
     // запасной вариант и обновляется, когда настоящая иконка найдена.
 
     private static readonly Dictionary<string, List<WeakReference<Border>>> Waiting = new(StringComparer.OrdinalIgnoreCase);

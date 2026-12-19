@@ -27,7 +27,7 @@ using DuckTape.Ui;
 namespace DuckTape;
 
 // Калибровка порога: 5 с тишины, 5 с голоса, затем порог ставится сам (ThresholdCalibration).
-// Замеры — пики источника из снимков движка (ApplySnapshot), так что аудио-поток не трогаем.
+// Замеры берутся из пиков источника в снимках движка (ApplySnapshot), так что аудио-поток не трогаем.
 public partial class MainWindow
 {
     private enum CalibrationPhase { None, Silence, Voice }
@@ -126,7 +126,7 @@ public partial class MainWindow
         SyncSettingsRows();
         CalibrationTitle.Text = string.Format(CultureInfo.InvariantCulture, Loc.T("Порог {0}% установлен"), result.ThresholdPercent);
         CalibrationText.Text = string.Format(CultureInfo.InvariantCulture,
-            Loc.T("Тишина до {0:0.#}%, голос около {1:0.#}%. Пунктир на графике — новый порог."),
+            Loc.T("Тишина до {0:0.#}%, голос около {1:0.#}%. Пунктир на графике показывает новый порог."),
             result.NoisePercent, result.VoicePercent);
     }
 

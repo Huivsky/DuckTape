@@ -40,7 +40,7 @@ public static class AutoStart
         }
     }
 
-    /// <summary>Возвращает false, если запись в реестр не удалась — интерфейс обязан сказать об этом пользователю.</summary>
+    /// <summary>Возвращает false, если запись в реестр не удалась, интерфейс обязан сказать об этом пользователю.</summary>
     public static bool Set(bool enabled)
     {
         try

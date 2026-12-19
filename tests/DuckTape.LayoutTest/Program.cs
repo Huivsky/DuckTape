@@ -360,7 +360,7 @@ internal static class Program
               Math.Abs(stLevel.Value - 37) < 0.001 &&
               levelOut.Text.Contains("37", StringComparison.Ordinal);
 
-        // Перетаскивание мышью даёт любое целое, а круглые 5 % притягивают к себе; Shift — без притяжения.
+        // Перетаскивание мышью даёт любое целое, а круглые 5 % притягивают к себе; Shift отключает притяжение.
         ok &= SliderMath.SnapLevel(37, fine: false) == 37 &&
               SliderMath.SnapLevel(37, fine: true) == 37 &&
               SliderMath.SnapLevel(24.6, fine: false) == 25 &&

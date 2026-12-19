@@ -23,7 +23,8 @@
                     CornerRadius="15,15,0,0" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
                 <Grid Margin="17,0">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Image Source="pack://application:,,,/Assets/DuckTape.ico" Width="24" Height="24" Margin="0,0,11,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" />
+                        <!-- Векторная иконка вместо масштабирования ICO: на 24 px и дробном DPI остаётся чёткой. -->
+                        <Image Source="{StaticResource AppIconImage}" Width="24" Height="24" Margin="0,0,11,0" VerticalAlignment="Center" />
                         <TextBlock Text="DuckTape" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
                         <TextBlock Text="Эта утка держит твою музыку потише" Foreground="{StaticResource TextDim}"
                                    FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" />
@@ -66,75 +67,149 @@
                             </CheckBox>
                         </StackPanel>
 
-                        <!-- mascot: янтарная утка в мультяшном стиле -->
-                        <Border DockPanel.Dock="Bottom" VerticalAlignment="Bottom" x:Name="MascotCard"
-                                Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="13" Padding="14">
-                            <StackPanel>
-                                <Grid Height="72" Margin="0,0,0,8" ClipToBounds="True">
-                                    <Canvas x:Name="MascotCanvas" Width="112" Height="68" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="2,0,0,0" RenderTransformOrigin="0.48,0.76">
+                        <!-- mascot: янтарная утка в мультяшном стиле; плашка состояния внутри карточки под водой -->
+                        <StackPanel DockPanel.Dock="Bottom" VerticalAlignment="Bottom">
+                            <Border x:Name="MascotCard"
+                                    Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="13" Padding="0"
+                                    Cursor="Hand" MouseMove="MascotCard_MouseMove" MouseLeave="MascotCard_MouseLeave" MouseLeftButtonDown="MascotCard_MouseLeftButtonDown">
+                                <Grid x:Name="MascotScene" Height="152" Background="Transparent" SizeChanged="MascotScene_SizeChanged">
+                                    <!-- вода доходит до нижней и боковых стенок рамки; сцена обрезается по скруглённым углам карточки -->
+                                    <Canvas x:Name="MascotCanvas" Width="112" Height="68" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="16,24,0,0" RenderTransformOrigin="0.48,0.76">
                                         <Canvas.RenderTransform>
                                             <TransformGroup>
+                                                <ScaleTransform x:Name="MascotHoverScale" ScaleX="1" ScaleY="1" />
+                                                <ScaleTransform x:Name="MascotPulse" ScaleX="1" ScaleY="1" />
                                                 <ScaleTransform x:Name="MascotBreath" ScaleX="1" ScaleY="1" />
+                                                <ScaleTransform x:Name="MascotSquash" ScaleX="1" ScaleY="1" />
+                                                <SkewTransform x:Name="MascotBodyLean" AngleX="0" AngleY="0" />
                                                 <RotateTransform x:Name="MascotTilt" />
+                                                <TranslateTransform x:Name="MascotLift" />
                                                 <TranslateTransform x:Name="MascotDuck" />
                                             </TransformGroup>
                                         </Canvas.RenderTransform>
-                                        <!-- мультяшная утка-игрушка: круглое тело, большая голова без шеи, крупный глаз -->
+                                        <!-- маскот: вариант A «Чистый контур»: более жирные обводки 1.8 px, один блик в глазу, спокойный румянец -->
                                         <!-- тело с задорно задранным хвостиком -->
-                                        <Path Fill="{StaticResource Amber}" Stroke="{StaticResource AmberBright}" StrokeThickness=".8" StrokeLineJoin="Round"
+                                        <Path Fill="{StaticResource Amber}" Stroke="{StaticResource AmberBright}" StrokeThickness="1.8" StrokeLineJoin="Round"
                                               Data="M10,42 C6,37 5,31 8,26 C13,31 18,33 23,33 C32,29 46,29 58,33 C72,37 80,45 78,54 C76,62 63,66 45,66 C27,66 13,62 9,54 C7,50 8,46 10,42 Z" />
                                         <!-- тень живота -->
-                                        <Path Fill="{StaticResource AmberDark}" Opacity=".45"
+                                        <Path Fill="{StaticResource AmberDark}" Opacity=".30"
                                               Data="M11,53 C20,60 34,62 47,62 C61,62 72,58 77,52 C76,61 64,66 45,66 C27,66 14,62 11,53 Z" />
-                                        <!-- крыло -->
-                                        <Path x:Name="MascotWing" Fill="{StaticResource AmberDark}" Stroke="{StaticResource AmberBright}" StrokeThickness=".8"
-                                              RenderTransformOrigin="0.82,0.28"
-                                              Data="M26,42 C33,36 47,36 55,42 C59,46 57,52 51,55 C43,59 31,57 25,52 C21,49 22,45 26,42 Z">
-                                            <Path.RenderTransform><RotateTransform x:Name="MascotWingRotate" /></Path.RenderTransform>
-                                        </Path>
-                                        <Path Stroke="{StaticResource AmberBright}" StrokeThickness="1.2" Opacity=".55" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                              Data="M31,49 C38,53 46,52 52,48 M33,45 C40,47 47,47 53,44" />
-                                        <!-- большая круглая голова сидит прямо на теле -->
-                                        <Ellipse Canvas.Left="55" Canvas.Top="4" Width="34" Height="33" Fill="{StaticResource Amber}" Stroke="{StaticResource AmberBright}" StrokeThickness=".8" />
-                                        <Ellipse Canvas.Left="61" Canvas.Top="8" Width="12" Height="7" Fill="{StaticResource AmberBright}" Opacity=".4" />
-                                        <!-- хохолок -->
-                                        <Path Stroke="{StaticResource AmberBright}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                              Data="M70,6 C68,2 71,0 73,3 M74,5 C75,1 79,1 78,5" />
-                                        <!-- улыбчивый клюв из двух частей -->
-                                        <Path Fill="#E86F2C" Stroke="#C9542A" StrokeThickness=".7" StrokeLineJoin="Round"
-                                              Data="M86,25 C94,26 100,26 102,27 C99,31 91,32 85,29 Z" />
-                                        <Path Fill="#FF9A3D" Stroke="#D9612E" StrokeThickness=".7" StrokeLineJoin="Round"
-                                              Data="M85,19 C92,15 101,16 104,20 C103,24 95,26 86,25 C87,23 87,21 85,19 Z" />
-                                        <!-- крупный глаз с двумя бликами; моргает -->
-                                        <Ellipse x:Name="MascotEye" Canvas.Left="73" Canvas.Top="10" Width="9" Height="11" Fill="#17202A" RenderTransformOrigin="0.5,0.5">
-                                            <Ellipse.RenderTransform><ScaleTransform x:Name="MascotEyeBlink" ScaleX="1" ScaleY="1" /></Ellipse.RenderTransform>
-                                        </Ellipse>
-                                        <Ellipse Canvas.Left="77" Canvas.Top="11.5" Width="3.4" Height="3.4" Fill="White" IsHitTestVisible="False" />
-                                        <Ellipse Canvas.Left="74.6" Canvas.Top="17" Width="1.6" Height="1.6" Fill="White" Opacity=".8" IsHitTestVisible="False" />
-                                        <!-- румянец -->
-                                        <Ellipse Canvas.Left="69" Canvas.Top="24" Width="8" Height="4.5" Fill="#FF8F5A" Opacity=".5" />
+                                        <!-- крыло и перья вращаются вместе вокруг корня крыла; отдельные оси для покоя, пружины и голоса -->
+                                        <Canvas Width="112" Height="68" RenderTransformOrigin="0.464,0.62">
+                                            <Canvas.RenderTransform>
+                                                <TransformGroup>
+                                                    <RotateTransform x:Name="MascotWingAudio" />
+                                                    <RotateTransform x:Name="MascotWingSpring" />
+                                                    <RotateTransform x:Name="MascotWingRotate" />
+                                                </TransformGroup>
+                                            </Canvas.RenderTransform>
+                                            <Path x:Name="MascotWing" Fill="{StaticResource AmberDark}" Stroke="{StaticResource AmberBright}" StrokeThickness="1.8"
+                                                  Data="M26,42 C33,36 47,36 55,42 C59,46 57,52 51,55 C43,59 31,57 25,52 C21,49 22,45 26,42 Z" />
+                                            <Path Stroke="{StaticResource AmberBright}" StrokeThickness="2.0" Opacity=".75" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                  Data="M31,49 C38,53 46,52 52,48 M33,45 C40,47 47,47 53,44" />
+                                        </Canvas>
+                                        <!-- голова на отдельной оси: наклоняется за курсором и выражает настроение -->
+                                        <Canvas x:Name="MascotHead" Width="112" Height="68" RenderTransformOrigin="0.56,0.55">
+                                            <Canvas.RenderTransform>
+                                                <TransformGroup>
+                                                    <RotateTransform x:Name="MascotHeadPose" />
+                                                    <RotateTransform x:Name="MascotHeadTilt" />
+                                                    <TranslateTransform x:Name="MascotHeadMove" />
+                                                </TransformGroup>
+                                            </Canvas.RenderTransform>
+                                            <!-- большая круглая голова сидит прямо на теле -->
+                                            <Ellipse Canvas.Left="54.5" Canvas.Top="3.5" Width="35" Height="34" Fill="{StaticResource Amber}" Stroke="{StaticResource AmberBright}" StrokeThickness="1.8" />
+                                            <Ellipse Canvas.Left="61" Canvas.Top="8" Width="12" Height="7" Fill="{StaticResource AmberBright}" Opacity=".28" />
+                                            <!-- хохолок -->
+                                            <Path x:Name="MascotCrest" Stroke="{StaticResource AmberBright}" StrokeThickness="3.0" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                  Data="M70,7 C68,3 71,1.5 73,4 M74,6 C75,2.5 79,2.5 78,6">
+                                                <Path.RenderTransform>
+                                                    <TransformGroup>
+                                                        <RotateTransform x:Name="MascotCrestAudio" CenterX="72" CenterY="6.7" />
+                                                        <RotateTransform x:Name="MascotCrestSpring" CenterX="72" CenterY="6.7" />
+                                                        <RotateTransform x:Name="MascotCrestRotate" CenterX="72" CenterY="6.7" />
+                                                    </TransformGroup>
+                                                </Path.RenderTransform>
+                                            </Path>
+                                            <!-- улыбчивый клюв из двух частей; нижняя часть открывается на голосе, зевке и улыбке -->
+                                            <!-- под клювом тёмная пасть: видна только когда нижняя часть открывается -->
+                                            <Path x:Name="MascotMouth" Fill="#7A2C1D" Data="M86,24 C92,24 98,25 101,26.5 C97,29 91,29.6 85.5,27 Z" />
+                                            <Path x:Name="MascotBeakLower" Fill="#E86F2C" Stroke="#C9542A" StrokeThickness="1.3" StrokeLineJoin="Round"
+                                                  Data="M86,25 C94,26 100,26 102,27 C99,31 91,32 85,29 Z">
+                                                <Path.RenderTransform>
+                                                    <TransformGroup>
+                                                        <RotateTransform x:Name="MascotBeakYawn" CenterX="85.7" CenterY="26.3" />
+                                                        <RotateTransform x:Name="MascotBeakOpen" CenterX="85.7" CenterY="26.3" />
+                                                    </TransformGroup>
+                                                </Path.RenderTransform>
+                                            </Path>
+                                            <Path x:Name="MascotBeakUpper" Fill="#FF9A3D" Stroke="#D9612E" StrokeThickness="1.3" StrokeLineJoin="Round"
+                                                  Data="M85,19 C92,15 101,16 104,20 C103,24 95,26 86,25 C87,23 87,21 85,19 Z">
+                                                <Path.RenderTransform>
+                                                    <RotateTransform x:Name="MascotBeakUpperOpen" CenterX="86" CenterY="24.5" />
+                                                </Path.RenderTransform>
+                                            </Path>
+                                            <!-- крупный глаз с одним бликом; моргает и смотрит за курсором; блик сжимается вместе с глазом -->
+                                            <Canvas Width="112" Height="68">
+                                                <Canvas.RenderTransform><TranslateTransform x:Name="MascotGaze" /></Canvas.RenderTransform>
+                                                <Canvas Width="112" Height="68" RenderTransformOrigin="0.692,0.228">
+                                                    <Canvas.RenderTransform><ScaleTransform x:Name="MascotEyeBlink" ScaleX="1" ScaleY="1" /></Canvas.RenderTransform>
+                                                    <Ellipse x:Name="MascotEye" Canvas.Left="72.8" Canvas.Top="9.8" Width="9.4" Height="11.4" Fill="#17202A" />
+                                                    <Ellipse x:Name="MascotEyeGlint" Canvas.Left="76.7" Canvas.Top="10.9" Width="4.4" Height="4.4" Fill="White" />
+                                                </Canvas>
+                                            </Canvas>
+                                            <!-- румянец -->
+                                            <Ellipse x:Name="MascotBlush" Canvas.Left="69" Canvas.Top="24" Width="8" Height="4.5" Fill="#FF8F5A" Opacity=".34" />
+                                            <!-- слезинка для состояния «нет устройства» -->
+                                            <Ellipse x:Name="MascotTear" Canvas.Left="75" Canvas.Top="21.5" Width="2.6" Height="3.8" Fill="{StaticResource WaterFoam}" Opacity="0">
+                                                <Ellipse.RenderTransform><TranslateTransform x:Name="MascotTearMove" /></Ellipse.RenderTransform>
+                                            </Ellipse>
+                                        </Canvas>
                                     </Canvas>
                                     <!-- всплеск появляется ровно в момент нырка -->
-                                    <Canvas x:Name="DiveSplash" Width="116" Height="66" HorizontalAlignment="Left" VerticalAlignment="Bottom" Opacity="0" IsHitTestVisible="False" RenderTransformOrigin="0.5,0.8">
+                                    <Canvas x:Name="DiveSplash" Width="116" Height="66" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="14,30,0,0" Opacity="0" IsHitTestVisible="False" RenderTransformOrigin="0.5,0.8">
                                         <Canvas.RenderTransform><ScaleTransform x:Name="DiveSplashScale" ScaleX=".7" ScaleY=".7" /></Canvas.RenderTransform>
-                                        <Path Stroke="#63C9DA" StrokeThickness="2" StrokeStartLineCap="Round" Data="M34,51 Q39,42 44,51 M67,51 Q73,40 79,50" />
-                                        <Ellipse Canvas.Left="46" Canvas.Top="43" Width="4" Height="7" Fill="#63C9DA" />
-                                        <Ellipse Canvas.Left="62" Canvas.Top="40" Width="3" Height="6" Fill="#63C9DA" />
+                                        <Path Stroke="{StaticResource WaterFoam}" StrokeThickness="2" StrokeStartLineCap="Round" Data="M34,51 Q39,42 44,51 M67,51 Q73,40 79,50" />
+                                        <Ellipse Canvas.Left="46" Canvas.Top="43" Width="4" Height="7" Fill="{StaticResource WaterFoam}" />
+                                        <Ellipse Canvas.Left="62" Canvas.Top="40" Width="3" Height="6" Fill="{StaticResource WaterFoam}" />
                                     </Canvas>
-                                    <!-- две независимые волны воды создают глубину -->
-                                    <Path VerticalAlignment="Bottom" Height="17" Stretch="None" Margin="-40,0,0,0" Fill="#1E4F63" Opacity=".88"
-                                          Data="M0,6 Q10,0 20,6 T40,6 T60,6 T80,6 T100,6 T120,6 T140,6 T160,6 T180,6 T200,6 T220,6 T240,6 V17 H0 Z">
-                                        <Path.RenderTransform><TranslateTransform x:Name="WaterShift" /></Path.RenderTransform>
+                                    <!-- две независимые волны: длина ленты и ширина пути считаются по ширине сцены, а базовый сдвиг держит запас слева; глубина воды доходит до низа карточки -->
+                                    <Grid x:Name="WaterClip" ClipToBounds="True">
+                                    <Path x:Name="WaterPath1" HorizontalAlignment="Left" VerticalAlignment="Top" Width="440" Height="73" Margin="0,79,0,0" Stretch="None" Fill="{StaticResource WaterDeep}" Opacity=".88"
+                                          Data="M0,6 Q10,0 20,6 T40,6 T60,6 T80,6 T100,6 T120,6 T140,6 T160,6 T180,6 T200,6 T220,6 T240,6 T260,6 T280,6 T300,6 T320,6 T340,6 T360,6 T380,6 T400,6 T420,6 T440,6 V73 H0 Z">
+                                        <Path.RenderTransform>
+                                            <TransformGroup>
+                                                <TranslateTransform x:Name="WaterShift" />
+                                                <TranslateTransform x:Name="WaterLift" />
+                                            </TransformGroup>
+                                        </Path.RenderTransform>
                                     </Path>
-                                    <Path VerticalAlignment="Bottom" Height="10" Stretch="None" Margin="-40,0,0,0" Fill="#2C7A8F" Opacity=".58"
-                                          Data="M0,4 Q8,0 16,4 T32,4 T48,4 T64,4 T80,4 T96,4 T112,4 T128,4 T144,4 T160,4 T176,4 T192,4 T208,4 T224,4 V10 H0 Z">
-                                        <Path.RenderTransform><TranslateTransform x:Name="WaterShift2" /></Path.RenderTransform>
+                                    <Path x:Name="WaterPath2" HorizontalAlignment="Left" VerticalAlignment="Top" Width="416" Height="26" Margin="0,86,0,0" Stretch="None" Fill="{StaticResource WaterSheen}" Opacity=".72"
+                                          Data="M0,4 Q8,0 16,4 T32,4 T48,4 T64,4 T80,4 T96,4 T112,4 T128,4 T144,4 T160,4 T176,4 T192,4 T208,4 T224,4 T240,4 T256,4 T272,4 T288,4 T304,4 T320,4 T336,4 T352,4 T368,4 T384,4 T400,4 T416,4 V26 H0 Z">
+                                        <Path.RenderTransform>
+                                            <TransformGroup>
+                                                <TranslateTransform x:Name="WaterShift2" />
+                                                <TranslateTransform x:Name="WaterLift2" />
+                                            </TransformGroup>
+                                        </Path.RenderTransform>
                                     </Path>
+                                    </Grid>
+                                    <!-- плашка состояния внутри основной рамки: под волнами, поверх глубины -->
+                                    <!-- пузырьки, капли и круги по воде рисуются поверх сцены -->
+                                    <Grid x:Name="MascotOverlayClip" ClipToBounds="True">
+                                        <Canvas x:Name="MascotOverlay" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsHitTestVisible="False" />
+                                    </Grid>
+                                    <Border x:Name="MascotInfoCard" VerticalAlignment="Bottom" HorizontalAlignment="Stretch"
+                                            Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource WaterMid}" BorderThickness="1"
+                                            CornerRadius="9" Padding="10,5" Margin="10,0,10,5" Opacity=".94">
+                                        <StackPanel>
+                                            <TextBlock x:Name="MascotTitle" Text="Утка слушает" FontSize="12" FontWeight="SemiBold" />
+                                            <TextBlock x:Name="MascotSub" Text="Discord найден · тихо" Style="{StaticResource Caption}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Border>
                                 </Grid>
-                                <TextBlock x:Name="MascotTitle" Text="Утка слушает" FontSize="12" FontWeight="SemiBold" />
-                                <TextBlock x:Name="MascotSub" Text="Discord найден · тихо" Style="{StaticResource Caption}" Margin="0,2,0,0" TextWrapping="Wrap" />
-                            </StackPanel>
-                        </Border>
+                            </Border>
+                        </StackPanel>
                     </DockPanel>
                 </Border>
 
@@ -235,7 +310,7 @@
                                             </Border.Background>
                                         </Border>
 
-                                        <!-- source: шапка и чипы сверху; осциллограмма с подписью прижата к низу — на одном уровне с карточкой целей -->
+                                        <!-- source: шапка и чипы сверху; осциллограмма с подписью прижата к низу, на одном уровне с карточкой целей -->
                                         <Border Grid.Column="0" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="12" MinWidth="300">
                                             <Grid>
                                                 <Grid.RowDefinitions>
@@ -258,9 +333,9 @@
                                                             Click="ChangeSource_Click" />
                                                 </Grid>
                                                 <WrapPanel x:Name="SourceChipsPanel" Grid.Row="1" Margin="0,10,0,0" />
-                                                <!-- осциллограмма: реальные пики голоса, пунктир — порог срабатывания -->
+                                                <!-- осциллограмма: реальные пики голоса, пунктир обозначает порог срабатывания -->
                                                 <ui:WaveformView x:Name="SourceWave" Grid.Row="3" Height="80" Margin="0,12,0,8" Accent="#FFC867"
-                                                                 ToolTip="Пики голоса за последние секунды. Пунктир — порог: когда голос выше него, цели приглушаются. Пунктир можно тянуть мышью." />
+                                                                 ToolTip="Пики голоса за последние секунды. Пунктир обозначает порог: когда голос выше него, цели приглушаются. Пунктир можно тянуть мышью." />
                                                 <Border Grid.Row="4" Height="1" Background="{StaticResource Line}" Margin="0,0,0,8" />
                                                 <Grid Grid.Row="5">
                                                     <TextBlock Text="Сигнал" Style="{StaticResource Caption}" HorizontalAlignment="Left" />
@@ -297,7 +372,7 @@
                                                     <Grid Height="92" Margin="0,6,0,2">
                                                         <Slider x:Name="DuckFaderSlider" Orientation="Vertical" Minimum="0" Maximum="100" Value="20"
                                                                 SmallChange="1" LargeChange="5" TickFrequency="5" IsSnapToTickEnabled="False" IsMoveToPointEnabled="True"
-                                                                ToolTip="Любое значение; круглые притягиваются · Shift — без притяжения"
+                                                                ToolTip="Любое значение; круглые притягиваются · Shift отключает притяжение"
                                                                 HorizontalAlignment="Center" Height="88" ValueChanged="DuckFader_ValueChanged" />
                                                     </Grid>
                                                     <TextBlock x:Name="DuckFaderLabel" Text="20%" FontSize="14" FontWeight="Bold" Foreground="{StaticResource Amber}" HorizontalAlignment="Center" RenderTransformOrigin="0.5,0.5">
@@ -330,9 +405,9 @@
                                                         <Button Content="Список" Style="{StaticResource GhostButton}" Padding="8,5" Click="GotoApps_Click" Margin="8,0,0,0" />
                                                     </StackPanel>
                                                 </Grid>
-                                                <!-- осциллограмма: реальные пики целей; при приглушении пунктир — до какой громкости их убавили -->
+                                                <!-- осциллограмма: реальные пики целей; при приглушении пунктир показывает, до какой громкости их убавили -->
                                                 <ui:WaveformView x:Name="TargetWave" Grid.Row="2" Height="80" Margin="0,12,0,8" Accent="#5AD38F"
-                                                                 ToolTip="Пики целей за последние секунды. Пунктир во время приглушения — до какой громкости они убавлены" />
+                                                                 ToolTip="Пики целей за последние секунды. Пунктир во время приглушения показывает, до какой громкости они убавлены" />
                                                 <Border Grid.Row="3" Height="1" Background="{StaticResource Line}" Margin="0,0,0,8" />
                                                 <Grid Grid.Row="4">
                                                     <TextBlock Text="Громкость" Style="{StaticResource Caption}" HorizontalAlignment="Left" />
@@ -389,8 +464,8 @@
                                 <Border Style="{StaticResource Card}" Margin="0,0,0,14">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconHeadphones}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Что становится тише" Style="{StaticResource SectionTitle}" /></StackPanel>
-                                        <TextBlock Text="Можно задать свой уровень для приложения. По умолчанию — общий duck level." Style="{StaticResource Caption}" Margin="0,2,0,2" />
-                                        <TextBlock Text="Имя без * совпадает точно. * заменяет любой кусок: opera* поймает opera_gx, *browser* — любой Browser." Style="{StaticResource Caption}" Foreground="{StaticResource Amber}" Margin="0,0,0,10" TextWrapping="Wrap" />
+                                        <TextBlock Text="Можно задать свой уровень для приложения. По умолчанию используется общий duck level." Style="{StaticResource Caption}" Margin="0,2,0,2" />
+                                        <TextBlock Text="Имя без * совпадает точно. * заменяет любой кусок: opera* поймает opera_gx, *browser* поймает любой Browser." Style="{StaticResource Caption}" Foreground="{StaticResource Amber}" Margin="0,0,0,10" TextWrapping="Wrap" />
                                         <ItemsControl x:Name="AppListBox" />
                                         <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
                                             <Button Style="{StaticResource PrimaryButton}" Click="AddTarget_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconPlus}" Fill="{StaticResource Bg}" Stretch="Uniform" Width="12" Height="12" Margin="0,0,7,0" /><TextBlock Text="Добавить приложение" Foreground="{StaticResource Bg}" FontWeight="Bold" FontSize="12" /></StackPanel></Button>
@@ -451,14 +526,14 @@
                                             <Grid>
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="154" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                                 <TextBlock Text="Насколько тише" Foreground="{StaticResource TextSoft}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                                <Slider x:Name="StLevel" Grid.Column="1" Minimum="0" Maximum="100" Value="20" VerticalAlignment="Center" Margin="12,0" SmallChange="1" LargeChange="5" TickFrequency="5" IsSnapToTickEnabled="False" IsMoveToPointEnabled="True" ToolTip="Любое значение; круглые притягиваются · Shift — без притяжения" ValueChanged="DuckFader_ValueChanged" />
+                                                <Slider x:Name="StLevel" Grid.Column="1" Minimum="0" Maximum="100" Value="20" VerticalAlignment="Center" Margin="12,0" SmallChange="1" LargeChange="5" TickFrequency="5" IsSnapToTickEnabled="False" IsMoveToPointEnabled="True" ToolTip="Любое значение; круглые притягиваются · Shift отключает притяжение" ValueChanged="DuckFader_ValueChanged" />
                                                 <StackPanel Grid.Column="2" Orientation="Horizontal">
     <TextBox x:Name="LevelInput" Width="64" TextAlignment="Right" ToolTip="Насколько тише" TextChanged="LevelInput_TextChanged" />
     <TextBlock Text="%" Margin="5,0" VerticalAlignment="Center" />
     <Button x:Name="LevelReset" Content="↺" Style="{StaticResource IconButton}" ToolTip="Сбросить к умолчанию" Click="LevelReset_Click" />
 </StackPanel>
                                             </Grid>
-                                            <TextBlock Text="Громкость целей во время разговора. 20% — слышно, что играет, но не мешает." Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                                            <TextBlock Text="Громкость целей во время разговора. При 20% слышно, что играет, но это не мешает." Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" />
                                             <StackPanel x:Name="MuteRows" Margin="0,4,0,0" />
 
                                             <Grid Margin="0,12,0,0">
@@ -509,10 +584,10 @@
                                         <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconActivity}" /><TextBlock Text="Распознавание голоса" Style="{StaticResource SectionTitle}" /></StackPanel>
                                         <StackPanel Margin="0,12,0,0">
                                             <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Margin="0,0,12,0"><TextBlock Text="Учитывать микрофон вместе с источниками" FontSize="12" TextWrapping="Wrap" /><TextBlock Text="К сигналу из приложений голосового чата добавляется ваш микрофон" Style="{StaticResource Caption}" TextWrapping="Wrap" /></StackPanel><CheckBox x:Name="StMicrophoneMode" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Checked="Mode_Changed" Unchecked="Mode_Changed" /></Grid>
-                                            <Grid x:Name="MicOnlyRow" Margin="0,10,0,0" Visibility="Collapsed"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Margin="0,0,12,0"><TextBlock Text="Приглушать только по моему микрофону" FontSize="12" TextWrapping="Wrap" /><TextBlock Text="Не учитывать звук из приложений — только микрофон" Style="{StaticResource Caption}" TextWrapping="Wrap" /></StackPanel><CheckBox x:Name="StMicrophoneOnly" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Checked="Mode_Changed" Unchecked="Mode_Changed" /></Grid>
+                                            <Grid x:Name="MicOnlyRow" Margin="0,10,0,0" Visibility="Collapsed"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Margin="0,0,12,0"><TextBlock Text="Приглушать только по моему микрофону" FontSize="12" TextWrapping="Wrap" /><TextBlock Text="Не учитывать звук из приложений, только микрофон" Style="{StaticResource Caption}" TextWrapping="Wrap" /></StackPanel><CheckBox x:Name="StMicrophoneOnly" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" Checked="Mode_Changed" Unchecked="Mode_Changed" /></Grid>
                                             <Border Height="1" Background="{StaticResource Line}" Margin="0,10" />
                                             <Border Background="{StaticResource AmberSoft}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="9" Padding="12,8" Margin="0,0,0,6">
-                                                <TextBlock x:Name="FirstReactionText" Text="Первая реакция на голос — примерно 150 мс." Foreground="{StaticResource AmberBright}" FontSize="12" TextWrapping="Wrap" />
+                                                <TextBlock x:Name="FirstReactionText" Text="Первая реакция на голос: примерно 150 мс." Foreground="{StaticResource AmberBright}" FontSize="12" TextWrapping="Wrap" />
                                             </Border>
                                             <StackPanel x:Name="VoiceRows" />
                                             <Expander x:Name="AdvancedVoice" Margin="0,12,0,0" Foreground="{StaticResource Amber}">
@@ -555,7 +630,7 @@
                                                 <Button Style="{StaticResource GhostButton}" Margin="0,0,8,4" Click="AddHotkey_Click">
                                                     <StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconPlus}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="11" Height="11" Margin="0,0,7,0" /><TextBlock Text="Добавить горячую клавишу" /></StackPanel>
                                                 </Button>
-                                                <Button x:Name="AddDefaultHotkeysButton" Style="{StaticResource GhostButton}" Margin="0,0,0,4" Click="AddDefaultHotkeys_Click" ToolTip="Ctrl+Alt+P — пауза, Ctrl+Alt+D — тише на 10 секунд. Уже назначенные клавиши не меняются.">
+                                                <Button x:Name="AddDefaultHotkeysButton" Style="{StaticResource GhostButton}" Margin="0,0,0,4" Click="AddDefaultHotkeys_Click" ToolTip="Ctrl+Alt+P ставит паузу, Ctrl+Alt+D приглушает сейчас. Уже назначенные клавиши не меняются.">
                                                     <StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconKeyboard}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="13" Height="13" Margin="0,0,7,0" /><TextBlock Text="Добавить стандартные" /></StackPanel>
                                                 </Button>
                                             </WrapPanel>
@@ -600,7 +675,7 @@
                                         <StackPanel x:Name="DiagBody" Margin="0,12,0,0">
                                             <Border Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="9" Padding="12,10">
                                                 <StackPanel>
-                                                    <TextBlock x:Name="DeviceLabel" Text="Устройство: —" Foreground="{StaticResource TextSoft}" FontFamily="Consolas" FontSize="11" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock x:Name="DeviceLabel" Text="Устройство: не выбрано" Foreground="{StaticResource TextSoft}" FontFamily="Consolas" FontSize="11" TextTrimming="CharacterEllipsis" />
                                                     <ItemsControl x:Name="DiagList" Margin="0,4,0,0" />
                                                 </StackPanel>
                                             </Border>
@@ -617,7 +692,7 @@
                                     <StackPanel>
                                         <Button Content="Назад" Click="BackToSection_Click" HorizontalAlignment="Left" Style="{StaticResource GhostButton}" Margin="0,0,0,10" />
                                         <TextBlock Text="Профили" FontSize="13" FontWeight="SemiBold" />
-                                        <TextBlock Text="Профиль заменяет параметры приглушения, распознавания и возврата. Сценарий — профиль, который ещё помнит источники и цели и может включаться сам, пока запущено нужное приложение. Встроенные «Игры», «Работа», «Ночь» можно изменить кнопкой «Сохранить» или удалить; переименовывать можно только свои профили. Профили переносятся файлом." Style="{StaticResource Caption}" Margin="0,2,0,8" TextWrapping="Wrap" />
+                                        <TextBlock Text="Профиль заменяет параметры приглушения, распознавания и возврата. Сценарий представляет собой профиль, который ещё помнит источники и цели и может включаться сам, пока запущено нужное приложение. Встроенные «Игры», «Работа», «Ночь» можно изменить кнопкой «Сохранить» или удалить; переименовывать можно только свои профили. Профили переносятся файлом." Style="{StaticResource Caption}" Margin="0,2,0,8" TextWrapping="Wrap" />
                                         <WrapPanel x:Name="ProfilesPanel" Margin="0,0,0,4" />
                                         <Grid Margin="0,4,0,0">
                                             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
@@ -664,8 +739,8 @@
                                           Stretch="Uniform" Width="11" Height="11" Margin="10,0,0,0" VerticalAlignment="Center" />
                                 </Grid>
                             </Button>
-                            <TextBlock x:Name="ProfileDirty" Grid.Column="2" Foreground="{StaticResource Amber}" FontSize="12" VerticalAlignment="Center" Margin="12,0,14,0" Visibility="Collapsed" />
-                            <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="ProfileDirty" Grid.Column="2" Foreground="{StaticResource Amber}" FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" Visibility="Collapsed" />
+                            <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
                                 <Button x:Name="ProfileSave" Content="Сохранить" Style="{StaticResource PrimaryButton}" Click="ProfileSave_Click" />
                                 <Button x:Name="ProfileCopy" Content="Сохранить как…" Style="{StaticResource GhostButton}" Margin="8,0" Click="ManageProfiles_Click" />
                                 <Button x:Name="ProfileManage" Content="Управление" Style="{StaticResource GhostButton}" Click="ManageProfiles_Click" />
@@ -688,7 +763,7 @@
                                 <Border Style="{StaticResource Card}" Margin="0,0,0,12">
                                     <StackPanel>
                                         <TextBlock Text="Чувствительность к голосу" Style="{StaticResource SectionTitle}" />
-                                        <TextBlock Text="Порог — пунктир на графике голоса. Тихая речь часто не доходит до 20% — тогда снизь порог." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,3,0,8" />
+                                        <TextBlock Text="Порог задаётся пунктиром на графике голоса. Тихая речь часто не доходит до 20%, тогда снизьте порог." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,3,0,8" />
                                         <Slider x:Name="PanelSens" Minimum="1" Maximum="50" Value="4" SmallChange="1" LargeChange="5" TickFrequency="1" IsSnapToTickEnabled="True" IsMoveToPointEnabled="True" ToolTip="Порог срабатывания, а не громкость приглушения." ValueChanged="Sens_ValueChanged" />
                                         <TextBlock x:Name="PanelSensOut" Text="Обычная" Foreground="{StaticResource Amber}" FontWeight="SemiBold" HorizontalAlignment="Right" />
                                         <!-- калибровка порога (MainWindow.Calibration.cs): 5 с тишины, 5 с голоса -->
@@ -712,7 +787,7 @@
                                     <StackPanel>
                                         <TextBlock Text="Насколько тише" Style="{StaticResource SectionTitle}" />
                                         <TextBlock Text="Громкость целей во время разговора." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,3,0,8" />
-                                        <Slider x:Name="PanelLevel" Minimum="0" Maximum="100" Margin="0,8" SmallChange="1" LargeChange="5" TickFrequency="5" IsSnapToTickEnabled="False" IsMoveToPointEnabled="True" ToolTip="Любое значение; круглые притягиваются · Shift — без притяжения" ValueChanged="DuckFader_ValueChanged" />
+                                        <Slider x:Name="PanelLevel" Minimum="0" Maximum="100" Margin="0,8" SmallChange="1" LargeChange="5" TickFrequency="5" IsSnapToTickEnabled="False" IsMoveToPointEnabled="True" ToolTip="Любое значение; круглые притягиваются · Shift отключает притяжение" ValueChanged="DuckFader_ValueChanged" />
                                         <TextBlock x:Name="PanelLevelOut" HorizontalAlignment="Right" Foreground="{StaticResource Amber}" FontWeight="SemiBold" />
                                     </StackPanel>
                                 </Border>

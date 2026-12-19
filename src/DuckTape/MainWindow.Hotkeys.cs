@@ -49,13 +49,32 @@ public partial class MainWindow
         BeginAnimation(OpacityProperty, fade);
     }
 
-    private static string HotkeyActionName(HotkeyAction action) => action switch
+    /// <summary>Открыть окно по горячей клавише или скрыть его, если оно уже открыто.</summary>
+    public void ToggleFromExternal()
+    {
+        if (IsVisible && WindowState != WindowState.Minimized)
+            Hide();
+        else
+            ShowFromExternal();
+    }
+
+    private string HotkeyActionName(HotkeyAction action) => action switch
     {
         HotkeyAction.TogglePause => Loc.T("Пауза / продолжить"),
-        HotkeyAction.ForceDuck => Loc.T("Приглушить на 10 секунд"),
+        HotkeyAction.ForceDuck => Loc.T("Приглушить"),
         HotkeyAction.RestoreVolume => Loc.T("Вернуть громкость"),
-        HotkeyAction.OpenWindow => Loc.T("Открыть DuckTape"),
+        HotkeyAction.ToggleWindow or HotkeyAction.OpenWindow or HotkeyAction.HideWindow => Loc.T("Открыть / скрыть окно"),
         HotkeyAction.ToggleMicrophoneMode => Loc.T("Учитывать микрофон"),
+        HotkeyAction.ToggleEnabled => Loc.T("DuckTape вкл/выкл"),
+        HotkeyAction.NextProfile => Loc.T("Следующий профиль"),
+        HotkeyAction.Profile or HotkeyAction.ProfileGames or HotkeyAction.ProfileWork or HotkeyAction.ProfileNight => Loc.T("Профиль"),
+        HotkeyAction.ToggleVolumeLimit => Loc.T("Предел громкости"),
+        HotkeyAction.MicrophoneOnly => Loc.T("Только микрофон"),
+        HotkeyAction.DuckLevelDown => Loc.T("Тише"),
+        HotkeyAction.DuckLevelUp => Loc.T("Громче"),
+        HotkeyAction.Pause or HotkeyAction.Pause5Minutes or HotkeyAction.Pause15Minutes or HotkeyAction.Pause30Minutes => Loc.T("Пауза"),
+        HotkeyAction.ResetManualVolume => Loc.T("Сбросить ручные изменения"),
+        HotkeyAction.ToggleLevelDisplay => Loc.T("Вид уровня: до / на"),
         _ => action.ToString()
     };
 
@@ -64,9 +83,28 @@ public partial class MainWindow
         HotkeyAction.TogglePause => "IconPause",
         HotkeyAction.ForceDuck => "IconVolumeDown",
         HotkeyAction.RestoreVolume => "IconVolumeUp",
-        HotkeyAction.OpenWindow => "IconWindow",
+        HotkeyAction.ToggleWindow or HotkeyAction.OpenWindow or HotkeyAction.HideWindow => "IconWindow",
         HotkeyAction.ToggleMicrophoneMode => "IconMic",
+        HotkeyAction.ToggleEnabled => "IconPower",
+        HotkeyAction.NextProfile => "IconRefresh",
+        HotkeyAction.Profile or HotkeyAction.ProfileGames or HotkeyAction.ProfileWork or HotkeyAction.ProfileNight => "IconDuck",
+        HotkeyAction.ToggleVolumeLimit => "IconVolumeUp",
+        HotkeyAction.MicrophoneOnly => "IconMic",
+        HotkeyAction.DuckLevelDown => "IconVolumeDown",
+        HotkeyAction.DuckLevelUp => "IconVolumeUp",
+        HotkeyAction.Pause or HotkeyAction.Pause5Minutes or HotkeyAction.Pause15Minutes or HotkeyAction.Pause30Minutes => "IconPause",
+        HotkeyAction.ResetManualVolume => "IconRefresh",
+        HotkeyAction.ToggleLevelDisplay => "IconActivity",
         _ => "IconActivity"
+    };
+
+    // Пункты меню «Добавить действие»; старые отдельные профили и паузы не показываются, они переводятся при загрузке.
+    private static readonly HotkeyAction[] HotkeyActionChoices =
+    {
+        HotkeyAction.TogglePause, HotkeyAction.ForceDuck, HotkeyAction.RestoreVolume, HotkeyAction.ToggleWindow,
+        HotkeyAction.ToggleMicrophoneMode, HotkeyAction.ToggleEnabled, HotkeyAction.NextProfile, HotkeyAction.Profile,
+        HotkeyAction.ToggleVolumeLimit, HotkeyAction.MicrophoneOnly, HotkeyAction.DuckLevelDown, HotkeyAction.DuckLevelUp,
+        HotkeyAction.Pause, HotkeyAction.ResetManualVolume, HotkeyAction.ToggleLevelDisplay
     };
 
     // Привязка, для которой сейчас записывается новое сочетание (карточка с янтарной рамкой).
@@ -133,7 +171,7 @@ public partial class MainWindow
         {
             _recordingPreview = new TextBlock
             {
-                Text = Loc.T("Нажмите сочетание… Esc — отмена"),
+                Text = Loc.T("Нажмите сочетание… Esc отменяет"),
                 Foreground = (Brush)FindResource("Amber"),
                 FontWeight = FontWeights.SemiBold,
                 FontSize = 12,
@@ -205,7 +243,7 @@ public partial class MainWindow
             Padding = new Thickness(9, 5, 11, 5),
             Margin = new Thickness(0, 0, 6, 6),
             Tag = binding,
-            IsEnabled = actionList.Count < Enum.GetValues<HotkeyAction>().Length
+            IsEnabled = actionList.Count < HotkeyActionChoices.Length
         };
         var addContent = new StackPanel { Orientation = Orientation.Horizontal };
         addContent.Children.Add(MakeIcon("IconPlus", 10));
@@ -273,7 +311,7 @@ public partial class MainWindow
     {
         var panel = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
         var parts = (gesture ?? "").Split('+', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length == 0) parts = new[] { "—" };
+        if (parts.Length == 0) parts = new[] { "?" };
         foreach (var raw in parts)
         {
             var label = KeyLabel(raw.Trim());
@@ -293,6 +331,340 @@ public partial class MainWindow
             });
         }
         return panel;
+    }
+
+    private enum AmountUnit { Seconds, Minutes, Percent }
+
+    private string FormatAmount(int value, AmountUnit unit)
+    {
+        var text = value.ToString(CultureInfo.InvariantCulture);
+        return unit switch
+        {
+            AmountUnit.Seconds when value >= 60 =>
+                (value % 60 == 0)
+                    ? (value / 60).ToString(CultureInfo.InvariantCulture) + " " + Loc.T("мин")
+                    : (value / 60).ToString(CultureInfo.InvariantCulture) + " " + Loc.T("мин") + " " +
+                      (value % 60).ToString(CultureInfo.InvariantCulture) + " " + Loc.T("с"),
+            AmountUnit.Seconds => text + " " + Loc.T("с"),
+            AmountUnit.Minutes => text + " " + Loc.T("мин"),
+            _ => text + "%"
+        };
+    }
+
+    /// <summary>
+    /// Серое «на» и числовой спиннер рядом с действием: включает своё время или процент.
+    /// Значение меняется колесом мыши, стрелками на спиннере и клавиатурой; секунды от 60 показываются
+    /// как минуты и секунды. Без установленного значения «на» скрыто и плавно раскрывается при наведении
+    /// на рамку чипа; при установленном значении «на» и спиннер видны всегда. Возвращает обработчик наведения.
+    /// </summary>
+    private Action<bool> AddAmountEditor(StackPanel row, HotkeyBinding binding, int min, int max, int defaultValue,
+        AmountUnit unit, Func<HotkeyBinding, int?> get, Action<HotkeyBinding, int?> set)
+    {
+        int CurrentValue() => Math.Clamp(get(binding) ?? defaultValue, min, max);
+
+        var toggle = new CheckBox
+        {
+            Style = (Style)FindResource("InlineToggle"),
+            Content = Loc.T("на"),
+            IsChecked = get(binding).HasValue,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(6, 0, 0, 0),
+            ToolTip = Loc.T("Задать своё значение")
+        };
+
+        var valueText = new TextBlock
+        {
+            Text = FormatAmount(CurrentValue(), unit),
+            FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+            FontSize = 11.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = (Brush)FindResource("Text"),
+            VerticalAlignment = VerticalAlignment.Center,
+            TextAlignment = TextAlignment.Center,
+            MinWidth = 28
+        };
+
+        var stepper = new Border
+        {
+            Background = (Brush)FindResource("PanelDeep"),
+            BorderBrush = (Brush)FindResource("LineStrong"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Height = 24,
+            Padding = new Thickness(5, 0, 1, 0),
+            Margin = new Thickness(5, 0, 0, 0),
+            Cursor = Cursors.SizeNS,
+            Focusable = true,
+            FocusVisualStyle = null,
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = Loc.T("Колесо мыши или стрелки меняют значение. Shift задаёт шаг 10."),
+            Visibility = toggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed
+        };
+
+        var stepGrid = new Grid();
+        stepGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        stepGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        stepGrid.Children.Add(valueText);
+
+        var arrows = new StackPanel
+        {
+            Orientation = Orientation.Vertical,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(3, 0, 0, 0)
+        };
+
+        void ChangeBy(int delta)
+        {
+            if (toggle.IsChecked != true) return;
+            var next = Math.Clamp(CurrentValue() + delta, min, max);
+            if (next == CurrentValue() && get(binding) == next) return;
+            set(binding, next);
+            valueText.Text = FormatAmount(next, unit);
+            _settingsStore.NotifyChanged();
+        }
+
+        FrameworkElement MakeArrow(bool up, int delta)
+        {
+            var path = new Path
+            {
+                Data = Geometry.Parse(up ? "M0,4 L3.5,0.5 L7,4" : "M0,0.5 L3.5,4 L7,0.5"),
+                Stroke = (Brush)FindResource("TextDim"),
+                StrokeThickness = 1.3,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round,
+                Width = 7,
+                Height = 4.5,
+                Stretch = Stretch.Uniform,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var hit = new Border
+            {
+                Width = 16,
+                Height = 11,
+                Background = Brushes.Transparent,
+                Cursor = Cursors.Hand,
+                Child = path
+            };
+            hit.MouseEnter += (_, _) => path.Stroke = (Brush)FindResource("Amber");
+            hit.MouseLeave += (_, _) => path.Stroke = (Brush)FindResource("TextDim");
+            hit.MouseLeftButtonDown += (_, e) =>
+            {
+                e.Handled = true;
+                ChangeBy(delta);
+            };
+            return hit;
+        }
+
+        arrows.Children.Add(MakeArrow(true, 1));
+        arrows.Children.Add(MakeArrow(false, -1));
+        Grid.SetColumn(arrows, 1);
+        stepGrid.Children.Add(arrows);
+        stepper.Child = stepGrid;
+
+        stepper.MouseLeftButtonDown += (_, _) => stepper.Focus();
+        stepper.MouseWheel += (_, e) =>
+        {
+            if (toggle.IsChecked != true) return;
+            var step = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 10 : 1;
+            ChangeBy(e.Delta > 0 ? step : -step);
+            e.Handled = true;
+        };
+        stepper.KeyDown += (_, e) =>
+        {
+            if (toggle.IsChecked != true) return;
+            var big = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 10 : 1;
+            switch (e.Key)
+            {
+                case Key.Up: ChangeBy(big); e.Handled = true; break;
+                case Key.Down: ChangeBy(-big); e.Handled = true; break;
+                case Key.PageUp: ChangeBy(10); e.Handled = true; break;
+                case Key.PageDown: ChangeBy(-10); e.Handled = true; break;
+            }
+        };
+
+        var revealContent = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        revealContent.Children.Add(toggle);
+        revealContent.Children.Add(stepper);
+        var reveal = new Border
+        {
+            ClipToBounds = true,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = revealContent,
+            Width = toggle.IsChecked == true ? double.NaN : 0,
+            Opacity = toggle.IsChecked == true ? 1 : 0
+        };
+
+        var hovered = false;
+        var revealVersion = 0;
+        bool IsOpen() => toggle.IsChecked == true || hovered;
+
+        double MeasureRevealWidth()
+        {
+            revealContent.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            return Math.Ceiling(revealContent.DesiredSize.Width);
+        }
+
+        void SetReveal(bool animate)
+        {
+            revealVersion++;
+            var version = revealVersion;
+            var open = IsOpen();
+            stepper.Visibility = toggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            var target = MeasureRevealWidth();
+            var current = double.IsNaN(reveal.Width) ? reveal.ActualWidth : reveal.Width;
+            reveal.BeginAnimation(FrameworkElement.WidthProperty, null);
+            reveal.BeginAnimation(UIElement.OpacityProperty, null);
+
+            if (!animate || _settingsStore.Current.ReduceMotion)
+            {
+                reveal.Width = open ? double.NaN : 0;
+                reveal.Opacity = open ? 1 : 0;
+                return;
+            }
+
+            if (open)
+            {
+                var from = current > 0.5 ? current : 0;
+                reveal.Width = from;
+                reveal.Opacity = target > 0 ? Math.Clamp(current / target, 0, 1) : 0;
+                var widthAnim = new DoubleAnimation(from, target, TimeSpan.FromMilliseconds(190))
+                {
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                };
+                var fadeAnim = new DoubleAnimation(1, TimeSpan.FromMilliseconds(150))
+                {
+                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+                };
+                widthAnim.Completed += (_, _) =>
+                {
+                    if (version != revealVersion) return;
+                    reveal.Width = double.NaN;
+                    reveal.BeginAnimation(FrameworkElement.WidthProperty, null);
+                    reveal.Opacity = 1;
+                };
+                reveal.BeginAnimation(FrameworkElement.WidthProperty, widthAnim);
+                reveal.BeginAnimation(UIElement.OpacityProperty, fadeAnim);
+            }
+            else
+            {
+                if (current <= 0.5)
+                {
+                    reveal.Width = 0;
+                    reveal.Opacity = 0;
+                    return;
+                }
+                reveal.Width = current;
+                var widthAnim = new DoubleAnimation(current, 0, TimeSpan.FromMilliseconds(150))
+                {
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+                };
+                var fadeAnim = new DoubleAnimation(0, TimeSpan.FromMilliseconds(110));
+                widthAnim.Completed += (_, _) =>
+                {
+                    if (version != revealVersion) return;
+                    reveal.Width = 0;
+                    reveal.BeginAnimation(FrameworkElement.WidthProperty, null);
+                    reveal.Opacity = 0;
+                };
+                reveal.BeginAnimation(FrameworkElement.WidthProperty, widthAnim);
+                reveal.BeginAnimation(UIElement.OpacityProperty, fadeAnim);
+            }
+        }
+
+        void Sync()
+        {
+            var on = toggle.IsChecked == true;
+            if (on)
+            {
+                if (!get(binding).HasValue)
+                {
+                    var value = Math.Clamp(defaultValue, min, max);
+                    set(binding, value);
+                    valueText.Text = FormatAmount(value, unit);
+                }
+            }
+            else if (get(binding).HasValue)
+            {
+                set(binding, null);
+            }
+            SetReveal(true);
+            _settingsStore.NotifyChanged();
+        }
+
+        toggle.Checked += (_, _) => Sync();
+        toggle.Unchecked += (_, _) => Sync();
+
+        row.Children.Add(reveal);
+        return hovering =>
+        {
+            if (hovered == hovering) return;
+            hovered = hovering;
+            SetReveal(true);
+        };
+    }
+
+    /// <summary>Кнопка выбора конкретного профиля для действия «Профиль».</summary>
+    private void AddProfilePicker(StackPanel row, HotkeyBinding binding)
+    {
+        var s = _settingsStore.Current;
+        var names = s.AvailableProfileNames();
+        var name = names.FirstOrDefault(n => string.Equals(n, binding.ProfileName, StringComparison.OrdinalIgnoreCase))
+                   ?? names.FirstOrDefault(n => string.Equals(n, s.Profile, StringComparison.OrdinalIgnoreCase))
+                   ?? names.FirstOrDefault() ?? "";
+        if (!string.IsNullOrEmpty(name)) binding.ProfileName = name;
+
+        var picker = new Button
+        {
+            Style = (Style)FindResource("GhostButton"),
+            Padding = new Thickness(7, 2, 7, 2),
+            Margin = new Thickness(6, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = Loc.T("Выбрать профиль")
+        };
+        var content = new StackPanel { Orientation = Orientation.Horizontal };
+        content.Children.Add(new TextBlock
+        {
+            Text = Loc.Profile(name),
+            FontSize = 11.5,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        content.Children.Add(new Path
+        {
+            Data = (Geometry)FindResource("IconChevronDown"),
+            Fill = (Brush)FindResource("TextDim"),
+            Stretch = Stretch.Uniform,
+            Width = 9,
+            Height = 9,
+            Margin = new Thickness(5, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        picker.Content = content;
+        picker.Click += (_, _) =>
+        {
+            var fresh = _settingsStore.Current.AvailableProfileNames();
+            if (fresh.Count == 0) return;
+            var menu = new ContextMenu { PlacementTarget = picker, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+            foreach (var profileName in fresh)
+            {
+                var item = new MenuItem { Header = Loc.Profile(profileName), Tag = profileName };
+                if (string.Equals(profileName, binding.ProfileName, StringComparison.OrdinalIgnoreCase))
+                    item.Icon = new Path { Data = (Geometry)FindResource("IconActivity"), Fill = (Brush)FindResource("Amber"), Stretch = Stretch.Uniform, Width = 12, Height = 12 };
+                item.Click += (_, _) =>
+                {
+                    binding.ProfileName = profileName;
+                    SaveHotkeys();
+                };
+                menu.Items.Add(item);
+            }
+            menu.IsOpen = true;
+        };
+        row.Children.Add(picker);
     }
 
     private Border BuildActionChip(HotkeyBinding binding, int index)
@@ -319,6 +691,30 @@ public partial class MainWindow
             Margin = new Thickness(7, 0, 2, 0),
             VerticalAlignment = VerticalAlignment.Center
         });
+        Action<bool>? hover = null;
+        switch (action)
+        {
+            case HotkeyAction.ForceDuck:
+                var manualDuck = Math.Clamp(_settingsStore.Current.ManualDuckSeconds, 0, 600);
+                hover = AddAmountEditor(row, binding, 1, 600, manualDuck > 0 ? manualDuck : 10,
+                    AmountUnit.Seconds, b => b.ForceDuckSeconds, (b, v) => b.ForceDuckSeconds = v);
+                break;
+            case HotkeyAction.Pause:
+                hover = AddAmountEditor(row, binding, 1, 600, 5,
+                    AmountUnit.Minutes, b => b.PauseMinutes, (b, v) => b.PauseMinutes = v);
+                break;
+            case HotkeyAction.DuckLevelDown:
+                hover = AddAmountEditor(row, binding, 1, 100, 5,
+                    AmountUnit.Percent, b => b.DuckDownPercent, (b, v) => b.DuckDownPercent = v);
+                break;
+            case HotkeyAction.DuckLevelUp:
+                hover = AddAmountEditor(row, binding, 1, 100, 5,
+                    AmountUnit.Percent, b => b.DuckUpPercent, (b, v) => b.DuckUpPercent = v);
+                break;
+            case HotkeyAction.Profile:
+                AddProfilePicker(row, binding);
+                break;
+        }
         var remove = new Button
         {
             Style = (Style)FindResource("DangerIconButton"),
@@ -335,7 +731,7 @@ public partial class MainWindow
         remove.Click += RemoveHotkeyAction_Click;
         row.Children.Add(remove);
 
-        return new Border
+        var chip = new Border
         {
             Background = (Brush)FindResource("PanelSoft"),
             BorderBrush = (Brush)FindResource("Line"),
@@ -345,6 +741,12 @@ public partial class MainWindow
             Margin = new Thickness(0, 0, 6, 6),
             Child = row
         };
+        if (hover != null)
+        {
+            chip.MouseEnter += (_, _) => hover(true);
+            chip.MouseLeave += (_, _) => hover(false);
+        }
+        return chip;
     }
 
     private void SaveHotkeys()
@@ -362,7 +764,7 @@ public partial class MainWindow
         SaveHotkeys();
     }
 
-    /// <summary>«Добавить стандартные»: пауза и «тише на 10 с», если их ещё нет. Существующие клавиши не меняются.</summary>
+    /// <summary>«Добавить стандартные»: пауза и «приглушить сейчас», если их ещё нет. Существующие клавиши не меняются.</summary>
     private void AddDefaultHotkeys_Click(object sender, RoutedEventArgs e)
     {
         StopHotkeyRecording(save: false);
@@ -408,7 +810,7 @@ public partial class MainWindow
     {
         if (sender is not Button { Tag: HotkeyBinding binding } button) return;
         var menu = new ContextMenu { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-        foreach (var action in Enum.GetValues<HotkeyAction>())
+        foreach (var action in HotkeyActionChoices)
         {
             if (binding.Actions.Contains(action)) continue;
             var item = new MenuItem
@@ -419,7 +821,15 @@ public partial class MainWindow
             };
             item.Click += (_, _) =>
             {
-                if (!binding.Actions.Contains(action)) binding.Actions.Add(action);
+                if (binding.Actions.Contains(action)) return;
+                binding.Actions.Add(action);
+                if (action == HotkeyAction.Profile)
+                {
+                    var s = _settingsStore.Current;
+                    var names = s.AvailableProfileNames();
+                    binding.ProfileName = names.FirstOrDefault(n => string.Equals(n, s.Profile, StringComparison.OrdinalIgnoreCase))
+                                          ?? names.FirstOrDefault();
+                }
                 SaveHotkeys();
             };
             menu.Items.Add(item);
@@ -431,7 +841,22 @@ public partial class MainWindow
     private void RemoveHotkeyAction_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: (HotkeyBinding binding, int index) }) return;
-        if (index >= 0 && index < binding.Actions.Count) binding.Actions.RemoveAt(index);
+        if (index >= 0 && index < binding.Actions.Count)
+        {
+            var removed = binding.Actions[index];
+            binding.Actions.RemoveAt(index);
+            if (!binding.Actions.Contains(removed))
+            {
+                switch (removed)
+                {
+                    case HotkeyAction.ForceDuck: binding.ForceDuckSeconds = null; break;
+                    case HotkeyAction.Pause: binding.PauseMinutes = null; break;
+                    case HotkeyAction.DuckLevelDown: binding.DuckDownPercent = null; break;
+                    case HotkeyAction.DuckLevelUp: binding.DuckUpPercent = null; break;
+                    case HotkeyAction.Profile: binding.ProfileName = null; break;
+                }
+            }
+        }
         SaveHotkeys();
     }
 
@@ -486,7 +911,7 @@ public partial class MainWindow
         if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt
             or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin)
         {
-            // Пока зажаты только модификаторы — показываем, что уже набрано.
+            // Пока зажаты только модификаторы, показываем, что уже набрано.
             if (_recordingPreview != null && parts.Count > 0)
                 _recordingPreview.Text = string.Join(" + ", parts) + " + …";
             return;
@@ -496,7 +921,7 @@ public partial class MainWindow
         if (!Tray.GlobalHotkeys.TryParse(string.Join("+", parts), out _, out _, out var normalized))
         {
             if (_recordingPreview != null)
-                _recordingPreview.Text = Loc.T("Нужна клавиша с Ctrl, Alt, Shift или Win. Esc — отмена");
+                _recordingPreview.Text = Loc.T("Нужна клавиша с Ctrl, Alt, Shift или Win. Esc отменяет");
             return;
         }
 
@@ -507,7 +932,7 @@ public partial class MainWindow
         if (duplicate)
         {
             if (_recordingPreview != null)
-                _recordingPreview.Text = normalized + Loc.T(" уже назначено другой клавише. Esc — отмена");
+                _recordingPreview.Text = normalized + Loc.T(" уже назначено другой клавише. Esc отменяет");
             return;
         }
 

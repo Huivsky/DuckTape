@@ -73,7 +73,7 @@ public partial class MainWindow
         try
         {
             // Пока тянем мышью, сам бегунок не трогаем: иначе магнитная зона запирает его
-            // на круглом значении и соседние целые не выбрать. На отпускании — SnapLevelSlider.
+            // на круглом значении и соседние целые не выбрать. На отпускании вызывается SnapLevelSlider.
             if (!dragging && slider != null && Math.Abs(slider.Value - value) > 0.001) slider.Value = value;
             if (DuckFaderSlider != null && !ReferenceEquals(slider, DuckFaderSlider) && Math.Abs(DuckFaderSlider.Value - value) > 0.001) DuckFaderSlider.Value = value;
             if (StLevel != null && !ReferenceEquals(slider, StLevel) && Math.Abs(StLevel.Value - value) > 0.001) StLevel.Value = value;
@@ -101,7 +101,7 @@ public partial class MainWindow
         SaveSetting(s => s.DuckLevelPercent = value);
     }
 
-    /// <summary>Отпустили бегунок — ставим его точно на сохранённое целое (магнитная доводка).</summary>
+    /// <summary>После отпускания бегунка ставим его точно на сохранённое целое (магнитная доводка).</summary>
     private void LevelSlider_DragCompleted(object? sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e) =>
         SnapLevelSlider(sender);
 
@@ -157,8 +157,8 @@ public partial class MainWindow
         SaveSetting(s => s.ThresholdPercent = value);
     }
 
-    // Пунктир порога на осциллограмме источника тянется мышью — это тот же порог, что «Чувствительность к голосу».
-    // Шкала графика — корень из уровня (WaveformView.Scale), поэтому процент = значение²; диапазон как у ползунка, 1–50 %.
+    // Пунктир порога на осциллограмме источника тянется мышью; это тот же порог, что «Чувствительность к голосу».
+    // Шкала графика представляет собой корень из уровня (WaveformView.Scale), поэтому процент = значение²; диапазон как у ползунка, 1–50 %.
     private void SourceWave_ThresholdDragged(double display01, bool final)
     {
         var percent = Math.Clamp((int)Math.Round(display01 * display01 * 100), 1, 50);
@@ -255,7 +255,7 @@ public partial class MainWindow
         if (_loading) return;
         if (sender == StMicrophoneOnly)
         {
-            // Галочка «только микрофон» — это старый микрофонный режим: источники не слушаем.
+            // Галочка «только микрофон» включает старый микрофонный режим: источники не слушаем.
             var only = StMicrophoneOnly.IsChecked == true;
             SaveSetting(s =>
             {
@@ -287,7 +287,7 @@ public partial class MainWindow
         Loc.SetLanguage(value);
     }
 
-    /// <summary>Живая смена языка: статический текст переводится обходом, динамический — перерисовкой.</summary>
+    /// <summary>Живая смена языка: статический текст переводится обходом, динамический перерисовывается.</summary>
     private void OnLanguageChanged()
     {
         Dispatcher.Invoke(() =>
@@ -335,7 +335,7 @@ public partial class MainWindow
             IsSnapToTickEnabled = false,
             IsMoveToPointEnabled = true,
             VerticalAlignment = VerticalAlignment.Center,
-            ToolTip = Loc.T("Свой уровень громкости, %") + " · " + Loc.T("Любое значение; круглые притягиваются · Shift — без притяжения")
+            ToolTip = Loc.T("Свой уровень громкости, %") + " · " + Loc.T("Любое значение; круглые притягиваются · Shift отключает притяжение")
         };
         var value = new TextBlock
         {
@@ -385,7 +385,7 @@ public partial class MainWindow
             rule.LevelPercent = percent;
             Show(percent, true);
             _settingsStore.NotifyChanged();
-            // Строка уже показывает новое значение — не даём списку пересобраться из-за него.
+            // Строка уже показывает новое значение, поэтому не даём списку пересобраться из-за него.
             _targetsSignature = BuildTargetsSignature(_settingsStore.Current, _lastSnapshot?.Sessions ?? new List<SessionInfo>());
         };
         slider.AddHandler(System.Windows.Controls.Primitives.Thumb.DragStartedEvent,
@@ -450,7 +450,7 @@ public partial class MainWindow
             IsSnapToTickEnabled = false,
             IsMoveToPointEnabled = true,
             VerticalAlignment = VerticalAlignment.Center,
-            ToolTip = Loc.T("Свой предел громкости, %") + " · " + Loc.T("Любое значение; круглые притягиваются · Shift — без притяжения")
+            ToolTip = Loc.T("Свой предел громкости, %") + " · " + Loc.T("Любое значение; круглые притягиваются · Shift отключает притяжение")
         };
         var limitValue = new TextBlock
         {
@@ -638,7 +638,7 @@ public partial class MainWindow
         MusicSubText.BeginAnimation(OpacityProperty, fade);
     }
 
-    /// <summary>«Точные параметры»: страница настроек с начала — там все регуляторы с числами.</summary>
+    /// <summary>«Точные параметры»: страница настроек открывается с начала, там все регуляторы с числами.</summary>
     private void OpenFineSettings_Click(object sender, RoutedEventArgs e)
     {
         if (_quickOpen) SetQuickPanel(false);
@@ -773,6 +773,7 @@ public partial class MainWindow
         {
             RenderTapeTargets();
         }
+        OnMascotTabChanged(pane == PaneTape ? 0 : pane == PaneApps ? 1 : 2);
     }
 
     private void Nav_Checked(object sender, RoutedEventArgs e)
@@ -839,13 +840,13 @@ public partial class MainWindow
         HighlightToc();
     }
 
-    /// <summary>Поиск по настройкам: карточки без совпадений в тексте прячутся, «Ничего не найдено» — когда пусто.</summary>
+    /// <summary>Поиск по настройкам: карточки без совпадений в тексте прячутся, «Ничего не найдено» показывается, когда пусто.</summary>
     private void Search_Changed(object sender, TextChangedEventArgs e) => ApplySearchFilter();
 
     private void SearchPlaceholder_FocusChanged(object sender, KeyboardFocusChangedEventArgs e) =>
         UpdateSearchPlaceholder(e.RoutedEvent == Keyboard.GotKeyboardFocusEvent);
 
-    /// <summary>Подсказка поиска видна только в пустом поле без фокуса — иначе она наезжает на каретку.</summary>
+    /// <summary>Подсказка поиска видна только в пустом поле без фокуса, иначе она наезжает на каретку.</summary>
     private void UpdateSearchPlaceholder(bool? focused = null)
     {
         if (SearchPlaceholder == null || SettingsSearch == null) return;
@@ -987,7 +988,7 @@ public partial class MainWindow
         }
         else
         {
-            // Имя активно, но сохранённого профиля нет (файл правили руками) — создаём по текущим значениям.
+            // Имя активно, но сохранённого профиля нет (файл правили руками), поэтому создаём его по текущим значениям.
             var preset = s.CaptureProfile(s.Profile, includeApps: true);
             s.SaveProfilePreset(preset);
             s.Profile = preset.Name;

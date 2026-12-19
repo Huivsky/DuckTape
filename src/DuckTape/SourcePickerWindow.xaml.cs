@@ -31,7 +31,7 @@ namespace DuckTape;
 
 public partial class SourcePickerWindow : Window
 {
-    /// <summary>Source — откуда слушать голос, Target — что приглушать, Trigger — при каком приложении включать сценарий.</summary>
+    /// <summary>Source задаёт, откуда слушать голос, Target задаёт, что приглушать, Trigger задаёт, при каком приложении включать сценарий.</summary>
     public enum PickerMode { Source, Target, Trigger }
 
     private static readonly (string Process, string Hint)[] PopularSources =
@@ -131,7 +131,7 @@ public partial class SourcePickerWindow : Window
             LiveList.Children.Add(new TextBlock
             {
                 Text = sourcesOnly
-                    ? Loc.T("Все звучащие приложения уже источники голоса — их нельзя выбрать целью.")
+                    ? Loc.T("Все звучащие приложения уже являются источниками голоса, поэтому их нельзя выбрать целью.")
                     : Loc.T("Сейчас Windows не видит ни одной аудиосессии. Запустите приложение, и оно появится здесь."),
                 Foreground = (Brush)FindResource("TextDim"),
                 FontSize = 12,

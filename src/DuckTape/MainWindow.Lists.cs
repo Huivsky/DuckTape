@@ -63,8 +63,8 @@ public partial class MainWindow
 
     private string? _targetIconProcess;
 
-    /// <summary>Иконка карточки «Цели» — первое включённое приложение списка (шаблоны с * пропускаются);
-    /// если таких нет — наушники.</summary>
+    /// <summary>Иконка карточки «Цели»: первое включённое приложение списка (шаблоны с * пропускаются);
+    /// если таких нет, показываются наушники.</summary>
     private void UpdateTargetIcon()
     {
         var first = _settingsStore.Current.Targets
@@ -93,7 +93,7 @@ public partial class MainWindow
         }
     };
 
-    /// <summary>Подпись под заголовком целей: «1 цель», «2 цели», «5 целей» — как счётчик источников.</summary>
+    /// <summary>Подпись под заголовком целей: «1 цель», «2 цели», «5 целей», как счётчик источников.</summary>
     private static string TargetsCaption(int count)
     {
         if (count <= 0) return Loc.T("Цели");
@@ -115,7 +115,7 @@ public partial class MainWindow
             .OrderByDescending(t => active.Any(s => s.IsTarget && AudioDuckingEngine.IsProcessMatch(s.Process, t.Process)))
             .ThenBy(t => t.Process).Take(5).ToList();
 
-        // Заголовок карточки целей — как в макете: состояние списка или имя активной цели.
+        // Заголовок карточки целей сделан как в макете: состояние списка или имя активной цели.
         // Сессия-источник не считается целью, даже если её имя совпало с правилом.
         var liveNames = active.Where(s => s.IsTarget && settings.Targets.Any(t => t.Enabled && AudioDuckingEngine.IsProcessMatch(s.Process, t.Process)))
             .Select(s => AppVisuals.DisplayName(s.Process)).Distinct().ToList();
@@ -126,7 +126,7 @@ public partial class MainWindow
         TapeTargetsTitle.ToolTip = liveNames.Count > 1 ? string.Join(", ", liveNames) : null;
         TapeTargetsSubtitle.Text = TargetsCaption(settings.Targets.Count);
 
-        // Заголовок строки целей — как у источников: имя активной цели и число остальных, тултип со списком.
+        // Заголовок строки целей сделан как у источников: имя активной цели и число остальных, тултип со списком.
         TargetNameText.Text = liveNames.Count == 0 ? Loc.T("Цели")
             : liveNames[0] + (liveNames.Count > 1 ? " +" + (liveNames.Count - 1) : "");
         TargetNameText.ToolTip = liveNames.Count > 0 ? string.Join(", ", liveNames) : null;
@@ -191,7 +191,7 @@ public partial class MainWindow
                 FontSize = 11,
                 VerticalAlignment = VerticalAlignment.Center,
                 Foreground = (Brush)FindResource(live != null ? "Good" : sourceOverlap ? "Amber" : "TextDim"),
-                ToolTip = sourceOverlap ? Loc.T("Это приложение — источник голоса, поэтому DuckTape его не приглушает.") : null
+                ToolTip = sourceOverlap ? Loc.T("Это приложение является источником голоса, поэтому DuckTape его не приглушает.") : null
             };
             Grid.SetColumn(state, 2);
             row.Children.Add(state);
@@ -254,7 +254,7 @@ public partial class MainWindow
     {
         if (AppListBox == null) return;
         if ((DateTime.UtcNow - _lastTargetsRender).TotalMilliseconds < 700 && snapshot != null) return;
-        // Пока тянут ползунок громкости цели, список не пересобираем — иначе ползунок вырвется из-под мыши.
+        // Пока тянут ползунок громкости цели, список не пересобираем, иначе ползунок вырвется из-под мыши.
         if (_targetLevelDragging && snapshot != null) return;
         _lastTargetsRender = DateTime.UtcNow;
 
@@ -303,7 +303,7 @@ public partial class MainWindow
                 FontSize = 11,
                 Foreground = (Brush)FindResource(shownLive != null ? "Good" : sourceOverlap != null || showsWildcard ? "Amber" : "TextDim"),
                 ToolTip = sourceOverlap != null && shownLive == null
-                    ? Loc.T("Это приложение — источник голоса, поэтому DuckTape его не приглушает.")
+                    ? Loc.T("Это приложение является источником голоса, поэтому DuckTape его не приглушает.")
                     : null
             });
             Grid.SetColumn(names, 1);
@@ -558,7 +558,7 @@ public partial class MainWindow
 
     private static string Trim(string value, int max)
     {
-        if (string.IsNullOrWhiteSpace(value)) return "—";
+        if (string.IsNullOrWhiteSpace(value)) return "?";
         return value.Length <= max ? value : value[..(max - 1)] + "…";
     }
 }

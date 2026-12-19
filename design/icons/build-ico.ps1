@@ -1,4 +1,5 @@
 # Builds DuckTape.ico (16..256 px) from the geometry of 01-duck-tape.svg using WPF rendering.
+# Sizes <= 24 px use the simplified optical frame: larger eye, tape roll and hole, no sound bars.
 # ASCII-only on purpose: Windows PowerShell 5.1 reads BOM-less scripts as ANSI.
 param(
     [string]$OutIco = (Join-Path $PSScriptRoot '..\..\src\DuckTape\Assets\DuckTape.ico'),
@@ -17,17 +18,18 @@ function Render-Icon([int]$size) {
     $bg = New-Brush '#121A24'
     $beak = New-Brush '#FFB13B'
     $roll = New-Brush '#FFD86B'
-    $teal = New-Brush '#58D3C3'
+    $highlight = New-Brush '#FFF3C8'
+    $teal = New-Brush '#63E0D0'
 
     $grad = New-Object System.Windows.Media.LinearGradientBrush
     $grad.StartPoint = New-Object System.Windows.Point 0, 0
     $grad.EndPoint = New-Object System.Windows.Point 1, 1
-    $grad.GradientStops.Add((New-Object System.Windows.Media.GradientStop ([System.Windows.Media.ColorConverter]::ConvertFromString('#FFD86B')), 0))
-    $grad.GradientStops.Add((New-Object System.Windows.Media.GradientStop ([System.Windows.Media.ColorConverter]::ConvertFromString('#FF9D2E')), 1))
+    $grad.GradientStops.Add((New-Object System.Windows.Media.GradientStop ([System.Windows.Media.ColorConverter]::ConvertFromString('#FFE182')), 0))
+    $grad.GradientStops.Add((New-Object System.Windows.Media.GradientStop ([System.Windows.Media.ColorConverter]::ConvertFromString('#FF9424')), 1))
     $grad.Freeze()
 
-    $body = [System.Windows.Media.Geometry]::Parse('M43 150c20-22 42-31 68-28 5-25 24-43 49-43 29 0 52 22 53 51 0 38-34 69-80 69-46 0-79-17-90-49Z')
-    $beakG = [System.Windows.Media.Geometry]::Parse('M201 124h32c7 0 10 8 4 12l-30 18c2-10 0-21-6-30Z')
+    $body = [System.Windows.Media.Geometry]::Parse('M32 144C51 118 80 108 109 113C116 83 139 61 170 61C206 61 231 88 231 124C231 170 190 209 137 209C84 209 46 185 32 144Z')
+    $beakG = [System.Windows.Media.Geometry]::Parse('M209 116H241C250 116 254 127 247 134L214 162C218 149 216 130 209 116Z')
 
     $small = $size -le 24
 
@@ -36,28 +38,33 @@ function Render-Icon([int]$size) {
     $scale = $size / 256.0
     $dc.PushTransform((New-Object System.Windows.Media.ScaleTransform $scale, $scale))
 
-    $dc.DrawRoundedRectangle($bg, $null, (New-Object System.Windows.Rect 0, 0, 256, 256), 58, 58)
+    $dc.DrawRoundedRectangle($bg, $null, (New-Object System.Windows.Rect 0, 0, 256, 256), 52, 52)
     $dc.DrawGeometry($grad, $null, $body)
     $dc.DrawGeometry($beak, $null, $beakG)
 
-    # eye (slightly bigger on tiny sizes so it survives downscaling)
-    $eyeR = if ($small) { 11 } else { 7 }
-    $dc.DrawEllipse($bg, $null, (New-Object System.Windows.Point 172, 111), $eyeR, $eyeR)
+    # eye (bigger on tiny sizes so it survives downscaling)
+    $eyeR = if ($small) { 17 } else { 13.5 }
+    $dc.DrawEllipse($bg, $null, (New-Object System.Windows.Point 180, 100), $eyeR, $eyeR)
+    if (-not $small) {
+        $dc.DrawEllipse($highlight, $null, (New-Object System.Windows.Point 175.5, 95.5), 3.6, 3.6)
+    }
 
     # tape roll in the duck's side
-    $dc.DrawEllipse($bg, $null, (New-Object System.Windows.Point 92, 171), 31, 29)
-    $dc.DrawEllipse($roll, $null, (New-Object System.Windows.Point 92, 171), 20, 20)
-    $holeR = if ($small) { 11 } else { 9 }
-    $dc.DrawEllipse($bg, $null, (New-Object System.Windows.Point 92, 171), $holeR, $holeR)
+    if ($small) {
+        $dc.DrawEllipse($bg, $null, (New-Object System.Windows.Point 86, 174), 42, 42)
+        $dc.DrawEllipse($roll, $null, (New-Object System.Windows.Point 86, 174), 29, 29)
+        $dc.DrawEllipse($bg, $null, (New-Object System.Windows.Point 86, 174), 15, 15)
+    } else {
+        $dc.DrawEllipse($bg, $null, (New-Object System.Windows.Point 86, 174), 40, 40)
+        $dc.DrawEllipse($roll, $null, (New-Object System.Windows.Point 86, 174), 27, 27)
+        $dc.DrawEllipse($bg, $null, (New-Object System.Windows.Point 86, 174), 10, 10)
 
-    # sound lines: dropped on 16/24 px where they turn into noise
-    if (-not $small) {
-        $pen = New-Object System.Windows.Media.Pen $teal, 10
-        $pen.StartLineCap = 'Round'; $pen.EndLineCap = 'Round'
-        $dc.PushOpacity(0.9)
-        $dc.DrawLine($pen, (New-Object System.Windows.Point 33, 96), (New-Object System.Windows.Point 98, 96))
-        $dc.DrawLine($pen, (New-Object System.Windows.Point 23, 112), (New-Object System.Windows.Point 75, 112))
-        $dc.Pop()
+        # sound lines: dropped on 16/20/24 px where they turn into noise
+        $pen = New-Object System.Windows.Media.Pen $teal, 15
+        $pen.StartLineCap = [System.Windows.Media.PenLineCap]::Round
+        $pen.EndLineCap = [System.Windows.Media.PenLineCap]::Round
+        $dc.DrawLine($pen, (New-Object System.Windows.Point 22, 90), (New-Object System.Windows.Point 99, 90))
+        $dc.DrawLine($pen, (New-Object System.Windows.Point 11, 112), (New-Object System.Windows.Point 76, 112))
     }
 
     $dc.Pop()

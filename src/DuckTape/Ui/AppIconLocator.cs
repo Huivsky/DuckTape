@@ -27,7 +27,7 @@ using Microsoft.Win32;
 
 namespace DuckTape.Ui;
 
-/// <summary>Откуда взята иконка приложения. Порядок перечисления — порядок приоритета.</summary>
+/// <summary>Откуда взята иконка приложения. Порядок перечисления задаёт порядок приоритета.</summary>
 public enum IconOrigin
 {
     RunningProcess,
@@ -245,7 +245,7 @@ public static class AppIconLocator
     private static List<(string Icon, string Location)>? _uninstall;
     private static Dictionary<string, string>? _startMenu;
 
-    /// <summary>Установленный exe приложения или <c>null</c>. Медленно при первом вызове — только фоновый поток.</summary>
+    /// <summary>Установленный exe приложения или <c>null</c>. Медленно при первом вызове, поэтому только фоновый поток.</summary>
     public static string? FindInstalledExe(string process)
     {
         var key = NormalizeName(process);

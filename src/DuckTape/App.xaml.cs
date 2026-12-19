@@ -42,7 +42,7 @@ public partial class App : Application
     public static AudioDuckingEngine? Engine { get; private set; }
     public static bool IsExiting { get; private set; }
 
-    /// <summary>Ошибки последней регистрации горячих клавиш по привязкам — их показывают карточки в «Настройках».</summary>
+    /// <summary>Ошибки последней регистрации горячих клавиш по привязкам, их показывают карточки в «Настройках».</summary>
     public static System.Collections.Generic.IReadOnlyDictionary<HotkeyBinding, string> LastHotkeyErrors { get; private set; } =
         new System.Collections.Generic.Dictionary<HotkeyBinding, string>();
 
@@ -76,7 +76,7 @@ public partial class App : Application
             System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "crash.log"),
                 DateTime.Now.ToString("s") + " [" + stage + "] " + ex + Environment.NewLine);
         }
-        catch { /* crash.log — последний рубеж, писать ошибку логирования уже некуда */ }
+        catch { /* crash.log служит последним рубежом, писать ошибку логирования уже некуда */ }
     }
 
     private static bool SignalRunningInstanceExit()
@@ -185,7 +185,7 @@ public partial class App : Application
         new System.Windows.Interop.WindowInteropHelper(window).EnsureHandle();
 
         _tray = new TrayIconHost(window, Engine, Store);
-        _hotkeys = new GlobalHotkeys(action => Dispatcher.Invoke(() => ExecuteHotkey(action, window)));
+        _hotkeys = new GlobalHotkeys((action, binding) => Dispatcher.Invoke(() => ExecuteHotkey(action, binding, window)));
         ApplyHotkeys();
         Store.Changed += OnSettingsChanged;
         _autoSwitcher = new ProfileAutoSwitcher(Store, Dispatcher, message =>
@@ -216,14 +216,19 @@ public partial class App : Application
             Log.Warn("hotkey.register", pair.Key.Gesture + ": " + pair.Value);
     }
 
-    private static void ExecuteHotkey(HotkeyAction action, MainWindow window)
+    private void ExecuteHotkey(HotkeyAction action, HotkeyBinding binding, MainWindow window)
     {
         if (Engine == null) return;
         switch (action)
         {
             case HotkeyAction.TogglePause: Engine.TogglePaused(); break;
-            case HotkeyAction.ForceDuck: Engine.ForceDuck(TimeSpan.FromSeconds(10)); break;
+            case HotkeyAction.ForceDuck:
+                var duckSeconds = Math.Clamp(binding.ForceDuckSeconds ?? Store.Current.ManualDuckSeconds, 0, 600);
+                if (duckSeconds > 0) Engine.ForceDuck(TimeSpan.FromSeconds(duckSeconds));
+                else Engine.ForceDuckIndefinitely();
+                break;
             case HotkeyAction.RestoreVolume: Engine.RestoreNow(); break;
+            case HotkeyAction.ToggleWindow: window.ToggleFromExternal(); break;
             case HotkeyAction.OpenWindow: window.ShowFromExternal(); break;
             case HotkeyAction.ToggleMicrophoneMode:
                 // Клавиша включает и выключает участие микрофона; режим «только микрофон» сбрасывается.
@@ -231,7 +236,76 @@ public partial class App : Application
                 Store.Current.MicrophoneWithSources = !microphoneOn;
                 if (microphoneOn) Store.Current.TriggerMode = TriggerMode.VoiceApps;
                 Store.NotifyChanged(); window.ReloadFromSettings(); break;
+            case HotkeyAction.ToggleEnabled:
+                Store.Current.Enabled = !Store.Current.Enabled;
+                Store.NotifyChanged(); window.ReloadFromSettings(); break;
+            case HotkeyAction.NextProfile:
+                SwitchProfile(window, NextProfileName()); break;
+            case HotkeyAction.Profile:
+                SwitchProfile(window, binding.ProfileName); break;
+            case HotkeyAction.ProfileGames:
+                SwitchProfile(window, "Игры"); break;
+            case HotkeyAction.ProfileWork:
+                SwitchProfile(window, "Работа"); break;
+            case HotkeyAction.ProfileNight:
+                SwitchProfile(window, "Ночь"); break;
+            case HotkeyAction.ToggleVolumeLimit:
+                Store.Current.VolumeLimitEnabled = !Store.Current.VolumeLimitEnabled;
+                Store.NotifyChanged(); window.ReloadFromSettings(); break;
+            case HotkeyAction.MicrophoneOnly:
+                // «Только микрофон» и «только источники» являются двумя противоположными режимами.
+                var onlyMicrophone = Store.Current.TriggerMode == TriggerMode.Microphone;
+                Store.Current.TriggerMode = onlyMicrophone ? TriggerMode.VoiceApps : TriggerMode.Microphone;
+                Store.Current.MicrophoneWithSources = !onlyMicrophone;
+                Store.NotifyChanged(); window.ReloadFromSettings(); break;
+            case HotkeyAction.DuckLevelDown:
+                Store.Current.DuckLevelPercent = Math.Clamp(Store.Current.DuckLevelPercent - Math.Clamp(binding.DuckDownPercent ?? 5, 1, 100), 0, 100);
+                Store.NotifyChanged(); window.ReloadFromSettings(); break;
+            case HotkeyAction.DuckLevelUp:
+                Store.Current.DuckLevelPercent = Math.Clamp(Store.Current.DuckLevelPercent + Math.Clamp(binding.DuckUpPercent ?? 5, 1, 100), 0, 100);
+                Store.NotifyChanged(); window.ReloadFromSettings(); break;
+            case HotkeyAction.HideWindow:
+                window.Hide(); break;
+            case HotkeyAction.Pause:
+                if (binding.PauseMinutes is int pauseMinutes && pauseMinutes > 0)
+                    Engine.PauseFor(TimeSpan.FromMinutes(Math.Clamp(pauseMinutes, 1, 600)));
+                else
+                    Engine.SetPaused(true);
+                break;
+            case HotkeyAction.Pause5Minutes: Engine.PauseFor(TimeSpan.FromMinutes(5)); break;
+            case HotkeyAction.Pause15Minutes: Engine.PauseFor(TimeSpan.FromMinutes(15)); break;
+            case HotkeyAction.Pause30Minutes: Engine.PauseFor(TimeSpan.FromMinutes(30)); break;
+            case HotkeyAction.ResetManualVolume:
+                Engine.ClearUserOverrides(); break;
+            case HotkeyAction.ToggleLevelDisplay:
+                Store.Current.DuckLevelDisplay = Store.Current.DuckLevelDisplay == DuckLevelDisplay.LevelTo
+                    ? DuckLevelDisplay.QuieterBy
+                    : DuckLevelDisplay.LevelTo;
+                Store.NotifyChanged(); window.ReloadFromSettings(); break;
         }
+    }
+
+    /// <summary>Следующий профиль по кругу; удалённые встроенные профили не возвращаются.</summary>
+    private static string? NextProfileName()
+    {
+        var names = Store.Current.AvailableProfileNames();
+        if (names.Count < 2) return null;
+        var current = -1;
+        for (var i = 0; i < names.Count; i++)
+        {
+            if (!string.Equals(names[i], Store.Current.Profile, StringComparison.OrdinalIgnoreCase)) continue;
+            current = i;
+            break;
+        }
+        return names[(current + 1) % names.Count];
+    }
+
+    private static void SwitchProfile(MainWindow window, string? name)
+    {
+        if (string.IsNullOrEmpty(name) || !Store.Current.HasProfile(name)) return;
+        Store.Current.ApplyProfile(name);
+        Store.NotifyChanged();
+        window.ReloadFromSettings();
     }
 
     protected override void OnExit(ExitEventArgs e)

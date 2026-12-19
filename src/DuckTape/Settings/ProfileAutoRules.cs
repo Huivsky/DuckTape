@@ -26,12 +26,12 @@ namespace DuckTape.Settings;
 public enum AutoAction { None, SwitchTo, Return, Forget }
 
 /// <summary>
-/// Чистые правила автопереключения сценариев без таймеров и WPF — их проверяет smoke-тест.
+/// Чистые правила автопереключения сценариев без таймеров и WPF, их проверяет smoke-тест.
 /// Таймер и смена настроек живут в ProfileAutoSwitcher.
 /// </summary>
 public static class ProfileAutoRules
 {
-    /// <summary>Запущен ли процесс по шаблону (те же правила, что у целей: без * — точное имя).</summary>
+    /// <summary>Запущен ли процесс по шаблону (те же правила, что у целей: без * требуется точное имя).</summary>
     public static bool IsRunning(string? pattern, IEnumerable<string> running) =>
         !string.IsNullOrWhiteSpace(pattern) && running.Any(name => AudioDuckingEngine.IsProcessMatch(name, pattern));
 
@@ -41,7 +41,7 @@ public static class ProfileAutoRules
     {
         if (autoProfile != null)
         {
-            // Пользователь сам выбрал другой профиль — его выбор главнее.
+            // Пользователь сам выбрал другой профиль, и его выбор главнее.
             if (!string.Equals(currentProfile, autoProfile, StringComparison.OrdinalIgnoreCase))
                 return (AutoAction.Forget, null);
             var active = rules.FirstOrDefault(r => string.Equals(r.Name, autoProfile, StringComparison.OrdinalIgnoreCase));
