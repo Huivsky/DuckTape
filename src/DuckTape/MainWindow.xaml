@@ -222,8 +222,8 @@
                         <!-- =================== TAPE =================== -->
                         <ScrollViewer x:Name="PaneTape" VerticalScrollBarVisibility="Auto" Padding="30,24">
                             <StackPanel>
-                                <!-- верхний слот «Лента»: заголовок или одна из плашек той же высоты, чтобы окно не прокручивалось -->
-                                <Grid>
+                                <!-- верхний блок «Ленты»: заголовок остаётся на месте, плашка встаёт под ним -->
+                                <StackPanel>
                                 <Grid x:Name="TapeHeader" Margin="0,0,0,18">
                                     <StackPanel>
                                         <TextBlock Text="Звуковая лента" FontSize="26" FontWeight="Bold" />
@@ -284,7 +284,7 @@
                                         </StackPanel>
                                     </Grid>
                                 </Border>
-                                </Grid>
+                                </StackPanel>
 
                                 <!-- tape -->
                                 <Border Background="{StaticResource PanelSoft}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="15" Padding="22,20">

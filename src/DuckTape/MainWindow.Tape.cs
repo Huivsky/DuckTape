@@ -270,9 +270,9 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// В верхнем слоте «Ленты» одновременно видна только одна плашка (приоритет: выключен,
-    /// эхо, автодобавление) и заголовок уступает ей место. Высота слота не растёт, поэтому
-    /// фиксированное окно не получает прокрутку при появлении плашек.
+    /// В верхнем блоке «Ленты» одновременно видна только одна плашка (приоритет: выключен,
+    /// эхо, автодобавление). Заголовок остаётся на месте, а плашка встаёт под ним; при
+    /// нехватке высоты лента прокручивается.
     /// </summary>
     private void SyncTapeBanners()
     {
@@ -284,7 +284,6 @@ public partial class MainWindow
         HintReveal.SetVisible(DisabledBanner, ReferenceEquals(shown, DisabledBanner));
         HintReveal.SetVisible(EchoBanner, ReferenceEquals(shown, EchoBanner));
         HintReveal.SetVisible(AutoAddBanner, ReferenceEquals(shown, AutoAddBanner));
-        if (TapeHeader != null) TapeHeader.Visibility = shown == null ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void EnableFromBanner_Click(object sender, RoutedEventArgs e) => MasterSwitch.IsChecked = true;

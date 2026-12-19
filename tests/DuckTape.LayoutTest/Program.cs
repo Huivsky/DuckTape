@@ -78,10 +78,10 @@ internal static class Program
         window.ReloadFromSettings();
         if (!CheckNoTapeScroll(window, root, "reload")) return 4;
 
-        // Плашки в верхнем слоте не должны добавлять высоту и вызывать прокрутку при включении/выключении.
+        // Заголовок остаётся всегда, плашка встаёт под ним и может добавить вертикальную прокрутку.
         App.Store.Current.Enabled = false;
         window.ReloadFromSettings();
-        if (!CheckNoTapeScroll(window, root, "banner-disabled")) return 4;
+        if (!CheckBannerUnderHeader(window, root, "banner-disabled")) return 4;
         App.Store.Current.Enabled = true;
         window.ReloadFromSettings();
         if (!CheckNoTapeScroll(window, root, "banner-enabled")) return 4;
@@ -197,7 +197,50 @@ internal static class Program
         return false;
     }
 
-    /// <summary>Плашки «эхо» и «добавить приложение» делят тот же слот, что и заголовок, и не прокручивают ленту.</summary>
+    /// <summary>Заголовок «Ленты» остаётся видимым, плашка встаёт под ним, по ширине прокрутки нет.</summary>
+    private static bool CheckBannerUnderHeader(MainWindow window, FrameworkElement root, string label)
+    {
+        var size = new Size(window.Width, window.Height);
+        root.Measure(size);
+        root.Arrange(new Rect(size));
+        root.UpdateLayout();
+        var tape = (ScrollViewer)window.FindName("PaneTape");
+        var header = (FrameworkElement)window.FindName("TapeHeader");
+        FrameworkElement? banner = null;
+        foreach (var name in new[] { "DisabledBanner", "EchoBanner", "AutoAddBanner" })
+            if (window.FindName(name) is FrameworkElement candidate && candidate.Visibility == Visibility.Visible)
+                banner = candidate;
+        var ok = true;
+        if (header.Visibility != Visibility.Visible || header.ActualHeight <= 0)
+        {
+            Console.WriteLine($"BANNER FAIL [{label}] header hidden or empty");
+            ok = false;
+        }
+        if (banner == null || banner.ActualHeight <= 0)
+        {
+            Console.WriteLine($"BANNER FAIL [{label}] banner hidden or empty");
+            ok = false;
+        }
+        else if (ok)
+        {
+            var headerBottom = header.TranslatePoint(new Point(0, header.ActualHeight), root).Y;
+            var bannerTop = banner.TranslatePoint(new Point(0, 0), root).Y;
+            if (headerBottom > bannerTop + 0.5)
+            {
+                Console.WriteLine($"BANNER FAIL [{label}] headerBottom={headerBottom:F1} bannerTop={bannerTop:F1}");
+                ok = false;
+            }
+        }
+        if (tape.ScrollableWidth > 0.5 || tape.ComputedHorizontalScrollBarVisibility == Visibility.Visible)
+        {
+            Console.WriteLine($"BANNER FAIL [{label}] horizontal scroll width={tape.ScrollableWidth:F1}");
+            ok = false;
+        }
+        if (ok) Console.WriteLine($"TAPE [{label}] header+banner scrollY={tape.ScrollableHeight:F1}");
+        return ok;
+    }
+
+    /// <summary>Плашки «эхо» и «добавить приложение» показываются по одной под заголовком.</summary>
     private static bool CheckBannerSlot(MainWindow window, FrameworkElement root)
     {
         var flags = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -212,7 +255,7 @@ internal static class Program
         echo.SetValue(window, true);
         auto.SetValue(window, true);
         sync.Invoke(window, null);
-        var ok = CheckNoTapeScroll(window, root, "banner-echo+auto");
+        var ok = CheckBannerUnderHeader(window, root, "banner-echo+auto");
         var echoBanner = (FrameworkElement)window.FindName("EchoBanner");
         var autoBanner = (FrameworkElement)window.FindName("AutoAddBanner");
         if (echoBanner.Visibility != Visibility.Visible || autoBanner.Visibility == Visibility.Visible)
@@ -229,7 +272,7 @@ internal static class Program
             Console.WriteLine("BANNER FAIL: header not restored");
             ok = false;
         }
-        if (ok) Console.WriteLine("BANNERS slot=ok priority=echo");
+        if (ok) Console.WriteLine("BANNERS under-header=ok priority=echo");
         return ok;
     }
 
