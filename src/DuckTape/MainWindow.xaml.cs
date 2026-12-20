@@ -133,6 +133,7 @@ public partial class MainWindow : Window
             RenderHotkeys();
 
             BuildFooter();
+            SyncHints();
 
             // Панель профилей внизу окна: включается переключателем «Использовать профили» в настройках.
             if (ProfileLabel != null) ProfileLabel.Text = Loc.T(s.Profile);

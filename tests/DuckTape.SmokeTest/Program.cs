@@ -255,6 +255,7 @@ internal static class Program
         failures += RunBuiltInProfileTests();
         failures += RunOnboardingTests();
         failures += RunWhatsNewTests();
+        failures += RunHintTests();
         failures += RunLocalizationCoverageTests();
         return failures;
     }
@@ -1341,6 +1342,25 @@ internal static class Program
             ReleaseNotes.HasUnseen("", "0.4.0") && ReleaseNotes.HasUnseen("0.3.0", "0.4.0") &&
             !ReleaseNotes.HasUnseen("0.4.0", "0.4.0") && !ReleaseNotes.HasUnseen("0.5.0", "0.4.0"),
             "версий: " + ReleaseNotes.All.Count + ", без перевода: " + missing.Count);
+        return failures;
+    }
+
+    private static int RunHintTests()
+    {
+        var failures = 0;
+        var s = new AppSettings();
+        var allFresh = Hints.All.All(id => !Hints.IsSeen(s, id));
+        var first = Hints.MarkSeen(s, Hints.Tape);
+        var duplicate = Hints.MarkSeen(s, " TAPE ");
+        var caseInsensitive = Hints.IsSeen(s, "Tape");
+        var otherStillNew = !Hints.IsSeen(s, Hints.Apps);
+        var reset = Hints.Reset(s);
+        var resetAgain = Hints.Reset(s);
+        var freshAfterReset = Hints.All.All(id => !Hints.IsSeen(s, id));
+        failures += Check("95. Подсказки помнятся по идентификатору урока и возвращаются кнопкой",
+            allFresh && first && !duplicate && caseInsensitive && otherStillNew &&
+            reset && !resetAgain && freshAfterReset && s.SeenHints.Count == 0,
+            "ids: " + string.Join(", ", Hints.All));
         return failures;
     }
 

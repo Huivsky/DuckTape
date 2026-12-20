@@ -285,6 +285,16 @@
                                         </StackPanel>
                                     </Grid>
                                 </Border>
+
+                                <!-- первая короткая подсказка «Ленты» (Hints.Tape) -->
+                                <Border x:Name="TapeHint" Visibility="Collapsed" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="12" Padding="14,9" Margin="0,0,0,10">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <Path Data="{StaticResource IconHelp}" Stroke="{StaticResource Amber}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Stretch="Uniform" Width="18" Height="18" VerticalAlignment="Center" Fill="Transparent" />
+                                        <TextBlock Grid.Column="1" Margin="12,0,12,0" Text="Тяните ползунок DUCK LEVEL или крутите колесо мыши над ним: так меняется громкость целей во время разговора. Янтарная линия слева — голос, зелёная справа — то, что играет." Style="{StaticResource Caption}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                        <Button Grid.Column="2" Content="Понятно" Style="{StaticResource GhostButton}" Padding="12,7" VerticalAlignment="Center" Click="DismissHint_Click" Tag="tape" />
+                                    </Grid>
+                                </Border>
                                 </StackPanel>
 
                                 <!-- tape -->
@@ -444,7 +454,20 @@
                         <ScrollViewer x:Name="PaneApps" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="30,24">
                             <StackPanel>
                                 <TextBlock Text="Приложения" FontSize="26" FontWeight="Bold" />
-                                <TextBlock Text="Кого слушаем и кого делаем тише." Foreground="{StaticResource TextDim}" FontSize="13" Margin="0,4,0,18" />
+                                <TextBlock Text="Кого слушаем и кого делаем тише." Foreground="{StaticResource TextDim}" FontSize="13" Margin="0,4,0,12" />
+
+                                <!-- подсказка «Приложений» (Hints.Apps) -->
+                                <Border x:Name="AppsHint" Visibility="Collapsed" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="12" Padding="14,9" Margin="0,0,0,14">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <Path Data="{StaticResource IconHelp}" Stroke="{StaticResource Amber}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Stretch="Uniform" Width="18" Height="18" VerticalAlignment="Center" Fill="Transparent" />
+                                        <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
+                                            <TextBlock Text="Где вы говорите и что становится тише" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            <TextBlock Text="Источники — приложения, где звучит голос; цели — музыка, браузеры и игры, которые приглушаются. Имя с * ловит семейство приложений: opera* поймает opera_gx, *browser* — любой браузер." Style="{StaticResource Caption}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <Button Grid.Column="2" Content="Понятно" Style="{StaticResource GhostButton}" Padding="12,7" VerticalAlignment="Center" Click="DismissHint_Click" Tag="apps" />
+                                    </Grid>
+                                </Border>
 
                                 <Border Style="{StaticResource Card}" Margin="0,0,0,14">
                                     <StackPanel>
@@ -513,6 +536,18 @@
                             <TextBlock x:Name="FooterText" Grid.Row="3" Grid.ColumnSpan="2" Style="{StaticResource Caption}" Margin="2,10,0,12" TextWrapping="Wrap" />
                             <ScrollViewer x:Name="SettingsScroll" Grid.Row="2" Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
                                 <StackPanel>
+                                    <!-- подсказка «Настроек» (Hints.Settings) -->
+                                    <Border x:Name="SettingsHint" Visibility="Collapsed" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="12" Padding="14,9" Margin="0,0,0,14">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <Path Data="{StaticResource IconHelp}" Stroke="{StaticResource Amber}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Stretch="Uniform" Width="18" Height="18" VerticalAlignment="Center" Fill="Transparent" />
+                                            <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
+                                                <TextBlock Text="Поиск идёт по привычным словам" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                                <TextBlock Text="Введите «порог», «атака», «возврат» или «трей» — останутся только подходящие разделы. А «?» в заголовке окна открывает справку со схемами." Style="{StaticResource Caption}" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <Button Grid.Column="2" Content="Понятно" Style="{StaticResource GhostButton}" Padding="12,7" VerticalAlignment="Center" Click="DismissHint_Click" Tag="settings" />
+                                        </Grid>
+                                    </Border>
                                     <TextBlock x:Name="NoMatches" Text="Ничего не найдено" Visibility="Collapsed" Style="{StaticResource Caption}" />
                                 <Border x:Name="SettingsCardDuck" Style="{StaticResource Card}" Margin="0,0,0,14">
                                     <StackPanel>
@@ -666,6 +701,8 @@
                                             <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="Стартовать свёрнутым в трей" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" /><CheckBox x:Name="StStartMin" Grid.Column="1" Style="{StaticResource Switch}" Checked="StartMin_Changed" Unchecked="StartMin_Changed" /></Grid>
                                             <Border Height="1" Background="{StaticResource Line}" Margin="0,8" />
                                             <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="Закрывать в трей вместо выхода" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" /><CheckBox x:Name="StTray" Grid.Column="1" Style="{StaticResource Switch}" Checked="Tray_Changed" Unchecked="Tray_Changed" /></Grid>
+                                            <Border Height="1" Background="{StaticResource Line}" Margin="0,8" />
+                                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Margin="0,0,12,0"><TextBlock Text="Короткие подсказки" FontSize="12" TextWrapping="Wrap" /><TextBlock Text="Пояснения на «Ленте», в «Приложениях» и «Настройках». Закрытые можно вернуть этой кнопкой." Style="{StaticResource Caption}" TextWrapping="Wrap" /></StackPanel><Button Grid.Column="1" Content="Показать подсказки снова" Style="{StaticResource GhostButton}" VerticalAlignment="Center" Click="ShowHintsAgain_Click" /></Grid>
                                         </StackPanel>
                                     </StackPanel>
                                 </Border>

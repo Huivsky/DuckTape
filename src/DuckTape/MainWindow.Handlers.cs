@@ -690,6 +690,31 @@ public partial class MainWindow
 
     private void HelpLink_Click(object sender, RoutedEventArgs e) => OpenHelp();
 
+    private void DismissHint_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement element || element.Tag is not string id) return;
+        if (!Hints.MarkSeen(_settingsStore.Current, id)) return;
+        _settingsStore.Save();
+        SyncHints();
+    }
+
+    private void ShowHintsAgain_Click(object sender, RoutedEventArgs e)
+    {
+        Hints.Reset(_settingsStore.Current);
+        _settingsStore.Save();
+        SyncHints();
+    }
+
+    /// <summary>Показывает те контекстные подсказки, уроки которых ещё не закрыты (SeenHints).</summary>
+    private void SyncHints()
+    {
+        if (TapeHint == null || AppsHint == null || SettingsHint == null) return;
+        var s = _settingsStore.Current;
+        HintReveal.SetVisible(TapeHint, !Hints.IsSeen(s, Hints.Tape));
+        HintReveal.SetVisible(AppsHint, !Hints.IsSeen(s, Hints.Apps));
+        HintReveal.SetVisible(SettingsHint, !Hints.IsSeen(s, Hints.Settings));
+    }
+
     private void OpenWhatsNewLink_Click(object sender, RoutedEventArgs e) => OpenWhatsNew();
 
     /// <summary>Встроенная справка «Как это работает». Из неё можно перейти в настройки или «Что нового».</summary>

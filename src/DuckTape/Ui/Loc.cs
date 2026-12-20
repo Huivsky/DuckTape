@@ -665,6 +665,16 @@ public static class Loc
         ["DuckTape обновлён с {0} до {1}"] = "DuckTape updated from {0} to {1}",
         ["История версий DuckTape до {0}"] = "DuckTape release history up to {0}",
         ["DuckTape обновлён до {0}. Что нового — в настройках."] = "DuckTape updated to {0}. See what's new in Settings.",
+
+        // контекстные подсказки
+        ["Тяните ползунок DUCK LEVEL или крутите колесо мыши над ним: так меняется громкость целей во время разговора. Янтарная линия слева — голос, зелёная справа — то, что играет."] = "Drag the DUCK LEVEL slider or scroll the mouse wheel over it to change target volume during a conversation. The amber line on the left is voice; the green one on the right is what is playing.",
+        ["Где вы говорите и что становится тише"] = "Where you talk and what gets quieter",
+        ["Источники — приложения, где звучит голос; цели — музыка, браузеры и игры, которые приглушаются. Имя с * ловит семейство приложений: opera* поймает opera_gx, *browser* — любой браузер."] = "Sources are apps where voice is heard; targets are music, browsers and games that get quieter. A name with * matches a family of apps: opera* catches opera_gx, *browser* catches any browser.",
+        ["Поиск идёт по привычным словам"] = "Search works with familiar words",
+        ["Введите «порог», «атака», «возврат» или «трей» — останутся только подходящие разделы. А «?» в заголовке окна открывает справку со схемами."] = "Type “threshold”, “attack”, “return” or “tray” to keep only matching sections. And “?” in the window title opens help with diagrams.",
+        ["Короткие подсказки"] = "Short hints",
+        ["Пояснения на «Ленте», в «Приложениях» и «Настройках». Закрытые можно вернуть этой кнопкой."] = "Tips on the Tape, Apps and Settings pages. Closed tips can be brought back with this button.",
+        ["Показать подсказки снова"] = "Show hints again",
         ["Горячие клавиши стали компактнее: действие и его значение — секунды, минуты или проценты — настраиваются в одном чипе."] = "Hotkeys are more compact: the action and its value — seconds, minutes or percent — are set in one chip.",
         ["Профили «Игры», «Работа» и «Ночь» выбираются из одного действия «Профиль», а старые привязки переводятся сами."] = "Profiles “Games”, “Work” and “Night” are picked from one “Profile” action, and old bindings are migrated automatically.",
         ["Предел громкости не даёт музыке и играм играть громче выбранного уровня — общего или своего у каждой цели."] = "The volume limit keeps music and games from playing louder than the chosen level — shared or per target.",
