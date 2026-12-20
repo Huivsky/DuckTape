@@ -205,7 +205,7 @@ public sealed class AppSettings
     /// 4 соответствует версиям до объединения целей в один рабочий список,
     /// 5 соответствует версиям до опции «Использовать профили» (<see cref="ShowProfiles"/>),
     /// 6 соответствует версиям до параметров действий горячих клавиш: профиль, пауза, своё время и процент,
-    /// 7 соответствует версиям до мастера первого запуска, подсказок и просмотренных версий.</summary>
+    /// 7 соответствует версиям до обучения первого запуска, подсказок и просмотренных версий.</summary>
     public int SettingsVersion { get; set; }
 
     public bool Enabled { get; set; } = true;
@@ -331,10 +331,10 @@ public sealed class AppSettings
     /// <summary>Язык интерфейса: "auto" (как в Windows), "ru" или "en".</summary>
     public string Language { get; set; } = "auto";
 
-    /// <summary>Мастер первого запуска пройден или пропущен. У старых настроек всегда true, чтобы мастер не появлялся внезапно.</summary>
+    /// <summary>Обучение первого запуска пройдено или пропущено. У старых настроек всегда true, чтобы обучение не появлялось внезапно.</summary>
     public bool OnboardingCompleted { get; set; }
 
-    /// <summary>Шаг мастера первого запуска, на котором окно закрыли: 0, 1, 2 или 3 (итоговая сводка). После прохождения сбрасывается в 0.</summary>
+    /// <summary>Шаг обучения первого запуска: 0–7 (приветствие, элементы интерфейса и итог). После прохождения сбрасывается в 0.</summary>
     public int OnboardingStep { get; set; }
 
     /// <summary>Идентификаторы уже показанных (закрытых) контекстных подсказок. Кнопка «Показать подсказки снова» очищает список.</summary>
@@ -812,7 +812,7 @@ public sealed class AppSettings
 
         OutputDeviceId ??= "";
         MicrophoneDeviceId ??= "";
-        OnboardingStep = Clamp(OnboardingStep, 0, 3);
+        OnboardingStep = Clamp(OnboardingStep, 0, Ui.OnboardingTour.LastStep);
         SeenHints = (SeenHints ?? new List<string>())
             .Select(n => (n ?? "").Trim())
             .Where(n => n.Length > 0)

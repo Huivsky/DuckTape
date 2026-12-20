@@ -30,7 +30,7 @@
                                    FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <Button Style="{StaticResource IconButton}" Click="HelpBtn_Click" ToolTip="Как это работает"><Path Data="{StaticResource IconHelp}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Stretch="Uniform" Width="16" Height="16" Fill="Transparent" /></Button>
+                        <Button x:Name="HelpBtn" Style="{StaticResource IconButton}" Click="HelpBtn_Click" ToolTip="Как это работает"><Path Data="{StaticResource IconHelp}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Stretch="Uniform" Width="16" Height="16" Fill="Transparent" /></Button>
                         <Button Style="{StaticResource IconButton}" Margin="2,0,0,0" Click="MinimizeBtn_Click" ToolTip="Свернуть"><Path Data="{StaticResource IconMinimize}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="14" Height="14" /></Button>
                         <Button Style="{StaticResource IconButton}" Margin="2,0,0,0" Click="CloseBtn_Click" ToolTip="В трей"><Path Data="{StaticResource IconClose}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="13" Height="13" /></Button>
                     </StackPanel>
@@ -298,7 +298,7 @@
                                 </StackPanel>
 
                                 <!-- tape -->
-                                <Border Background="{StaticResource PanelSoft}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="15" Padding="22,20">
+                                <Border x:Name="TapeCard" Background="{StaticResource PanelSoft}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="15" Padding="22,20">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
@@ -469,7 +469,7 @@
                                     </Grid>
                                 </Border>
 
-                                <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                                <Border x:Name="AppsSourcesCard" Style="{StaticResource Card}" Margin="0,0,0,14">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconMic}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Источники голоса" Style="{StaticResource SectionTitle}" /></StackPanel>
                                         <TextBlock Text="Когда звук идёт из любого выбранного приложения, утка ныряет." Style="{StaticResource Caption}" Margin="0,2,0,10" />
@@ -485,7 +485,7 @@
                                     </StackPanel>
                                 </Border>
 
-                                <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                                <Border x:Name="AppsTargetsCard" Style="{StaticResource Card}" Margin="0,0,0,14">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconHeadphones}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Что становится тише" Style="{StaticResource SectionTitle}" /></StackPanel>
                                         <TextBlock Text="Можно задать свой уровень для приложения. По умолчанию используется общий duck level." Style="{StaticResource Caption}" Margin="0,2,0,2" />
@@ -517,9 +517,9 @@
 
                         <!-- =================== SETTINGS =================== -->
                         <Grid x:Name="PaneSettings" Visibility="Collapsed" Margin="24,18,16,0">
-                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /></Grid.ColumnDefinitions>
-                            <Grid Grid.ColumnSpan="2" Margin="0,0,8,14">
+                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                            <Grid Grid.ColumnSpan="3" Margin="0,0,8,14">
                                 <TextBlock Text="Настройки" FontSize="26" FontWeight="Bold" />
                             </Grid>
                             <Grid x:Name="SectionTools" Grid.Row="2" Width="214" Margin="0,0,14,10" VerticalAlignment="Top">
@@ -533,8 +533,36 @@
                                 <Button Grid.Column="1" x:Name="CompactSection" Style="{StaticResource GhostButton}" Margin="10,0,0,0" Width="232" Visibility="Collapsed" Click="SectionMenu_Click" />
                                 <StackPanel x:Name="SectionList" Grid.Row="1" Margin="0,10,0,0" />
                             </Grid>
-                            <TextBlock x:Name="FooterText" Grid.Row="3" Grid.ColumnSpan="2" Style="{StaticResource Caption}" Margin="2,10,0,12" TextWrapping="Wrap" />
-                            <ScrollViewer x:Name="SettingsScroll" Grid.Row="2" Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+                            <!-- Колонка профилей появляется плавно, когда включена панель профилей; окно при этом не меняет размер. -->
+                            <Border x:Name="ProfileColumn" Grid.Row="2" Grid.Column="1" Width="0" Margin="0,0,14,10" VerticalAlignment="Top"
+                                    Background="{StaticResource PanelSoft}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12"
+                                    ClipToBounds="True" Visibility="Collapsed" Opacity="0">
+                                <StackPanel Width="170" Margin="11">
+                                    <TextBlock Text="Профили" Style="{StaticResource SectionTitle}" Margin="0,0,0,8" />
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <TextBlock Text="Профиль" VerticalAlignment="Center" Foreground="{StaticResource TextSoft}" FontSize="12" />
+                                        <TextBlock x:Name="ProfileDirty" Grid.Column="1" Foreground="{StaticResource Amber}" FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0" Visibility="Collapsed" />
+                                    </Grid>
+                                    <Button x:Name="ProfilePicker" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center"
+                                            Style="{StaticResource GhostButton}" Padding="10,6" ToolTip="Выбрать профиль" Click="ProfilePicker_Click">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="ProfileLabel" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                            <Path Grid.Column="1" Data="{StaticResource IconChevronDown}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                  Stretch="Uniform" Width="11" Height="11" Margin="10,0,0,0" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Button>
+                                    <Button x:Name="ProfileSave" Content="Сохранить" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Stretch" Margin="0,8,0,0" Click="ProfileSave_Click" />
+                                    <Button x:Name="ProfileCopy" Content="Сохранить как…" Style="{StaticResource GhostButton}" HorizontalAlignment="Stretch" Margin="0,6,0,0" Click="ManageProfiles_Click" />
+                                    <Button x:Name="ProfileManage" Content="Управление" Style="{StaticResource GhostButton}" HorizontalAlignment="Stretch" Margin="0,6,0,0" Click="ManageProfiles_Click" />
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="FooterLinks" Grid.Row="3" Grid.ColumnSpan="3" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="0,6,0,2">
+                                <TextBlock x:Name="FooterLinksText" FontSize="12" TextWrapping="Wrap" />
+                            </Border>
+                            <TextBlock x:Name="FooterText" Grid.Row="4" Grid.ColumnSpan="3" Style="{StaticResource Caption}" Margin="2,4,0,12" TextWrapping="Wrap" />
+                            <ScrollViewer x:Name="SettingsScroll" Grid.Row="2" Grid.Column="2" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
                                 <StackPanel>
                                     <!-- подсказка «Настроек» (Hints.Settings) -->
                                     <Border x:Name="SettingsHint" Visibility="Collapsed" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="12" Padding="14,9" Margin="0,0,0,14">
@@ -759,32 +787,6 @@
                             </ScrollViewer>
                         </Grid>
                     </Grid>
-                    <Border x:Name="ProfileBar" Grid.Row="1" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="20,10" Visibility="Collapsed">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Профиль" Grid.Column="0" VerticalAlignment="Center" Foreground="{StaticResource TextSoft}" FontSize="12" Margin="0,0,12,0" />
-                            <Button x:Name="ProfilePicker" Grid.Column="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center"
-                                    Style="{StaticResource GhostButton}" Padding="10,6" ToolTip="Выбрать профиль" Click="ProfilePicker_Click">
-                                <Grid>
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                    <TextBlock x:Name="ProfileLabel" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                    <Path Grid.Column="1" Data="{StaticResource IconChevronDown}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                          Stretch="Uniform" Width="11" Height="11" Margin="10,0,0,0" VerticalAlignment="Center" />
-                                </Grid>
-                            </Button>
-                            <TextBlock x:Name="ProfileDirty" Grid.Column="2" Foreground="{StaticResource Amber}" FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" Visibility="Collapsed" />
-                            <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
-                                <Button x:Name="ProfileSave" Content="Сохранить" Style="{StaticResource PrimaryButton}" Click="ProfileSave_Click" />
-                                <Button x:Name="ProfileCopy" Content="Сохранить как…" Style="{StaticResource GhostButton}" Margin="8,0" Click="ManageProfiles_Click" />
-                                <Button x:Name="ProfileManage" Content="Управление" Style="{StaticResource GhostButton}" Click="ManageProfiles_Click" />
-                            </StackPanel>
-                        </Grid>
-                    </Border>
                     <!-- Slide-out Quick Setup -->
                     <Border Grid.RowSpan="2" x:Name="QuickOverlay" Background="#66000000" Visibility="Collapsed" Panel.ZIndex="20" MouseLeftButtonDown="QuickOverlay_Click" />
                     <Border Grid.RowSpan="2" x:Name="QuickPanel" Width="330" HorizontalAlignment="Right" Visibility="Collapsed" IsHitTestVisible="False" IsEnabled="False" Background="{StaticResource Panel}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1,0,0,0" CornerRadius="0,0,15,0" Padding="22" Panel.ZIndex="21">
@@ -858,6 +860,57 @@
                         </ScrollViewer>
                     </Border>
                 </Grid>
+            </Grid>
+
+            <!-- ====== ОБУЧЕНИЕ: затемнение, рамка вокруг элемента и карточка с пояснением ====== -->
+            <Grid x:Name="TourLayer" Grid.RowSpan="2" Visibility="Collapsed" Panel.ZIndex="40" Background="Transparent">
+                <Path x:Name="TourDim" Stretch="None" Fill="#D40A0C10" />
+                <Border x:Name="TourFrame" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top" BorderBrush="{StaticResource AmberBright}" BorderThickness="2" CornerRadius="12" Opacity="0">
+                    <Border.Effect>
+                        <DropShadowEffect Color="#EFAA3D" BlurRadius="28" ShadowDepth="0" Opacity="0.9" />
+                    </Border.Effect>
+                </Border>
+                <Border x:Name="TourCallout" Width="344" HorizontalAlignment="Left" VerticalAlignment="Top"
+                        Background="{StaticResource Panel}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1"
+                        CornerRadius="14" Padding="18,16" Panel.ZIndex="2">
+                    <Border.Effect>
+                        <DropShadowEffect Color="#000000" BlurRadius="30" ShadowDepth="0" Opacity="0.6" />
+                    </Border.Effect>
+                    <StackPanel>
+                        <Grid>
+                            <TextBlock x:Name="TourCounter" Style="{StaticResource Caption}" VerticalAlignment="Center" />
+                            <Button x:Name="TourClose" Style="{StaticResource IconButton}" HorizontalAlignment="Right" VerticalAlignment="Top" Click="TourClose_Click" ToolTip="Закрыть обучение">
+                                <Path Data="{StaticResource IconClose}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="12" Height="12" />
+                            </Button>
+                        </Grid>
+                        <TextBlock x:Name="TourTitle" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,0" />
+                        <TextBlock x:Name="TourBody" Style="{StaticResource Caption}" FontSize="12.5" TextWrapping="Wrap" Margin="0,6,0,0" />
+                        <StackPanel x:Name="TourLangRow" Orientation="Horizontal" Margin="0,12,0,0" Visibility="Collapsed">
+                            <Border Background="{StaticResource PanelDeep}" CornerRadius="9" Padding="3">
+                                <UniformGrid Columns="2">
+                                    <RadioButton x:Name="TourLangRu" GroupName="TourLang" Style="{StaticResource SegmentButton}" Content="Русский" HorizontalContentAlignment="Center" Checked="TourLanguage_Checked" />
+                                    <RadioButton x:Name="TourLangEn" GroupName="TourLang" Style="{StaticResource SegmentButton}" Content="English" HorizontalContentAlignment="Center" Checked="TourLanguage_Checked" />
+                                </UniformGrid>
+                            </Border>
+                        </StackPanel>
+                        <StackPanel x:Name="TourCheckRow" Margin="0,12,0,0" Visibility="Collapsed">
+                            <Button x:Name="TourCheck" Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Click="TourCheck_Click">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="{StaticResource IconVolumeDown}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="14" Height="14" Margin="0,0,8,0" />
+                                    <TextBlock Text="Проверить на пару секунд" />
+                                </StackPanel>
+                            </Button>
+                            <TextBlock x:Name="TourCheckNote" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,7,0,0" />
+                        </StackPanel>
+                        <Grid Margin="0,16,0,0">
+                            <Button x:Name="TourSkip" Content="Пропустить" Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Padding="12,7" Click="TourSkip_Click" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button x:Name="TourBack" Content="Назад" Style="{StaticResource GhostButton}" Padding="12,7" Margin="0,0,8,0" Click="TourBack_Click" />
+                                <Button x:Name="TourNext" Content="Далее" Style="{StaticResource PrimaryButton}" Padding="18,8" Click="TourNext_Click" />
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
             </Grid>
         </Grid>
     </Border>

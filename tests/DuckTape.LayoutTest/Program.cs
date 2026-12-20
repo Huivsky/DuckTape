@@ -6,6 +6,7 @@ using System.Linq;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using DuckTape.Audio;
@@ -42,31 +43,43 @@ internal static class Program
         var window = new MainWindow();
         var root = (FrameworkElement)window.Content;
         if (!CheckFixedWindow(window, "startup")) return 4;
+        var baseWidth = window.Width;
         var baseHeight = window.Height;
         if (!CheckNoTapeScroll(window, root, "startup")) return 4;
         if (!CheckButtonTemplate()) return 4;
 
-        var applyFixed = typeof(MainWindow).GetMethod("ApplyFixedWindowSize",
-            BindingFlags.Instance | BindingFlags.NonPublic)
-            ?? throw new InvalidOperationException("ApplyFixedWindowSize not found");
-
-        // Панель профилей меняет высоту окна; размер по-прежнему фиксируется и лента не прокручивается.
+        // Профили показываются колонкой в «Настройках», но размер окна при включении и выключении не меняется.
         App.Store.Current.ShowProfiles = true;
         window.ReloadFromSettings();
-        applyFixed.Invoke(window, null);
         if (!CheckFixedWindow(window, "profiles") || !CheckNoTapeScroll(window, root, "profiles")) return 4;
-        if (window.Height <= baseHeight + 0.5)
+        if (Math.Abs(window.Width - baseWidth) > 0.01 || Math.Abs(window.Height - baseHeight) > 0.01)
         {
-            Console.WriteLine($"PROFILES FAIL: height {baseHeight} -> {window.Height}");
+            Console.WriteLine($"WINDOW FAIL [profiles] size changed {baseWidth}x{baseHeight} -> {window.Width}x{window.Height}");
             return 4;
         }
+        if (!CheckProfileColumn(window, true, "profiles")) return 4;
+        App.Store.Current.ShowProfiles = false;
+        window.ReloadFromSettings();
+        if (Math.Abs(window.Width - baseWidth) > 0.01 || Math.Abs(window.Height - baseHeight) > 0.01)
+        {
+            Console.WriteLine($"WINDOW FAIL [no-profiles] size changed {baseWidth}x{baseHeight} -> {window.Width}x{window.Height}");
+            return 4;
+        }
+        if (!CheckProfileColumn(window, false, "no-profiles")) return 4;
+        App.Store.Current.ShowProfiles = true;
+        window.ReloadFromSettings();
 
-        // Смена языка пересчитывает фиксированный размер под новые подписи.
+        // Смена языка не меняет зафиксированный размер окна; подписи обоих языков помещаются.
         var other = lang == "ru" ? "en" : "ru";
         Loc.SetLanguage(other);
         if (!CheckFixedWindow(window, "lang " + other) || !CheckNoTapeScroll(window, root, "lang " + other)) return 4;
         Loc.SetLanguage(lang);
         if (!CheckFixedWindow(window, "lang " + lang) || !CheckNoTapeScroll(window, root, "lang " + lang)) return 4;
+        if (Math.Abs(window.Width - baseWidth) > 0.01 || Math.Abs(window.Height - baseHeight) > 0.01)
+        {
+            Console.WriteLine($"WINDOW FAIL [lang] size changed {baseWidth}x{baseHeight} -> {window.Width}x{window.Height}");
+            return 4;
+        }
 
         if (!CheckMirror(window))
         {
@@ -130,7 +143,8 @@ internal static class Program
             pane.Visibility = Visibility.Collapsed;
         }
         if (!CheckSearch(window, root, size)) issues++;
-        if (!CheckOnboarding(lang, engine)) issues++;
+        if (!CheckFooter(window, lang)) issues++;
+        if (!CheckTour(window, root, size, lang)) issues++;
         if (!CheckHelp(lang)) issues++;
         if (!CheckWhatsNew(lang)) issues++;
         Console.WriteLine($"TEXT TOTAL problems={issues}");
@@ -217,21 +231,100 @@ internal static class Program
         return ok;
     }
 
-    /// <summary>Мастер первого запуска: каждый шаг помещается в окно, без обрезанных подписей.</summary>
-    private static bool CheckOnboarding(string lang, AudioDuckingEngine engine)
+    /// <summary>
+    /// Обучение первого запуска: затемнение с вырезом, рамка вокруг целевого элемента,
+    /// карточка с пояснением целиком помещается в окно, подписи не обрезаны.
+    /// </summary>
+    private static bool CheckTour(MainWindow window, FrameworkElement root, Size size, string lang)
     {
         var ok = true;
-        var window = new OnboardingWindow(App.Store, engine, () => null, () => { }, false);
-        var root = (FrameworkElement)window.Content;
-        var size = new Size(window.Width, window.Height);
-        var go = typeof(OnboardingWindow).GetMethod("GoToStep", BindingFlags.Instance | BindingFlags.NonPublic)
-            ?? throw new InvalidOperationException("GoToStep not found");
-        for (var step = 0; step <= 3; step++)
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var select = typeof(MainWindow).GetMethod("SelectTourStep", flags)
+            ?? throw new InvalidOperationException("SelectTourStep not found");
+        var end = typeof(MainWindow).GetMethod("EndTour", flags)
+            ?? throw new InvalidOperationException("EndTour not found");
+        var start = typeof(MainWindow).GetMethod("StartTour", flags)
+            ?? throw new InvalidOperationException("StartTour not found");
+        var layout = typeof(MainWindow).GetMethod("LayoutTour", flags)
+            ?? throw new InvalidOperationException("LayoutTour not found");
+
+        start.Invoke(window, new object[] { false });
+        var layer = (FrameworkElement)window.FindName("TourLayer");
+        var callout = (FrameworkElement)window.FindName("TourCallout");
+        var frame = (FrameworkElement)window.FindName("TourFrame");
+        var dim = (System.Windows.Shapes.Path)window.FindName("TourDim");
+
+        for (var step = 0; step < OnboardingTour.Count; step++)
         {
-            go.Invoke(window, new object[] { step });
+            select.Invoke(window, new object[] { step });
             root.Measure(size);
             root.Arrange(new Rect(size));
             root.UpdateLayout();
+            // Повторная укладка после прокрутки выбранного раздела, как в реальном окне.
+            layout.Invoke(window, null);
+            root.Measure(size);
+            root.Arrange(new Rect(size));
+            root.UpdateLayout();
+
+            if (layer.Visibility != Visibility.Visible)
+            {
+                Console.WriteLine($"TOUR FAIL [{lang} step={step}] layer hidden");
+                ok = false;
+                continue;
+            }
+
+            var pos = callout.TranslatePoint(new Point(0, 0), root);
+            if (pos.X < -0.5 || pos.Y < -0.5 ||
+                pos.X + callout.ActualWidth > size.Width + 0.5 ||
+                pos.Y + callout.ActualHeight > size.Height + 0.5)
+            {
+                Console.WriteLine($"TOUR FAIL [{lang} step={step}] callout outside window " +
+                                  $"at {pos.X:F1},{pos.Y:F1} size {callout.ActualWidth:F1}x{callout.ActualHeight:F1} window {size.Width:F1}x{size.Height:F1}");
+                ok = false;
+            }
+
+            var targetName = OnboardingTour.Steps[step].Target;
+            if (targetName == null)
+            {
+                if (frame.Opacity > 0.01)
+                {
+                    Console.WriteLine($"TOUR FAIL [{lang} step={step}] frame visible on a centered step");
+                    ok = false;
+                }
+            }
+            else if (window.FindName(targetName) is FrameworkElement target &&
+                     target.Visibility == Visibility.Visible && target.ActualWidth > 0 && target.ActualHeight > 0)
+            {
+                var origin = target.TranslatePoint(new Point(0, 0), layer);
+                var framePos = frame.TranslatePoint(new Point(0, 0), layer);
+                // Высокая карточка может уходить под нижний край окна: рамка обводит видимую часть.
+                var layerSize = new Size(layer.ActualWidth, layer.ActualHeight);
+                var left = Math.Max(0, origin.X);
+                var top = Math.Max(0, origin.Y);
+                var right = Math.Min(layerSize.Width, origin.X + target.ActualWidth);
+                var bottomEdge = Math.Min(layerSize.Height, origin.Y + target.ActualHeight);
+                var inside = framePos.X <= left + 0.5 && framePos.Y <= top + 0.5 &&
+                             framePos.X + frame.ActualWidth >= right - 0.5 &&
+                             framePos.Y + frame.ActualHeight >= bottomEdge - 0.5;
+                if (frame.Opacity < 0.5 || !inside)
+                {
+                    Console.WriteLine($"TOUR FAIL [{lang} step={step}] frame {framePos.X:F1},{framePos.Y:F1} " +
+                                      $"{frame.ActualWidth:F1}x{frame.ActualHeight:F1} does not cover {targetName} " +
+                                      $"at {origin.X:F1},{origin.Y:F1} {target.ActualWidth:F1}x{target.ActualHeight:F1}");
+                    ok = false;
+                }
+                if (dim.Data is not CombinedGeometry)
+                {
+                    Console.WriteLine($"TOUR FAIL [{lang} step={step}] dim has no hole for {targetName}");
+                    ok = false;
+                }
+            }
+            else
+            {
+                Console.WriteLine($"TOUR FAIL [{lang} step={step}] target {targetName} is not visible");
+                ok = false;
+            }
+
             var count = 0;
             void Visit(DependencyObject node)
             {
@@ -243,21 +336,31 @@ internal static class Program
                     if (problem != null)
                     {
                         ok = false;
-                        Console.WriteLine($"CLIP-TEXT [onboarding {lang} step={step}] {t.Name} {problem}: {t.Text}");
+                        Console.WriteLine($"CLIP-TEXT [tour {lang} step={step}] {t.Name} {problem}: {t.Text}");
                     }
                 }
                 for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
                     Visit(VisualTreeHelper.GetChild(node, i));
             }
-            Visit(root);
-            Console.WriteLine($"ONBOARDING {lang} {size.Width}x{size.Height} step={step} checked={count}");
+            Visit(layer);
+            Console.WriteLine($"TOUR {lang} {size.Width}x{size.Height} step={step} checked={count} " +
+                              $"callout={callout.ActualWidth:F0}x{callout.ActualHeight:F0} target={targetName ?? "center"}");
             if (count < 3)
             {
-                Console.WriteLine($"ONBOARDING FAIL [{lang} step={step}] empty step");
+                Console.WriteLine($"TOUR FAIL [{lang} step={step}] empty card");
                 ok = false;
             }
         }
-        window.Close();
+
+        // После закрытия слой скрыт, а обучение считается пройденным.
+        end.Invoke(window, new object[] { false });
+        if (layer.Visibility != Visibility.Collapsed || !App.Store.Current.OnboardingCompleted ||
+            App.Store.Current.OnboardingStep != 0)
+        {
+            Console.WriteLine($"TOUR FAIL [{lang}] not closed cleanly: layer={layer.Visibility} " +
+                              $"completed={App.Store.Current.OnboardingCompleted} step={App.Store.Current.OnboardingStep}");
+            ok = false;
+        }
         return ok;
     }
 
@@ -468,6 +571,59 @@ internal static class Program
             ok = false;
         }
         Console.WriteLine(ok ? $"SEARCH caret={caret.X:F1} placeholder={placeholderLeft:F1} focus-hide=ok" : "SEARCH FAIL");
+        return ok;
+    }
+
+    /// <summary>Колонка профилей в «Настройках» появляется и скрывается без изменения размера окна.</summary>
+    private static bool CheckProfileColumn(MainWindow window, bool visible, string label)
+    {
+        var column = window.FindName("ProfileColumn") as FrameworkElement;
+        var ok = column != null && (visible
+            ? column.Visibility == Visibility.Visible && column.Width > 100
+            : column.Visibility == Visibility.Collapsed && column.Width < 0.01);
+        Console.WriteLine(ok
+            ? $"PROFILE COLUMN [{label}] visible={visible} width={column!.Width:F0}"
+            : $"PROFILE COLUMN FAIL [{label}] visible={visible} state={column?.Visibility} width={column?.Width:F1}");
+        return ok;
+    }
+
+    /// <summary>«Что нового» и «Как это работает» вынесены отдельно, «История на GitHub» остаётся в нижней строке.</summary>
+    private static bool CheckFooter(MainWindow window, string lang)
+    {
+        var links = window.FindName("FooterLinksText") as TextBlock;
+        var bottom = window.FindName("FooterText") as TextBlock;
+        if (links == null || bottom == null)
+        {
+            Console.WriteLine($"FOOTER FAIL [{lang}] missing elements");
+            return false;
+        }
+        static string Flatten(TextBlock block)
+        {
+            var text = new System.Text.StringBuilder();
+            void Walk(InlineCollection inlines)
+            {
+                foreach (var inline in inlines)
+                {
+                    if (inline is Run run) text.Append(run.Text);
+                    else if (inline is Hyperlink link) Walk(link.Inlines);
+                }
+            }
+            Walk(block.Inlines);
+            return text.ToString();
+        }
+        var linksText = Flatten(links);
+        var bottomText = Flatten(bottom);
+        var whatsNew = Loc.T("Что нового");
+        var help = Loc.T("Как это работает");
+        var github = Loc.T("История на GitHub");
+        var ok = linksText.Contains(whatsNew, StringComparison.Ordinal) &&
+                 linksText.Contains(help, StringComparison.Ordinal) &&
+                 !linksText.Contains(github, StringComparison.Ordinal) &&
+                 bottomText.Contains(github, StringComparison.Ordinal) &&
+                 bottomText.Contains("DuckTape", StringComparison.Ordinal) &&
+                 !bottomText.Contains(whatsNew, StringComparison.Ordinal) &&
+                 !bottomText.Contains(help, StringComparison.Ordinal);
+        Console.WriteLine(ok ? $"FOOTER [{lang}] links-separate=ok" : $"FOOTER FAIL [{lang}] links='{linksText}' bottom='{bottomText}'");
         return ok;
     }
 

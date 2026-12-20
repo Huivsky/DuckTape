@@ -139,8 +139,8 @@ public sealed class SettingsStore
                 if (loaded.SettingsVersion < 6)
                     loaded.ShowProfiles = loaded.SettingsVersion >= 5;
 
-                // Версия < 8: мастер первого запуска, подсказки и «Что нового» появились позже.
-                // У кого настройки уже есть, мастер не показываем: он предназначен для чистой установки.
+                // Версия < 8: обучение первого запуска, подсказки и «Что нового» появились позже.
+                // У кого настройки уже есть, обучение не показываем: оно предназначено для чистой установки.
                 if (loaded.SettingsVersion < 8)
                     loaded.OnboardingCompleted = true;
 

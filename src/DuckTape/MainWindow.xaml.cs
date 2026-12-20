@@ -57,6 +57,9 @@ public partial class MainWindow : Window
     private bool _disabledBannerWanted;
     private bool _echoBannerWanted;
     private bool _autoAddBannerWanted;
+    private bool? _profileColumnShown;
+    private int _profileColumnVersion;
+    private const double ProfileColumnWidth = 194;
     private readonly SettingsMirror _mirror = new();
 
     public MainWindow()
@@ -135,7 +138,8 @@ public partial class MainWindow : Window
             BuildFooter();
             SyncHints();
 
-            // Панель профилей внизу окна: включается переключателем «Использовать профили» в настройках.
+            // Колонка профилей в «Настройках»: включается переключателем «Использовать профили».
+            // Появление и исчезновение анимируется внутри страницы, размер окна не меняется.
             if (ProfileLabel != null) ProfileLabel.Text = Loc.T(s.Profile);
             if (ProfileDirty != null)
             {
@@ -143,7 +147,7 @@ public partial class MainWindow : Window
                 ProfileDirty.Text = profileModified ? Loc.T("изменён") : "";
                 ProfileDirty.Visibility = profileModified ? Visibility.Visible : Visibility.Collapsed;
             }
-            if (ProfileBar != null) ProfileBar.Visibility = s.ShowProfiles ? Visibility.Visible : Visibility.Collapsed;
+            SetProfileColumnVisible(s.ShowProfiles);
             if (UseProfiles != null) UseProfiles.IsChecked = s.ShowProfiles;
 
             RenderTargets();
@@ -160,39 +164,41 @@ public partial class MainWindow : Window
 
     private const string ChangelogUrl = "https://github.com/Huivsky/DuckTape/blob/main/CHANGELOG.md";
 
-    /// <summary>Футер «Настроек»: версия, справка, история изменений и кликабельный путь к файлу настроек.</summary>
+    /// <summary>
+    /// Футер «Настроек»: отдельная область со «Что нового» и «Как это работает»,
+    /// а нижней строкой — версия, «История на GitHub» и кликабельный путь к файлу настроек.
+    /// </summary>
     private void BuildFooter()
     {
         var version = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.4.0";
-        FooterText.Inlines.Clear();
-        FooterText.Inlines.Add(new Run("DuckTape " + version + " · "));
 
+        FooterLinksText.Inlines.Clear();
+        var whatsNew = new Hyperlink(new Run(Loc.T("Что нового")))
+        {
+            Foreground = (Brush)FindResource("Amber"),
+            TextDecorations = TextDecorations.Underline
+        };
+        whatsNew.Click += OpenWhatsNewLink_Click;
+        FooterLinksText.Inlines.Add(whatsNew);
+        if (ReleaseNotes.HasUnseen(_settingsStore.Current.SeenVersion, App.AppVersion))
+        {
+            FooterLinksText.Inlines.Add(new Run(" ●")
+            {
+                Foreground = (Brush)FindResource("Amber"),
+                FontSize = 9
+            });
+        }
+        FooterLinksText.Inlines.Add(new Run("   ·   "));
         var help = new Hyperlink(new Run(Loc.T("Как это работает")))
         {
             Foreground = (Brush)FindResource("Amber"),
             TextDecorations = TextDecorations.Underline
         };
         help.Click += HelpLink_Click;
-        FooterText.Inlines.Add(help);
-        FooterText.Inlines.Add(new Run(" · "));
+        FooterLinksText.Inlines.Add(help);
 
-        var changelog = new Hyperlink(new Run(Loc.T("Что нового")))
-        {
-            Foreground = (Brush)FindResource("Amber"),
-            TextDecorations = TextDecorations.Underline
-        };
-        changelog.Click += OpenWhatsNewLink_Click;
-        FooterText.Inlines.Add(changelog);
-        if (ReleaseNotes.HasUnseen(_settingsStore.Current.SeenVersion, App.AppVersion))
-        {
-            FooterText.Inlines.Add(new Run(" ●")
-            {
-                Foreground = (Brush)FindResource("Amber"),
-                FontSize = 9
-            });
-        }
-        FooterText.Inlines.Add(new Run(" · "));
-
+        FooterText.Inlines.Clear();
+        FooterText.Inlines.Add(new Run("DuckTape " + version + " · "));
         var github = new Hyperlink(new Run(Loc.T("История на GitHub")))
         {
             Foreground = (Brush)FindResource("TextSoft"),
@@ -209,6 +215,63 @@ public partial class MainWindow : Window
         };
         settingsPath.Click += OpenSettingsFolder_Click;
         FooterText.Inlines.Add(settingsPath);
+    }
+
+    /// <summary>Плавно показывает или скрывает колонку профилей в «Настройках», не меняя размер окна.</summary>
+    private void SetProfileColumnVisible(bool visible)
+    {
+        if (ProfileColumn == null || _profileColumnShown == visible) return;
+        _profileColumnShown = visible;
+        var version = ++_profileColumnVersion;
+        ProfileColumn.BeginAnimation(WidthProperty, null);
+        ProfileColumn.BeginAnimation(OpacityProperty, null);
+
+        if (!ProfileColumn.IsLoaded || _settingsStore.Current.ReduceMotion)
+        {
+            FinishProfileColumn(version, visible);
+            return;
+        }
+
+        var duration = TimeSpan.FromMilliseconds(200);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        if (visible)
+        {
+            ProfileColumn.Visibility = Visibility.Visible;
+            ProfileColumn.Width = 0;
+            ProfileColumn.Opacity = 0;
+            var grow = new DoubleAnimation(0, ProfileColumnWidth, duration)
+            {
+                EasingFunction = ease,
+                FillBehavior = FillBehavior.Stop
+            };
+            grow.Completed += (_, _) => FinishProfileColumn(version, true);
+            ProfileColumn.BeginAnimation(WidthProperty, grow);
+            ProfileColumn.BeginAnimation(OpacityProperty,
+                new DoubleAnimation(0, 1, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
+            return;
+        }
+
+        var fromWidth = ProfileColumn.ActualWidth > 0 ? ProfileColumn.ActualWidth : ProfileColumnWidth;
+        var fromOpacity = ProfileColumn.Opacity;
+        var shrink = new DoubleAnimation(fromWidth, 0, duration)
+        {
+            EasingFunction = ease,
+            FillBehavior = FillBehavior.Stop
+        };
+        shrink.Completed += (_, _) => FinishProfileColumn(version, false);
+        ProfileColumn.BeginAnimation(WidthProperty, shrink);
+        ProfileColumn.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(fromOpacity, 0, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
+    }
+
+    private void FinishProfileColumn(int version, bool visible)
+    {
+        if (version != _profileColumnVersion || ProfileColumn == null) return;
+        ProfileColumn.BeginAnimation(WidthProperty, null);
+        ProfileColumn.BeginAnimation(OpacityProperty, null);
+        ProfileColumn.Width = visible ? ProfileColumnWidth : 0;
+        ProfileColumn.Opacity = visible ? 1 : 0;
+        ProfileColumn.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>
@@ -316,8 +379,11 @@ public partial class MainWindow : Window
         SwitchPane(PaneTape);
     }
 
-    /// <summary>Последний снимок движка для выбора приложений в мастере первого запуска.</summary>
-    internal EngineSnapshot? LastSnapshot => _lastSnapshot;
+    public void OpenAppsTab()
+    {
+        NavApps.IsChecked = true;
+        SwitchPane(PaneApps);
+    }
 
     private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {

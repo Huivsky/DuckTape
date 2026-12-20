@@ -60,7 +60,7 @@ public partial class MainWindow
 
     /// <summary>
     /// Измерить главную страницу без ограничений и зафиксировать окно ровно по её естественному размеру.
-    /// Вызывается при запуске, смене языка и включении/выключении панели профилей.
+    /// Вызывается один раз при запуске: после этого размер окна не меняется.
     /// </summary>
     private void ApplyFixedWindowSize()
     {
@@ -73,12 +73,14 @@ public partial class MainWindow
         var appsVisibility = PaneApps.Visibility;
         var settingsVisibility = PaneSettings.Visibility;
         var quickVisibility = QuickPanel.Visibility;
+        var tourVisibility = TourLayer?.Visibility ?? Visibility.Collapsed;
         try
         {
             PaneTape.Visibility = Visibility.Visible;
             PaneApps.Visibility = Visibility.Collapsed;
             PaneSettings.Visibility = Visibility.Collapsed;
             QuickPanel.Visibility = Visibility.Collapsed;
+            if (TourLayer != null) TourLayer.Visibility = Visibility.Collapsed;
 
             InvalidateMeasureTree(root);
             root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -113,6 +115,7 @@ public partial class MainWindow
             PaneApps.Visibility = appsVisibility;
             PaneSettings.Visibility = settingsVisibility;
             QuickPanel.Visibility = quickVisibility;
+            if (TourLayer != null) TourLayer.Visibility = tourVisibility;
             // Возвращаем обычные ограничения: следующий проход раскладки должен
             // перемерить дерево под фактический размер окна, а не под бесконечность.
             InvalidateMeasureTree(root);

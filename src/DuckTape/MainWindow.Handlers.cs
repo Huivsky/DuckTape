@@ -299,7 +299,7 @@ public partial class MainWindow
             _lastListRender = DateTime.MinValue;
             ReloadFromSettings();
             Loc.TranslateTree(this);
-            ApplyFixedWindowSize();
+            if (_tourOpen) ShowTourStep(animate: false);
         });
     }
 
@@ -844,7 +844,18 @@ public partial class MainWindow
         if (pane != PaneTape) Hide(PaneTape);
         if (pane != PaneApps) Hide(PaneApps);
         if (pane != PaneSettings) Hide(PaneSettings);
-        FadeIn(pane);
+        if (_tourOpen)
+        {
+            // Во время обучения вкладка открывается сразу: рамка должна совпасть с панелью с первого кадра.
+            pane.BeginAnimation(OpacityProperty, null);
+            pane.RenderTransform = null;
+            pane.Opacity = 1;
+            pane.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            FadeIn(pane);
+        }
 
         if (pane == PaneSettings && HotkeysPanel != null) ReloadSettingsPage();
         if (pane == PaneApps)
@@ -1046,13 +1057,12 @@ public partial class MainWindow
 
     // ──────────────────── профили: включение панели ────────────────────
 
-    /// <summary>Переключатель «Использовать профили»: панель выбора профиля внизу окна.</summary>
+    /// <summary>Переключатель «Использовать профили»: плавно показывает или скрывает колонку профилей в «Настройках».</summary>
     private void UseProfiles_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
         SaveSetting(s => s.ShowProfiles = UseProfiles.IsChecked == true);
         ReloadFromSettings();
-        ApplyFixedWindowSize();
     }
 
     /// <summary>«Сохранить» в панели профилей: сохранить изменения в активный профиль, в том числе встроенный.</summary>

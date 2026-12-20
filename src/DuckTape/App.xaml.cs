@@ -186,7 +186,7 @@ public partial class App : Application
         Engine.Start();
 
         // До создания главного окна: футер «Настроек» сразу видит, нужна ли янтарная точка.
-        // Первый запуск с чистыми настройками: подставить найденные приложения в мастер.
+        // Первый запуск с чистыми настройками: подставить найденные приложения в обучение.
         var preselectDetected = !Store.Current.OnboardingCompleted && string.IsNullOrEmpty(Store.Current.LastRunVersion);
         // Прошлая версия приходит от установщика; без неё остаётся прежнее значение из настроек.
         var previousVersion = options.PreviousVersion ?? Store.Current.LastRunVersion;
@@ -238,7 +238,7 @@ public partial class App : Application
             }
             else
             {
-                // При старте в трей окно не всплывает: мастер появится при первом открытии окна.
+                // При старте в трей окно не всплывает: обучение появится при первом открытии окна.
                 void ShowPending(object? _, DependencyPropertyChangedEventArgs args)
                 {
                     if (!window.IsVisible || Store.Current.OnboardingCompleted)
@@ -247,7 +247,7 @@ public partial class App : Application
                         return;
                     }
                     window.IsVisibleChanged -= ShowPending;
-                    Dispatcher.BeginInvoke(new Action(() => RunOnboarding(window, false)));
+                    Dispatcher.BeginInvoke(new Action(() => RunOnboarding(window, preselectDetected)));
                 }
                 window.IsVisibleChanged += ShowPending;
             }
@@ -280,26 +280,19 @@ public partial class App : Application
         }
     }
 
-    /// <summary>Мастер первого запуска поверх главного окна. Закрытие крестиком сохраняет шаг и не теряет выбор.</summary>
+    /// <summary>Обучение первого запуска поверх главного окна: затемнение, рамка и пояснения.</summary>
     private void RunOnboarding(MainWindow window, bool preselectDetected)
     {
         if (_onboardingOpen || Engine == null || Store.Current.OnboardingCompleted) return;
         _onboardingOpen = true;
         try
         {
-            var onboarding = new OnboardingWindow(
-                Store,
-                Engine,
-                () => window.LastSnapshot,
-                window.ReloadFromSettings,
-                preselectDetected) { Owner = window };
-            var completed = onboarding.ShowDialog() == true;
-            if (completed && onboarding.OpenTapeRequested) window.OpenTapeTab();
             window.Activate();
+            window.StartTour(preselectDetected);
         }
         catch (Exception ex)
         {
-            // Мастер не должен мешать работе приложения: при сбое просто считаем его пройденным.
+            // Обучение не должно мешать работе приложения: при сбое просто считаем его пройденным.
             Log.Warn("onboarding", ex);
             Store.Current.OnboardingCompleted = true;
             Store.Save();

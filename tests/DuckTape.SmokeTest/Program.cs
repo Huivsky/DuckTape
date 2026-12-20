@@ -742,13 +742,13 @@ internal static class Program
         store = Load("""{"SettingsVersion":7,"OnboardingCompleted":false,"OnboardingStep":9,"SeenHints":["sources"," sources ",""],"LastRunVersion":" 0.4.0 ","Targets":[]}""");
         store.Save();
         s = Load().Current;
-        failures += Check("87. v7 → v8: мастер у старых настроек пройден, подсказки и версия очищены",
-            s.SettingsVersion == 8 && s.OnboardingCompleted && s.OnboardingStep == 3 &&
+        failures += Check("87. v7 → v8: обучение у старых настроек пройдено, подсказки и версия очищены",
+            s.SettingsVersion == 8 && s.OnboardingCompleted && s.OnboardingStep == OnboardingTour.LastStep &&
             s.SeenHints.SequenceEqual(new[] { "sources" }) && s.LastRunVersion == "0.4.0" && s.SeenVersion == "",
             "миграция без потери подсказок");
         File.Delete(path);
         s = Load().Current;
-        failures += Check("88. Чистая установка: мастер первого запуска ещё не пройден",
+        failures += Check("88. Чистая установка: обучение первого запуска ещё не пройдено",
             s.SettingsVersion == 8 && !s.OnboardingCompleted && s.OnboardingStep == 0 &&
             s.SeenHints.Count == 0 && s.LastRunVersion == "" && s.SeenVersion == "", "новый settings.json");
         s.ShowProfiles = true;
@@ -1292,11 +1292,17 @@ internal static class Program
         var changed = AppSettings.DefaultTargets();
         changed.RemoveAt(0);
         var targets = OnboardingCatalog.TargetsFrom(new[] { "Spotify", "chrome" });
-        failures += Check("91. Мастер: найденные приложения впереди ручных, стандартные цели распознаются",
+        var tourTargets = OnboardingTour.Steps.Where(x => x.Target != null).Select(x => x.Target!).ToList();
+        var tourPanes = OnboardingTour.Steps.Where(x => x.Pane != null).Select(x => x.Pane!).Distinct().ToList();
+        failures += Check("91. Обучение: найденные приложения впереди ручных, шаги ведут по реальным элементам",
             detected.SequenceEqual(new[] { "Discord", "Telegram", "Slack" }) &&
             OnboardingCatalog.IsDefaultTargets(defaults) && !OnboardingCatalog.IsDefaultTargets(changed) &&
-            targets.Count == 2 && targets[0].Process == "Spotify" && targets[1].Process == "chrome" && targets[0].Enabled,
-            string.Join(", ", detected));
+            targets.Count == 2 && targets[0].Process == "Spotify" && targets[1].Process == "chrome" && targets[0].Enabled &&
+            OnboardingTour.Count >= 6 && OnboardingTour.Steps[0].Center && OnboardingTour.Steps[OnboardingTour.LastStep].Center &&
+            OnboardingTour.Steps[0].ShowLanguage && tourTargets.Count >= 4 &&
+            tourTargets.Distinct(StringComparer.Ordinal).Count() == tourTargets.Count &&
+            tourPanes.SequenceEqual(new[] { OnboardingTour.PaneTape, OnboardingTour.PaneApps, OnboardingTour.PaneSettings }),
+            string.Join(", ", detected) + "; шагов " + OnboardingTour.Count);
 
         var settings = new AppSettings
         {
@@ -1310,7 +1316,7 @@ internal static class Program
         clone.SeenHints.Add("sources");
         failures += Check("92. Настройки обучения: шаг ограничен, копия не делит список подсказок",
             settings.OnboardingStep == 3 && settings.SeenHints.Count == 0 && clone.SeenHints.Count == 1,
-            "итоговая сводка допустима");
+            "шаг " + settings.OnboardingStep + " из " + OnboardingTour.Count);
         return failures;
     }
 
