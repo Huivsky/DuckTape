@@ -955,29 +955,36 @@ internal static class Program
 
     /// <summary>
     /// Панель профилей внизу окна появляется и скрывается без изменения размера окна,
-    /// а управление профилями открывается из списка разделов настроек.
+    /// а раздел «Профили» в оглавлении настроек виден только при включённых профилях и стоит над «Диагностикой».
     /// </summary>
     private static bool CheckProfiles(MainWindow window, bool visible, string label)
     {
         var bar = window.FindName("ProfileBar") as FrameworkElement;
         var removed = window.FindName("ProfileColumn") == null;
         var list = window.FindName("SectionList") as Panel;
-        var toc = list?.Children.OfType<Button>().FirstOrDefault(b => b.Tag as string == "ProfileManager");
-        var ok = bar != null && removed && toc != null && (visible
+        var buttons = list?.Children.OfType<Button>().ToList() ?? new List<Button>();
+        var toc = buttons.FirstOrDefault(b => b.Tag as string == "ProfileManager");
+        var order = buttons.Select(b => b.Tag as string).ToList();
+        var profilesIndex = order.IndexOf("ProfileManager");
+        var diagnosticsIndex = order.IndexOf("SettingsCardDiagnostics");
+        var tocOk = visible
+            ? toc != null && profilesIndex >= 0 && diagnosticsIndex >= 0 && profilesIndex < diagnosticsIndex
+            : toc == null;
+        var manager = window.FindName("ProfileManager") as FrameworkElement;
+        var ok = bar != null && removed && tocOk && (visible
             ? bar.Visibility == Visibility.Visible
-            : bar.Visibility == Visibility.Collapsed);
+            : bar.Visibility == Visibility.Collapsed && manager?.Visibility != Visibility.Visible);
         if (ok && visible)
         {
             toc!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var manager = window.FindName("ProfileManager") as FrameworkElement;
             var duck = window.FindName("SettingsCardDuck") as FrameworkElement;
             ok = manager?.Visibility == Visibility.Visible && duck?.Visibility == Visibility.Collapsed;
             if (list!.Children.OfType<Button>().FirstOrDefault(b => b.Tag as string == "SettingsCardDuck") is Button first)
                 first.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
         Console.WriteLine(ok
-            ? $"PROFILES [{label}] bar={bar!.Visibility} section=toc-ok column=absent"
-            : $"PROFILES FAIL [{label}] bar={bar?.Visibility} section={(toc != null)} column-removed={removed}");
+            ? $"PROFILES [{label}] bar={bar!.Visibility} section={(toc != null ? "shown-above-diagnostics" : "hidden")} column=absent"
+            : $"PROFILES FAIL [{label}] bar={bar?.Visibility} section={(toc != null)} order={profilesIndex}/{diagnosticsIndex} column-removed={removed}");
         return ok;
     }
 

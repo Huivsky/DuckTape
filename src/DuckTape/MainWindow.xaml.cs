@@ -151,6 +151,7 @@ public partial class MainWindow : Window
                 ProfileBar.Visibility = showProfiles ? Visibility.Visible : Visibility.Collapsed;
             }
             if (UseProfiles != null) UseProfiles.IsChecked = s.ShowProfiles;
+            SyncProfilesToc();
 
             RenderTargets();
             RenderTapeTargets();

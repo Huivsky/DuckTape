@@ -906,9 +906,15 @@ public partial class MainWindow
         ("Приложения и правила", "SettingsCardRules"),
         ("Горячие клавиши", "SettingsCardHotkeys"),
         ("Интерфейс и запуск", "SettingsCardUi"),
-        ("Диагностика", "SettingsCardDiagnostics"),
         ("Профили", "ProfileManager"),
+        ("Диагностика", "SettingsCardDiagnostics"),
     };
+
+    /// <summary>Профили показываются в оглавлении настроек только при включённом переключателе «Использовать профили».</summary>
+    private bool SectionVisible(string card) =>
+        card != "ProfileManager" || _settingsStore.Current.ShowProfiles;
+
+    private bool? _tocProfilesShown;
 
     /// <summary>Активный раздел настроек: видна только его карточка; поиск временно показывает совпадающие разделы.</summary>
     private string _activeSectionCard = "SettingsCardDuck";
@@ -917,9 +923,11 @@ public partial class MainWindow
     private void BuildSectionsToc()
     {
         if (SectionList == null) return;
+        _tocProfilesShown = _settingsStore.Current.ShowProfiles;
         SectionList.Children.Clear();
         foreach (var (title, card) in SettingsSections)
         {
+            if (!SectionVisible(card)) continue;
             var button = new Button
             {
                 Style = (Style)FindResource("GhostButton"),
@@ -934,6 +942,15 @@ public partial class MainWindow
             SectionList.Children.Add(button);
         }
         HighlightToc();
+    }
+
+    /// <summary>Видимость раздела «Профили» в оглавлении следует за переключателем «Использовать профили».</summary>
+    private void SyncProfilesToc()
+    {
+        var show = _settingsStore.Current.ShowProfiles;
+        if (_tocProfilesShown == show) return;
+        if (!show && _activeSectionCard == "ProfileManager") _activeSectionCard = "SettingsCardDuck";
+        BuildSectionsToc();
     }
 
     /// <summary>Поиск по настройкам: карточки без совпадений в тексте прячутся, «Ничего не найдено» показывается, когда пусто.</summary>
@@ -969,6 +986,11 @@ public partial class MainWindow
         foreach (var (title, card) in SettingsSections)
         {
             if (FindName(card) is not FrameworkElement element) continue;
+            if (!SectionVisible(card))
+            {
+                element.Visibility = Visibility.Collapsed;
+                continue;
+            }
             var match = TextOf(element).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
                         Loc.T(title).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
             element.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
@@ -980,11 +1002,11 @@ public partial class MainWindow
     /// <summary>Режим разделов, как в макете: видна только карточка выбранного раздела, оглавление подсвечено.</summary>
     private void ShowSectionCard(string cardName)
     {
+        if (cardName == "ProfileManager" && !_settingsStore.Current.ShowProfiles)
+            cardName = "SettingsCardDuck";
         foreach (var (_, card) in SettingsSections)
             if (FindName(card) is FrameworkElement element)
-                element.Visibility = card == cardName ? Visibility.Visible : Visibility.Collapsed;
-        if (FindName("ProfileManager") is FrameworkElement manager)
-            manager.Visibility = cardName == "ProfileManager" ? Visibility.Visible : Visibility.Collapsed;
+                element.Visibility = SectionVisible(card) && card == cardName ? Visibility.Visible : Visibility.Collapsed;
         SettingsScroll.ScrollToTop();
         HighlightToc();
         UpdateCompactSection();
@@ -1006,8 +1028,8 @@ public partial class MainWindow
     private void UpdateCompactSection()
     {
         if (CompactSection == null) return;
-        var current = SettingsSections.FirstOrDefault(s => s.Card == _activeSectionCard);
-        CompactSection.Content = Loc.T(current.Title ?? "Профиль");
+        var current = SettingsSections.FirstOrDefault(s => s.Card == _activeSectionCard && SectionVisible(s.Card));
+        CompactSection.Content = Loc.T(current.Title ?? "Приглушение");
     }
 
     /// <summary>Весь текст карточки в одну строку: подписи, подсказки, значения рядов.</summary>
@@ -1031,6 +1053,7 @@ public partial class MainWindow
         var menu = new ContextMenu { PlacementTarget = (UIElement)sender, Placement = PlacementMode.Bottom };
         foreach (var (title, card) in SettingsSections)
         {
+            if (!SectionVisible(card)) continue;
             var item = new MenuItem { Header = Loc.T(title), Tag = card };
             item.Click += SettingsToc_Click;
             menu.Items.Add(item);
@@ -1064,6 +1087,7 @@ public partial class MainWindow
         if (_loading) return;
         SaveSetting(s => s.ShowProfiles = UseProfiles.IsChecked == true);
         ReloadFromSettings();
+        ApplySearchFilter();
     }
 
     /// <summary>«Сохранить» в панели профилей: сохранить изменения в активный профиль, в том числе встроенный.</summary>
@@ -1099,6 +1123,7 @@ public partial class MainWindow
     /// <summary>«Сохранить как…» и «Управление»: карточка профилей на странице настроек.</summary>
     private void ManageProfiles_Click(object sender, RoutedEventArgs e)
     {
+        if (!_settingsStore.Current.ShowProfiles) return;
         NavSettings.IsChecked = true;
         SwitchPane(PaneSettings);
         _activeSectionCard = "ProfileManager";
