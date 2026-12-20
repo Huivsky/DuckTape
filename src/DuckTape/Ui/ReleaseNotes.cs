@@ -102,7 +102,7 @@ public static class ReleaseNotes
             .ToList();
     }
 
-    /// <summary>Есть ли ещё не просмотренные заметки до текущей версии (для янтарной точки).</summary>
+    /// <summary>Есть ли ещё не просмотренные заметки до текущей версии (пора показать «Что нового»).</summary>
     public static bool HasUnseen(string? seenVersion, string currentVersion)
     {
         if (!TryParse(currentVersion, out _) || !TryParse(seenVersion, out _))

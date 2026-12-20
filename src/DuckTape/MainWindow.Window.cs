@@ -74,6 +74,7 @@ public partial class MainWindow
         var settingsVisibility = PaneSettings.Visibility;
         var quickVisibility = QuickPanel.Visibility;
         var tourVisibility = TourLayer?.Visibility ?? Visibility.Collapsed;
+        var profileBarVisibility = ProfileBar?.Visibility ?? Visibility.Collapsed;
         try
         {
             PaneTape.Visibility = Visibility.Visible;
@@ -81,6 +82,9 @@ public partial class MainWindow
             PaneSettings.Visibility = Visibility.Collapsed;
             QuickPanel.Visibility = Visibility.Collapsed;
             if (TourLayer != null) TourLayer.Visibility = Visibility.Collapsed;
+            // Место под панель профилей резервируется сразу: включение профилей позже не меняет
+            // размер окна и не отнимает высоту у «Ленты».
+            if (ProfileBar != null) ProfileBar.Visibility = Visibility.Visible;
 
             InvalidateMeasureTree(root);
             root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -116,6 +120,7 @@ public partial class MainWindow
             PaneSettings.Visibility = settingsVisibility;
             QuickPanel.Visibility = quickVisibility;
             if (TourLayer != null) TourLayer.Visibility = tourVisibility;
+            if (ProfileBar != null) ProfileBar.Visibility = profileBarVisibility;
             // Возвращаем обычные ограничения: следующий проход раскладки должен
             // перемерить дерево под фактический размер окна, а не под бесконечность.
             InvalidateMeasureTree(root);

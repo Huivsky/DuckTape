@@ -688,8 +688,6 @@ public partial class MainWindow
 
     private void HelpBtn_Click(object sender, RoutedEventArgs e) => OpenHelp();
 
-    private void HelpLink_Click(object sender, RoutedEventArgs e) => OpenHelp();
-
     private void DismissHint_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement element || element.Tag is not string id) return;
@@ -714,8 +712,6 @@ public partial class MainWindow
         HintReveal.SetVisible(AppsHint, !Hints.IsSeen(s, Hints.Apps));
         HintReveal.SetVisible(SettingsHint, !Hints.IsSeen(s, Hints.Settings));
     }
-
-    private void OpenWhatsNewLink_Click(object sender, RoutedEventArgs e) => OpenWhatsNew();
 
     /// <summary>Встроенная справка «Как это работает». Из неё можно перейти в настройки или «Что нового».</summary>
     internal void OpenHelp()
@@ -742,7 +738,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Встроенная история версий из футера «Настроек»; полный changelog остаётся отдельной ссылкой.</summary>
+    /// <summary>Встроенная история версий при обновлении; полный changelog открывается ссылкой в футере настроек.</summary>
     internal void OpenWhatsNew()
     {
         if (_whatsNewOpen) return;
@@ -759,7 +755,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Заметки текущей версии просмотрены: янтарная точка у «Что нового» гаснет.</summary>
+    /// <summary>Заметки текущей версии просмотрены: метка новой версии сбрасывается.</summary>
     internal void MarkWhatsNewSeen()
     {
         var s = _settingsStore.Current;
@@ -907,6 +903,7 @@ public partial class MainWindow
         ("Горячие клавиши", "SettingsCardHotkeys"),
         ("Интерфейс и запуск", "SettingsCardUi"),
         ("Диагностика", "SettingsCardDiagnostics"),
+        ("Профили", "ProfileManager"),
     };
 
     /// <summary>Активный раздел настроек: видна только его карточка; поиск временно показывает совпадающие разделы.</summary>
@@ -1057,7 +1054,7 @@ public partial class MainWindow
 
     // ──────────────────── профили: включение панели ────────────────────
 
-    /// <summary>Переключатель «Использовать профили»: плавно показывает или скрывает колонку профилей в «Настройках».</summary>
+    /// <summary>Переключатель «Использовать профили»: показывает или скрывает панель профилей внизу окна.</summary>
     private void UseProfiles_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;

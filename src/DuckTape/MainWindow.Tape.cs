@@ -356,6 +356,7 @@ public partial class MainWindow
         QuickPanel.IsEnabled = open;
         QuickPanelTransform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(open ? 0 : 330, d) { EasingFunction = ease });
         QuickChevronRotate.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(open ? 90 : -90, d) { EasingFunction = ease });
+        AppsQuickChevronRotate?.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(open ? 90 : -90, d) { EasingFunction = ease });
         if (open)
         {
             QuickPanel.Visibility = Visibility.Visible;

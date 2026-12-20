@@ -30,7 +30,6 @@
                                    FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <Button x:Name="HelpBtn" Style="{StaticResource IconButton}" Click="HelpBtn_Click" ToolTip="Как это работает"><Path Data="{StaticResource IconHelp}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Stretch="Uniform" Width="16" Height="16" Fill="Transparent" /></Button>
                         <Button Style="{StaticResource IconButton}" Margin="2,0,0,0" Click="MinimizeBtn_Click" ToolTip="Свернуть"><Path Data="{StaticResource IconMinimize}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="14" Height="14" /></Button>
                         <Button Style="{StaticResource IconButton}" Margin="2,0,0,0" Click="CloseBtn_Click" ToolTip="В трей"><Path Data="{StaticResource IconClose}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="13" Height="13" /></Button>
                     </StackPanel>
@@ -75,7 +74,7 @@
                                     Cursor="Hand" MouseMove="MascotCard_MouseMove" MouseLeave="MascotCard_MouseLeave" MouseLeftButtonDown="MascotCard_MouseLeftButtonDown">
                                 <Grid x:Name="MascotScene" Height="152" Background="Transparent" SizeChanged="MascotScene_SizeChanged">
                                     <!-- вода доходит до нижней и боковых стенок рамки; сцена обрезается по скруглённым углам карточки -->
-                                    <Canvas x:Name="MascotCanvas" Width="112" Height="68" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="16,24,0,0" RenderTransformOrigin="0.48,0.76">
+                                    <Canvas x:Name="MascotCanvas" Width="112" Height="68" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="16,30,0,0" RenderTransformOrigin="0.48,0.76">
                                         <Canvas.RenderTransform>
                                             <TransformGroup>
                                                 <ScaleTransform x:Name="MascotHoverScale" ScaleX="1" ScaleY="1" />
@@ -168,7 +167,7 @@
                                         </Canvas>
                                     </Canvas>
                                     <!-- всплеск появляется ровно в момент нырка -->
-                                    <Canvas x:Name="DiveSplash" Width="116" Height="66" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="14,30,0,0" Opacity="0" IsHitTestVisible="False" RenderTransformOrigin="0.5,0.8">
+                                    <Canvas x:Name="DiveSplash" Width="116" Height="66" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="14,26,0,0" Opacity="0" IsHitTestVisible="False" RenderTransformOrigin="0.5,0.8">
                                         <Canvas.RenderTransform><ScaleTransform x:Name="DiveSplashScale" ScaleX=".7" ScaleY=".7" /></Canvas.RenderTransform>
                                         <Path Stroke="{StaticResource WaterFoam}" StrokeThickness="2" StrokeStartLineCap="Round" Data="M34,51 Q39,42 44,51 M67,51 Q73,40 79,50" />
                                         <Ellipse Canvas.Left="46" Canvas.Top="43" Width="4" Height="7" Fill="{StaticResource WaterFoam}" />
@@ -176,8 +175,8 @@
                                     </Canvas>
                                     <!-- две независимые волны: длина ленты и ширина пути считаются по ширине сцены, а базовый сдвиг держит запас слева; глубина воды доходит до низа карточки -->
                                     <Canvas x:Name="WaterClip" ClipToBounds="True">
-                                    <Path x:Name="WaterPath1" HorizontalAlignment="Left" VerticalAlignment="Top" Width="440" Height="73" Margin="0,79,0,0" Stretch="None" Fill="{StaticResource WaterDeep}" Opacity=".88"
-                                          Data="M0,6 Q10,0 20,6 T40,6 T60,6 T80,6 T100,6 T120,6 T140,6 T160,6 T180,6 T200,6 T220,6 T240,6 T260,6 T280,6 T300,6 T320,6 T340,6 T360,6 T380,6 T400,6 T420,6 T440,6 V73 H0 Z">
+                                    <Path x:Name="WaterPath1" HorizontalAlignment="Left" VerticalAlignment="Top" Width="440" Height="77" Margin="0,75,0,0" Stretch="None" Fill="{StaticResource WaterDeep}" Opacity=".88"
+                                          Data="M0,6 Q10,0 20,6 T40,6 T60,6 T80,6 T100,6 T120,6 T140,6 T160,6 T180,6 T200,6 T220,6 T240,6 T260,6 T280,6 T300,6 T320,6 T340,6 T360,6 T380,6 T400,6 T420,6 T440,6 V77 H0 Z">
                                         <Path.RenderTransform>
                                             <TransformGroup>
                                                 <TranslateTransform x:Name="WaterShift" />
@@ -185,7 +184,7 @@
                                             </TransformGroup>
                                         </Path.RenderTransform>
                                     </Path>
-                                    <Path x:Name="WaterPath2" HorizontalAlignment="Left" VerticalAlignment="Top" Width="416" Height="26" Margin="0,86,0,0" Stretch="None" Fill="{StaticResource WaterSheen}" Opacity=".72"
+                                    <Path x:Name="WaterPath2" HorizontalAlignment="Left" VerticalAlignment="Top" Width="416" Height="26" Margin="0,82,0,0" Stretch="None" Fill="{StaticResource WaterSheen}" Opacity=".72"
                                           Data="M0,4 Q8,0 16,4 T32,4 T48,4 T64,4 T80,4 T96,4 T112,4 T128,4 T144,4 T160,4 T176,4 T192,4 T208,4 T224,4 T240,4 T256,4 T272,4 T288,4 T304,4 T320,4 T336,4 T352,4 T368,4 T384,4 T400,4 T416,4 V26 H0 Z">
                                         <Path.RenderTransform>
                                             <TransformGroup>
@@ -230,15 +229,18 @@
                                         <TextBlock Text="Звуковая лента" FontSize="26" FontWeight="Bold" />
                                         <TextBlock Text="Голос слева, музыка справа. Между ними работает DuckTape." Foreground="{StaticResource TextDim}" FontSize="13" Margin="0,4,0,0" />
                                     </StackPanel>
-                                    <Button x:Name="QuickToggleButton" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,3,0" Click="QuickPanel_Toggle" ToolTip="Quick Setup" Padding="12,8">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Path Data="{StaticResource IconSettings}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="14" Height="14" Margin="0,0,8,0" />
-                                            <TextBlock Text="Quick Setup" FontSize="12" FontWeight="SemiBold" />
-                                            <Path x:Name="QuickChevron" Data="{StaticResource IconChevronDown}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="11" Height="11" Margin="8,1,0,0" RenderTransformOrigin="0.5,0.5">
-                                                <Path.RenderTransform><RotateTransform x:Name="QuickChevronRotate" Angle="-90" /></Path.RenderTransform>
-                                            </Path>
-                                        </StackPanel>
-                                    </Button>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,3,0">
+                                        <Button x:Name="QuickToggleButton" Click="QuickPanel_Toggle" ToolTip="Quick Setup" Padding="12,8">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Path Data="{StaticResource IconSettings}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="14" Height="14" Margin="0,0,8,0" />
+                                                <TextBlock Text="Quick Setup" FontSize="12" FontWeight="SemiBold" />
+                                                <Path x:Name="QuickChevron" Data="{StaticResource IconChevronDown}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="11" Height="11" Margin="8,1,0,0" RenderTransformOrigin="0.5,0.5">
+                                                    <Path.RenderTransform><RotateTransform x:Name="QuickChevronRotate" Angle="-90" /></Path.RenderTransform>
+                                                </Path>
+                                            </StackPanel>
+                                        </Button>
+                                        <Button x:Name="TapeHelpBtn" Style="{StaticResource IconButton}" Margin="8,0,0,0" Click="HelpBtn_Click" ToolTip="Как это работает"><Path Data="{StaticResource IconHelp}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Stretch="Uniform" Width="16" Height="16" Fill="Transparent" /></Button>
+                                    </StackPanel>
                                 </Grid>
 
                                 <!-- выключенный DuckTape: заметная плашка, чтобы не гадать, почему музыка не приглушается (SetMasterText) -->
@@ -453,8 +455,24 @@
                         <!-- =================== APPS =================== -->
                         <ScrollViewer x:Name="PaneApps" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="30,24">
                             <StackPanel>
-                                <TextBlock Text="Приложения" FontSize="26" FontWeight="Bold" />
-                                <TextBlock Text="Кого слушаем и кого делаем тише." Foreground="{StaticResource TextDim}" FontSize="13" Margin="0,4,0,12" />
+                                <Grid x:Name="AppsHeader" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <TextBlock Text="Приложения" FontSize="26" FontWeight="Bold" />
+                                        <TextBlock Text="Кого слушаем и кого делаем тише." Foreground="{StaticResource TextDim}" FontSize="13" Margin="0,4,0,0" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,3,0">
+                                        <Button x:Name="AppsQuickToggleButton" Click="QuickPanel_Toggle" ToolTip="Quick Setup" Padding="12,8">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Path Data="{StaticResource IconSettings}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="14" Height="14" Margin="0,0,8,0" />
+                                                <TextBlock Text="Quick Setup" FontSize="12" FontWeight="SemiBold" />
+                                                <Path x:Name="AppsQuickChevron" Data="{StaticResource IconChevronDown}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="11" Height="11" Margin="8,1,0,0" RenderTransformOrigin="0.5,0.5">
+                                                    <Path.RenderTransform><RotateTransform x:Name="AppsQuickChevronRotate" Angle="-90" /></Path.RenderTransform>
+                                                </Path>
+                                            </StackPanel>
+                                        </Button>
+                                        <Button x:Name="AppsHelpBtn" Style="{StaticResource IconButton}" Margin="8,0,0,0" Click="HelpBtn_Click" ToolTip="Как это работает"><Path Data="{StaticResource IconHelp}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Stretch="Uniform" Width="16" Height="16" Fill="Transparent" /></Button>
+                                    </StackPanel>
+                                </Grid>
 
                                 <!-- подсказка «Приложений» (Hints.Apps) -->
                                 <Border x:Name="AppsHint" Visibility="Collapsed" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="12" Padding="14,9" Margin="0,0,0,14">
@@ -517,10 +535,11 @@
 
                         <!-- =================== SETTINGS =================== -->
                         <Grid x:Name="PaneSettings" Visibility="Collapsed" Margin="24,18,16,0">
-                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition /></Grid.ColumnDefinitions>
-                            <Grid Grid.ColumnSpan="3" Margin="0,0,8,14">
+                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                            <Grid x:Name="SettingsHeader" Grid.ColumnSpan="2" Margin="0,0,8,14">
                                 <TextBlock Text="Настройки" FontSize="26" FontWeight="Bold" />
+                                <Button x:Name="SettingsHelpBtn" Style="{StaticResource IconButton}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,3,0" Click="HelpBtn_Click" ToolTip="Как это работает"><Path Data="{StaticResource IconHelp}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Stretch="Uniform" Width="16" Height="16" Fill="Transparent" /></Button>
                             </Grid>
                             <Grid x:Name="SectionTools" Grid.Row="2" Width="214" Margin="0,0,14,10" VerticalAlignment="Top">
                                 <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
@@ -533,36 +552,8 @@
                                 <Button Grid.Column="1" x:Name="CompactSection" Style="{StaticResource GhostButton}" Margin="10,0,0,0" Width="232" Visibility="Collapsed" Click="SectionMenu_Click" />
                                 <StackPanel x:Name="SectionList" Grid.Row="1" Margin="0,10,0,0" />
                             </Grid>
-                            <!-- Колонка профилей появляется плавно, когда включена панель профилей; окно при этом не меняет размер. -->
-                            <Border x:Name="ProfileColumn" Grid.Row="2" Grid.Column="1" Width="0" Margin="0,0,14,10" VerticalAlignment="Top"
-                                    Background="{StaticResource PanelSoft}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12"
-                                    ClipToBounds="True" Visibility="Collapsed" Opacity="0">
-                                <StackPanel Width="170" Margin="11">
-                                    <TextBlock Text="Профили" Style="{StaticResource SectionTitle}" Margin="0,0,0,8" />
-                                    <Grid Margin="0,0,0,6">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <TextBlock Text="Профиль" VerticalAlignment="Center" Foreground="{StaticResource TextSoft}" FontSize="12" />
-                                        <TextBlock x:Name="ProfileDirty" Grid.Column="1" Foreground="{StaticResource Amber}" FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0" Visibility="Collapsed" />
-                                    </Grid>
-                                    <Button x:Name="ProfilePicker" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center"
-                                            Style="{StaticResource GhostButton}" Padding="10,6" ToolTip="Выбрать профиль" Click="ProfilePicker_Click">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                            <TextBlock x:Name="ProfileLabel" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                            <Path Grid.Column="1" Data="{StaticResource IconChevronDown}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                                  Stretch="Uniform" Width="11" Height="11" Margin="10,0,0,0" VerticalAlignment="Center" />
-                                        </Grid>
-                                    </Button>
-                                    <Button x:Name="ProfileSave" Content="Сохранить" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Stretch" Margin="0,8,0,0" Click="ProfileSave_Click" />
-                                    <Button x:Name="ProfileCopy" Content="Сохранить как…" Style="{StaticResource GhostButton}" HorizontalAlignment="Stretch" Margin="0,6,0,0" Click="ManageProfiles_Click" />
-                                    <Button x:Name="ProfileManage" Content="Управление" Style="{StaticResource GhostButton}" HorizontalAlignment="Stretch" Margin="0,6,0,0" Click="ManageProfiles_Click" />
-                                </StackPanel>
-                            </Border>
-                            <Border x:Name="FooterLinks" Grid.Row="3" Grid.ColumnSpan="3" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="0,6,0,2">
-                                <TextBlock x:Name="FooterLinksText" FontSize="12" TextWrapping="Wrap" />
-                            </Border>
-                            <TextBlock x:Name="FooterText" Grid.Row="4" Grid.ColumnSpan="3" Style="{StaticResource Caption}" Margin="2,4,0,12" TextWrapping="Wrap" />
-                            <ScrollViewer x:Name="SettingsScroll" Grid.Row="2" Grid.Column="2" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+                            <TextBlock x:Name="FooterText" Grid.Row="3" Grid.ColumnSpan="2" Style="{StaticResource Caption}" Margin="2,10,0,12" TextWrapping="Wrap" />
+                            <ScrollViewer x:Name="SettingsScroll" Grid.Row="2" Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
                                 <StackPanel>
                                     <!-- подсказка «Настроек» (Hints.Settings) -->
                                     <Border x:Name="SettingsHint" Visibility="Collapsed" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="12" Padding="14,9" Margin="0,0,0,14">
@@ -571,7 +562,7 @@
                                             <Path Data="{StaticResource IconHelp}" Stroke="{StaticResource Amber}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Stretch="Uniform" Width="18" Height="18" VerticalAlignment="Center" Fill="Transparent" />
                                             <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
                                                 <TextBlock Text="Поиск идёт по привычным словам" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                                <TextBlock Text="Введите «порог», «атака», «возврат» или «трей» — останутся только подходящие разделы. А «?» в заголовке окна открывает справку со схемами." Style="{StaticResource Caption}" TextWrapping="Wrap" />
+                                                <TextBlock Text="Введите «порог», «атака», «возврат» или «трей» — останутся только подходящие разделы. А «?» в заголовке панели открывает справку со схемами." Style="{StaticResource Caption}" TextWrapping="Wrap" />
                                             </StackPanel>
                                             <Button Grid.Column="2" Content="Понятно" Style="{StaticResource GhostButton}" Padding="12,7" VerticalAlignment="Center" Click="DismissHint_Click" Tag="settings" />
                                         </Grid>
@@ -787,6 +778,32 @@
                             </ScrollViewer>
                         </Grid>
                     </Grid>
+                    <Border x:Name="ProfileBar" Grid.Row="1" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="20,10" Visibility="Collapsed">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Профиль" Grid.Column="0" VerticalAlignment="Center" Foreground="{StaticResource TextSoft}" FontSize="12" Margin="0,0,12,0" />
+                            <Button x:Name="ProfilePicker" Grid.Column="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center"
+                                    Style="{StaticResource GhostButton}" Padding="10,6" ToolTip="Выбрать профиль" Click="ProfilePicker_Click">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="ProfileLabel" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    <Path Grid.Column="1" Data="{StaticResource IconChevronDown}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                          Stretch="Uniform" Width="11" Height="11" Margin="10,0,0,0" VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
+                            <TextBlock x:Name="ProfileDirty" Grid.Column="2" Foreground="{StaticResource Amber}" FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" Visibility="Collapsed" />
+                            <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                                <Button x:Name="ProfileSave" Content="Сохранить" Style="{StaticResource PrimaryButton}" Click="ProfileSave_Click" />
+                                <Button x:Name="ProfileCopy" Content="Сохранить как…" Style="{StaticResource GhostButton}" Margin="8,0" Click="ManageProfiles_Click" />
+                                <Button x:Name="ProfileManage" Content="Управление" Style="{StaticResource GhostButton}" Click="ManageProfiles_Click" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
                     <!-- Slide-out Quick Setup -->
                     <Border Grid.RowSpan="2" x:Name="QuickOverlay" Background="#66000000" Visibility="Collapsed" Panel.ZIndex="20" MouseLeftButtonDown="QuickOverlay_Click" />
                     <Border Grid.RowSpan="2" x:Name="QuickPanel" Width="330" HorizontalAlignment="Right" Visibility="Collapsed" IsHitTestVisible="False" IsEnabled="False" Background="{StaticResource Panel}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1,0,0,0" CornerRadius="0,0,15,0" Padding="22" Panel.ZIndex="21">

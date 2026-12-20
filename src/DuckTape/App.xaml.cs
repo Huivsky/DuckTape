@@ -185,7 +185,7 @@ public partial class App : Application
         Engine = new AudioDuckingEngine(Store);
         Engine.Start();
 
-        // До создания главного окна: футер «Настроек» сразу видит, нужна ли янтарная точка.
+        // До создания главного окна: при обновлении отметить, показывать ли «Что нового».
         // Первый запуск с чистыми настройками: подставить найденные приложения в обучение.
         var preselectDetected = !Store.Current.OnboardingCompleted && string.IsNullOrEmpty(Store.Current.LastRunVersion);
         // Прошлая версия приходит от установщика; без неё остаётся прежнее значение из настроек.
@@ -194,7 +194,7 @@ public partial class App : Application
         var newReleases = isCleanInstall
             ? Array.Empty<ReleaseNote>()
             : ReleaseNotes.UpdatesSince(previousVersion, AppVersion);
-        // Чистая установка не показывает «Что нового» и не оставляет янтарную точку.
+        // Чистая установка не показывает «Что нового».
         if (isCleanInstall) Store.Current.SeenVersion = AppVersion;
         var firstRunUpdate = newReleases.Count > 0 && ReleaseNotes.HasUnseen(Store.Current.SeenVersion, AppVersion);
         Store.Current.LastRunVersion = AppVersion;
@@ -221,11 +221,11 @@ public partial class App : Application
             window.Show();
 
         // «Что нового» при обновлении: окно показывается один раз на версию, а при старте в трей
-        // не всплывает — вместо него уведомление и янтарная точка у ссылки в настройках.
+        // не всплывает — вместо него уведомление; заметки открываются из справки «?».
         if (firstRunUpdate)
         {
             if (silentStart)
-                _tray?.ShowInfo(Loc.F("DuckTape обновлён до {0}. Что нового — в настройках.", AppVersion));
+                _tray?.ShowInfo(Loc.F("DuckTape обновлён до {0}. Что нового — в справке «?».", AppVersion));
             else
                 RunWhatsNew(window, newReleases, previousVersion!);
         }

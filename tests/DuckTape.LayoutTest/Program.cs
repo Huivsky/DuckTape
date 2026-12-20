@@ -57,7 +57,7 @@ internal static class Program
             Console.WriteLine($"WINDOW FAIL [profiles] size changed {baseWidth}x{baseHeight} -> {window.Width}x{window.Height}");
             return 4;
         }
-        if (!CheckProfileColumn(window, true, "profiles")) return 4;
+        if (!CheckProfiles(window, true, "profiles")) return 4;
         App.Store.Current.ShowProfiles = false;
         window.ReloadFromSettings();
         if (Math.Abs(window.Width - baseWidth) > 0.01 || Math.Abs(window.Height - baseHeight) > 0.01)
@@ -65,7 +65,7 @@ internal static class Program
             Console.WriteLine($"WINDOW FAIL [no-profiles] size changed {baseWidth}x{baseHeight} -> {window.Width}x{window.Height}");
             return 4;
         }
-        if (!CheckProfileColumn(window, false, "no-profiles")) return 4;
+        if (!CheckProfiles(window, false, "no-profiles")) return 4;
         App.Store.Current.ShowProfiles = true;
         window.ReloadFromSettings();
 
@@ -142,6 +142,7 @@ internal static class Program
             if (paneCount == 0) throw new InvalidOperationException("Empty pane: " + id);
             pane.Visibility = Visibility.Collapsed;
         }
+        if (!CheckHeaders(window, root, size)) issues++;
         if (!CheckSearch(window, root, size)) issues++;
         if (!CheckFooter(window, lang)) issues++;
         if (!CheckTour(window, root, size, lang)) issues++;
@@ -574,27 +575,99 @@ internal static class Program
         return ok;
     }
 
-    /// <summary>Колонка профилей в «Настройках» появляется и скрывается без изменения размера окна.</summary>
-    private static bool CheckProfileColumn(MainWindow window, bool visible, string label)
+    /// <summary>
+    /// Панель профилей внизу окна появляется и скрывается без изменения размера окна,
+    /// а управление профилями открывается из списка разделов настроек.
+    /// </summary>
+    private static bool CheckProfiles(MainWindow window, bool visible, string label)
     {
-        var column = window.FindName("ProfileColumn") as FrameworkElement;
-        var ok = column != null && (visible
-            ? column.Visibility == Visibility.Visible && column.Width > 100
-            : column.Visibility == Visibility.Collapsed && column.Width < 0.01);
+        var bar = window.FindName("ProfileBar") as FrameworkElement;
+        var removed = window.FindName("ProfileColumn") == null;
+        var list = window.FindName("SectionList") as Panel;
+        var toc = list?.Children.OfType<Button>().FirstOrDefault(b => b.Tag as string == "ProfileManager");
+        var ok = bar != null && removed && toc != null && (visible
+            ? bar.Visibility == Visibility.Visible
+            : bar.Visibility == Visibility.Collapsed);
+        if (ok && visible)
+        {
+            toc!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var manager = window.FindName("ProfileManager") as FrameworkElement;
+            var duck = window.FindName("SettingsCardDuck") as FrameworkElement;
+            ok = manager?.Visibility == Visibility.Visible && duck?.Visibility == Visibility.Collapsed;
+            if (list!.Children.OfType<Button>().FirstOrDefault(b => b.Tag as string == "SettingsCardDuck") is Button first)
+                first.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
         Console.WriteLine(ok
-            ? $"PROFILE COLUMN [{label}] visible={visible} width={column!.Width:F0}"
-            : $"PROFILE COLUMN FAIL [{label}] visible={visible} state={column?.Visibility} width={column?.Width:F1}");
+            ? $"PROFILES [{label}] bar={bar!.Visibility} section=toc-ok column=absent"
+            : $"PROFILES FAIL [{label}] bar={bar?.Visibility} section={(toc != null)} column-removed={removed}");
         return ok;
     }
 
-    /// <summary>«Что нового» и «Как это работает» вынесены отдельно, «История на GitHub» остаётся в нижней строке.</summary>
+    /// <summary>
+    /// Кнопка «?» есть в заголовках «Ленты», «Приложений» и «Настроек», а на «Ленте» вместе с Quick Setup
+    /// обе кнопки выровнены по центру блока «заголовок + подзаголовок».
+    /// </summary>
+    private static bool CheckHeaders(MainWindow window, FrameworkElement root, Size size)
+    {
+        if (window.FindName("HelpBtn") != null)
+        {
+            Console.WriteLine("HEADER FAIL: old titlebar HelpBtn is still present");
+            return false;
+        }
+        var specs = new[]
+        {
+            ("PaneTape", "TapeHeader", "TapeHelpBtn", "QuickToggleButton"),
+            ("PaneApps", "AppsHeader", "AppsHelpBtn", "AppsQuickToggleButton"),
+            ("PaneSettings", "SettingsHeader", "SettingsHelpBtn", (string?)null)
+        };
+        var ok = true;
+        foreach (var (paneName, headerName, helpName, quickName) in specs)
+        {
+            var pane = (FrameworkElement)window.FindName(paneName);
+            var header = (FrameworkElement)window.FindName(headerName);
+            var help = (FrameworkElement)window.FindName(helpName);
+            pane.Visibility = Visibility.Visible;
+            root.Measure(size);
+            root.Arrange(new Rect(size));
+            root.UpdateLayout();
+            var headerCenter = header.TranslatePoint(new Point(0, header.ActualHeight / 2), root).Y;
+            var helpCenter = help.TranslatePoint(new Point(0, help.ActualHeight / 2), root).Y;
+            var centered = Math.Abs(helpCenter - headerCenter) < 2.0;
+            if (!centered)
+                Console.WriteLine($"HEADER FAIL [{paneName}] helpCenter={helpCenter:F1} headerCenter={headerCenter:F1}");
+            if (quickName != null)
+            {
+                var quick = (FrameworkElement)window.FindName(quickName);
+                var quickCenter = quick.TranslatePoint(new Point(0, quick.ActualHeight / 2), root).Y;
+                if (Math.Abs(quickCenter - headerCenter) >= 2.0)
+                {
+                    Console.WriteLine($"HEADER FAIL [{paneName}] quickCenter={quickCenter:F1} headerCenter={headerCenter:F1}");
+                    centered = false;
+                }
+                var helpRight = help.TranslatePoint(new Point(help.ActualWidth, 0), root).X;
+                var quickRight = quick.TranslatePoint(new Point(quick.ActualWidth, 0), root).X;
+                if (helpRight <= quickRight)
+                {
+                    Console.WriteLine($"HEADER FAIL [{paneName}] help overlaps Quick Setup");
+                    centered = false;
+                }
+            }
+            ok &= centered;
+            pane.Visibility = Visibility.Collapsed;
+        }
+        Console.WriteLine(ok ? "HEADERS help=3 centered=ok quick-setup=centered" : "HEADERS FAIL");
+        return ok;
+    }
+
+    /// <summary>
+    /// Футер «Настроек» — одна короткая строка: версия, ссылка changelog и путь к файлу настроек.
+    /// </summary>
     private static bool CheckFooter(MainWindow window, string lang)
     {
-        var links = window.FindName("FooterLinksText") as TextBlock;
         var bottom = window.FindName("FooterText") as TextBlock;
-        if (links == null || bottom == null)
+        if (bottom == null || window.FindName("FooterLinksText") != null)
         {
-            Console.WriteLine($"FOOTER FAIL [{lang}] missing elements");
+            Console.WriteLine($"FOOTER FAIL [{lang}] missing FooterText or old FooterLinks present");
             return false;
         }
         static string Flatten(TextBlock block)
@@ -611,19 +684,16 @@ internal static class Program
             Walk(block.Inlines);
             return text.ToString();
         }
-        var linksText = Flatten(links);
         var bottomText = Flatten(bottom);
-        var whatsNew = Loc.T("Что нового");
-        var help = Loc.T("Как это работает");
-        var github = Loc.T("История на GitHub");
-        var ok = linksText.Contains(whatsNew, StringComparison.Ordinal) &&
-                 linksText.Contains(help, StringComparison.Ordinal) &&
-                 !linksText.Contains(github, StringComparison.Ordinal) &&
-                 bottomText.Contains(github, StringComparison.Ordinal) &&
+        var links = bottom.Inlines.OfType<Hyperlink>().Count();
+        var ok = links == 2 &&
                  bottomText.Contains("DuckTape", StringComparison.Ordinal) &&
-                 !bottomText.Contains(whatsNew, StringComparison.Ordinal) &&
-                 !bottomText.Contains(help, StringComparison.Ordinal);
-        Console.WriteLine(ok ? $"FOOTER [{lang}] links-separate=ok" : $"FOOTER FAIL [{lang}] links='{linksText}' bottom='{bottomText}'");
+                 bottomText.Contains("changelog", StringComparison.Ordinal) &&
+                 bottomText.Contains(SettingsStore.SettingsPath, StringComparison.Ordinal) &&
+                 !bottomText.Contains(Loc.T("Что нового"), StringComparison.Ordinal) &&
+                 !bottomText.Contains(Loc.T("Как это работает"), StringComparison.Ordinal) &&
+                 !bottomText.Contains(Loc.T("История на GitHub"), StringComparison.Ordinal);
+        Console.WriteLine(ok ? $"FOOTER [{lang}] links=2 changelog=ok" : $"FOOTER FAIL [{lang}] links={links} bottom='{bottomText}'");
         return ok;
     }
 

@@ -169,12 +169,12 @@ public partial class MainWindow
     private const double WaterMargin = 80;
     // Сцена тянется на padding карточки (по 14 px), поэтому утка сдвинута на 16 px от её левого края.
     private const double MascotCanvasInsetX = 16;      // левый отступ Canvas внутри сцены, px
-    private const double MascotCanvasTopY = 24;        // верх Canvas: над уткой остаётся место для подпрыгивания
+    private const double MascotCanvasTopY = 30;        // верх Canvas: над уткой остаётся место для подпрыгивания
     private const double MascotDuckCanvasCenterX = 52; // центр силуэта утки в координатах Canvas
     private const double MascotEyeCanvasX = 77.5;      // центр глаза в координатах Canvas
     private const double MascotEyeCanvasY = MascotCanvasTopY + 15.5;
     private const double MascotRippleFlatten = 0.34;   // перспективное сжатие кругов на воде по вертикали
-    private const double MascotWaterSurfaceY = 85;     // линия воды в координатах сцены; глубина уходит до низа карточки
+    private const double MascotWaterSurfaceY = 81;     // линия воды в координатах сцены; глубина уходит до низа карточки
 
     private void StartMascotIdle()
     {

@@ -612,7 +612,7 @@ public static class Loc
         ["Музыка, браузеры и игры. Имя со звёздочкой ловит семейство приложений: opera* поймает opera_gx."] = "Music, browsers and games. A name with an asterisk matches a family of apps: opera* catches opera_gx.",
         ["Насколько тише становится музыка во время разговора. Кнопка «Проверить» опускает громкость на пару секунд."] = "How much quieter the music gets while someone talks. The “Test” button lowers the volume for a couple of seconds.",
         ["Справка"] = "Help",
-        ["Кнопка «?» открывает «Как это работает» со схемами. Внизу настроек есть «Что нового» и история версий."] = "The “?” button opens “How it works” with diagrams. At the bottom of Settings you will find “What's new” and the version history.",
+        ["Кнопка «?» в заголовке панели открывает «Как это работает» со схемами. Она есть на «Ленте», в «Приложениях» и в «Настройках»."] = "The “?” button in a pane header opens “How it works” with diagrams. It is on Tape, Apps and Settings.",
         ["Настройки можно менять в любой момент. DuckTape живёт в трее: нажмите на утку, чтобы открыть окно."] = "You can change the settings at any time. DuckTape lives in the tray: click the duck to open the window.",
 
         // справка «Как это работает»
@@ -646,14 +646,14 @@ public static class Loc
         // встроенное «Что нового»
         ["DuckTape обновлён с {0} до {1}"] = "DuckTape updated from {0} to {1}",
         ["История версий DuckTape до {0}"] = "DuckTape release history up to {0}",
-        ["DuckTape обновлён до {0}. Что нового — в настройках."] = "DuckTape updated to {0}. See what's new in Settings.",
+        ["DuckTape обновлён до {0}. Что нового — в справке «?»."] = "DuckTape updated to {0}. See what's new in the “?” help.",
 
         // контекстные подсказки
         ["Тяните ползунок DUCK LEVEL или крутите колесо мыши над ним: так меняется громкость целей во время разговора. Янтарная линия слева — голос, зелёная справа — то, что играет."] = "Drag the DUCK LEVEL slider or scroll the mouse wheel over it to change target volume during a conversation. The amber line on the left is voice; the green one on the right is what is playing.",
         ["Где вы говорите и что становится тише"] = "Where you talk and what gets quieter",
         ["Источники — приложения, где звучит голос; цели — музыка, браузеры и игры, которые приглушаются. Имя с * ловит семейство приложений: opera* поймает opera_gx, *browser* — любой браузер."] = "Sources are apps where voice is heard; targets are music, browsers and games that get quieter. A name with * matches a family of apps: opera* catches opera_gx, *browser* catches any browser.",
         ["Поиск идёт по привычным словам"] = "Search works with familiar words",
-        ["Введите «порог», «атака», «возврат» или «трей» — останутся только подходящие разделы. А «?» в заголовке окна открывает справку со схемами."] = "Type “threshold”, “attack”, “return” or “tray” to keep only matching sections. And “?” in the window title opens help with diagrams.",
+        ["Введите «порог», «атака», «возврат» или «трей» — останутся только подходящие разделы. А «?» в заголовке панели открывает справку со схемами."] = "Type “threshold”, “attack”, “return” or “tray” to keep only matching sections. And “?” in a pane header opens help with diagrams.",
         ["Короткие подсказки"] = "Short hints",
         ["Пояснения на «Ленте», в «Приложениях» и «Настройках». Закрытые можно вернуть этой кнопкой."] = "Tips on the Tape, Apps and Settings pages. Closed tips can be brought back with this button.",
         ["Показать подсказки снова"] = "Show hints again",
