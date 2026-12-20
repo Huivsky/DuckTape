@@ -206,6 +206,7 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Button Content="Открыть настройки" Style="{StaticResource GhostButton}" Click="OpenSettings_Click" />
+                        <Button Content="Что нового" Style="{StaticResource GhostButton}" Margin="8,0,0,0" Click="OpenWhatsNew_Click" />
                         <Button Content="История на GitHub" Style="{StaticResource GhostButton}" Margin="8,0,0,0" Click="OpenChangelog_Click" />
                     </StackPanel>
                     <Button Grid.Column="1" Content="Понятно" Style="{StaticResource PrimaryButton}" Padding="22,8" Click="Close_Click" />

@@ -1,0 +1,57 @@
+<Window x:Class="DuckTape.WhatsNewWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Что нового"
+        Width="720" Height="600"
+        Icon="pack://application:,,,/Assets/DuckTape.ico"
+        ShowInTaskbar="False"
+        Background="Transparent"
+        WindowStartupLocation="CenterOwner"
+        WindowStyle="None" AllowsTransparency="True"
+        ResizeMode="NoResize"
+        TextOptions.TextFormattingMode="Display">
+    <Border Background="{StaticResource Bg}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="16">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <Border Grid.Row="0" Background="{StaticResource PanelSoft}" CornerRadius="15,15,0,0" Padding="22,17" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Border Width="38" Height="38" CornerRadius="19" Background="{StaticResource AmberSoft}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" Margin="0,0,13,0" VerticalAlignment="Center">
+                        <Path Data="{StaticResource IconTape}" Stroke="{StaticResource Amber}" StrokeThickness="1.8" StrokeLineJoin="Round" Stretch="Uniform" Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Что нового" FontSize="20" FontWeight="Bold" />
+                        <TextBlock x:Name="SubtitleText" Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <Button Grid.Column="2" Style="{StaticResource IconButton}" VerticalAlignment="Top" Click="Close_Click" ToolTip="Закрыть">
+                        <Path Data="{StaticResource IconClose}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="13" Height="13" />
+                    </Button>
+                </Grid>
+            </Border>
+
+            <ScrollViewer Grid.Row="1" Padding="22,18,22,10" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="ReleasesPanel" />
+            </ScrollViewer>
+
+            <Border Grid.Row="2" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="22,13">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Button Content="История на GitHub" Style="{StaticResource GhostButton}" Click="OpenChangelog_Click" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Content="Понятно" Style="{StaticResource PrimaryButton}" Padding="22,8" Click="Close_Click" />
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

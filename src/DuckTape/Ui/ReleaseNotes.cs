@@ -1,0 +1,114 @@
+// DuckTape: приглушает музыку, когда в голосовом чате говорят.
+// Copyright (C) 2026 Hoovsky
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace DuckTape.Ui;
+
+/// <summary>Заметки к версии для встроенного окна «Что нового». Точки — ключи словаря Loc.</summary>
+public sealed record ReleaseNote(string Version, string Date, IReadOnlyList<string> Points);
+
+/// <summary>
+/// Встроенная история версий и выбор обновлений для показа. Чистые функции:
+/// сравнение версий, пропущенные версии и отметка «уже видел» проверяются smoke-тестом.
+/// </summary>
+public static class ReleaseNotes
+{
+    public static readonly IReadOnlyList<ReleaseNote> All = new[]
+    {
+        new ReleaseNote("0.4.0", "19.12.2026", new[]
+        {
+            "Горячие клавиши стали компактнее: действие и его значение — секунды, минуты или проценты — настраиваются в одном чипе.",
+            "Профили «Игры», «Работа» и «Ночь» выбираются из одного действия «Профиль», а старые привязки переводятся сами.",
+            "Предел громкости не даёт музыке и играм играть громче выбранного уровня — общего или своего у каждой цели.",
+            "Фильтр эха работает с любым голосовым приложением и не даёт музыке приглушать саму себя.",
+            "Первый запуск проходит через короткий мастер, а справка «Как это работает» и подсказки помогают разобраться с первых минут."
+        }),
+        new ReleaseNote("0.3.0", "18.12.2026", new[]
+        {
+            "Новые действия горячих клавиш: профили, пауза на 5–30 минут, громкость тише и громче, предел громкости и другие.",
+            "Новый установщик: обновление поверх прежней версии, выбор папки и тихий режим; настройки и профили сохраняются.",
+            "Предел громкости ограничивает музыку и игры выбранным уровнем и возвращает исходную громкость при выключении.",
+            "Фильтр эха не даёт DuckTape приглушать музыку из-за её эха в голосовом чате."
+        }),
+        new ReleaseNote("0.2.0", "13.12.2026", new[]
+        {
+            "Профили настроек: встроенные «Игры», «Работа», «Ночь» и свои сценарии.",
+            "Живые осциллограммы источника и целей, выбор устройства вывода и список активных аудиосессий.",
+            "Микрофонный режим, мягкий возврат после долгого разговора и уважение ручной громкости.",
+            "Автозапуск с Windows, работа в трее и глобальные горячие клавиши."
+        })
+    };
+
+    /// <summary>Версия из установщика или настроек: до четырёх числовых частей через точку.</summary>
+    public static bool TryParse(string? value, out int[] parts)
+    {
+        parts = Array.Empty<int>();
+        var text = (value ?? "").Trim().TrimStart('v', 'V');
+        if (text.Length == 0) return false;
+        var chunks = text.Split('.');
+        if (chunks.Length is < 1 or > 4) return false;
+        var result = new int[chunks.Length];
+        for (var i = 0; i < chunks.Length; i++)
+            if (!int.TryParse(chunks[i], System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out result[i]))
+                return false;
+        parts = result;
+        return true;
+    }
+
+    public static int CompareVersions(string? left, string? right)
+    {
+        if (!TryParse(left, out var a) || !TryParse(right, out var b)) return 0;
+        var length = Math.Max(a.Length, b.Length);
+        for (var i = 0; i < length; i++)
+        {
+            var x = i < a.Length ? a[i] : 0;
+            var y = i < b.Length ? b[i] : 0;
+            if (x != y) return x < y ? -1 : 1;
+        }
+        return 0;
+    }
+
+    /// <summary>
+    /// Версии новее установленной у пользователя и не новее текущей, от новых к старым.
+    /// Пустая или неизвестная прошлая версия ничего не показывает: чистая установка без «Что нового».
+    /// </summary>
+    public static IReadOnlyList<ReleaseNote> UpdatesSince(string? previousVersion, string currentVersion)
+    {
+        if (!TryParse(previousVersion, out _) || !TryParse(currentVersion, out _)) return Array.Empty<ReleaseNote>();
+        if (CompareVersions(previousVersion, currentVersion) >= 0) return Array.Empty<ReleaseNote>();
+        return All
+            .Where(note => TryParse(note.Version, out _) &&
+                           CompareVersions(note.Version, previousVersion) > 0 &&
+                           CompareVersions(note.Version, currentVersion) <= 0)
+            .OrderByDescending(note => note, Comparer<ReleaseNote>.Create((x, y) => CompareVersions(x.Version, y.Version)))
+            .ToList();
+    }
+
+    /// <summary>Есть ли ещё не просмотренные заметки до текущей версии (для янтарной точки).</summary>
+    public static bool HasUnseen(string? seenVersion, string currentVersion)
+    {
+        if (!TryParse(currentVersion, out _) || !TryParse(seenVersion, out _))
+            return string.IsNullOrWhiteSpace(seenVersion) &&
+                   UpdatesSince("0.0.0", currentVersion).Count > 0;
+        return CompareVersions(seenVersion, currentVersion) < 0 &&
+               UpdatesSince(seenVersion, currentVersion).Count > 0;
+    }
+}

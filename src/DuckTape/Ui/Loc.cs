@@ -660,6 +660,24 @@ public static class Loc
         ["Открыть настройки"] = "Open Settings",
         ["История на GitHub"] = "History on GitHub",
         ["Понятно"] = "Got it",
+
+        // встроенное «Что нового»
+        ["DuckTape обновлён с {0} до {1}"] = "DuckTape updated from {0} to {1}",
+        ["История версий DuckTape до {0}"] = "DuckTape release history up to {0}",
+        ["DuckTape обновлён до {0}. Что нового — в настройках."] = "DuckTape updated to {0}. See what's new in Settings.",
+        ["Горячие клавиши стали компактнее: действие и его значение — секунды, минуты или проценты — настраиваются в одном чипе."] = "Hotkeys are more compact: the action and its value — seconds, minutes or percent — are set in one chip.",
+        ["Профили «Игры», «Работа» и «Ночь» выбираются из одного действия «Профиль», а старые привязки переводятся сами."] = "Profiles “Games”, “Work” and “Night” are picked from one “Profile” action, and old bindings are migrated automatically.",
+        ["Предел громкости не даёт музыке и играм играть громче выбранного уровня — общего или своего у каждой цели."] = "The volume limit keeps music and games from playing louder than the chosen level — shared or per target.",
+        ["Фильтр эха работает с любым голосовым приложением и не даёт музыке приглушать саму себя."] = "The echo filter works with any voice app and stops music from ducking itself.",
+        ["Первый запуск проходит через короткий мастер, а справка «Как это работает» и подсказки помогают разобраться с первых минут."] = "First launch walks you through a short setup, and the “How it works” help and hints make the first minutes clear.",
+        ["Новые действия горячих клавиш: профили, пауза на 5–30 минут, громкость тише и громче, предел громкости и другие."] = "New hotkey actions: profiles, pause for 5–30 minutes, volume down and up, volume limit, and more.",
+        ["Новый установщик: обновление поверх прежней версии, выбор папки и тихий режим; настройки и профили сохраняются."] = "New installer: updates over the previous version, lets you choose the folder and supports silent mode; settings and profiles are kept.",
+        ["Предел громкости ограничивает музыку и игры выбранным уровнем и возвращает исходную громкость при выключении."] = "The volume limit caps music and games at the chosen level and restores the original volume when turned off.",
+        ["Фильтр эха не даёт DuckTape приглушать музыку из-за её эха в голосовом чате."] = "The echo filter stops DuckTape from ducking music because of its echo in voice chat.",
+        ["Профили настроек: встроенные «Игры», «Работа», «Ночь» и свои сценарии."] = "Settings profiles: built-in “Games”, “Work”, “Night”, plus custom scenarios.",
+        ["Живые осциллограммы источника и целей, выбор устройства вывода и список активных аудиосессий."] = "Live waveforms for the source and targets, output device selection, and a list of active audio sessions.",
+        ["Микрофонный режим, мягкий возврат после долгого разговора и уважение ручной громкости."] = "Microphone mode, gentle return after a long conversation, and respect for manual volume changes.",
+        ["Автозапуск с Windows, работа в трее и глобальные горячие клавиши."] = "Start with Windows, tray mode, and global hotkeys.",
     };
 
     /// <summary>Для smoke-теста: все ли ключи из списка имеют английский перевод.</summary>

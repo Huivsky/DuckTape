@@ -254,6 +254,7 @@ internal static class Program
         failures += RunVolumeLimitTests();
         failures += RunBuiltInProfileTests();
         failures += RunOnboardingTests();
+        failures += RunWhatsNewTests();
         failures += RunLocalizationCoverageTests();
         return failures;
     }
@@ -1308,6 +1309,38 @@ internal static class Program
         failures += Check("92. Настройки обучения: шаг ограничен, копия не делит список подсказок",
             settings.OnboardingStep == 3 && settings.SeenHints.Count == 0 && clone.SeenHints.Count == 1,
             "итоговая сводка допустима");
+        return failures;
+    }
+
+    private static int RunWhatsNewTests()
+    {
+        var failures = 0;
+        var skipped = ReleaseNotes.UpdatesSince("0.2.0", "0.4.0");
+        var one = ReleaseNotes.UpdatesSince("0.3.0", "0.4.0");
+        var clean = ReleaseNotes.UpdatesSince("", "0.4.0");
+        var same = ReleaseNotes.UpdatesSince("0.4.0", "0.4.0");
+        var future = ReleaseNotes.UpdatesSince("0.4.1", "0.4.0");
+        failures += Check("93. «Что нового» включает пропущенные версии и молчит после чистой установки",
+            skipped.Count == 2 && skipped[0].Version == "0.4.0" && skipped[1].Version == "0.3.0" &&
+            one.Count == 1 && one[0].Version == "0.4.0" &&
+            clean.Count == 0 && same.Count == 0 && future.Count == 0 &&
+            ReleaseNotes.CompareVersions("0.4", "0.4.0") == 0 &&
+            ReleaseNotes.CompareVersions("0.10.0", "0.9.9") > 0,
+            string.Join(", ", skipped.Select(n => n.Version)));
+
+        var pointsOk = true;
+        var missing = new List<string>();
+        foreach (var note in ReleaseNotes.All)
+        {
+            if (note.Points.Count is < 3 or > 5) pointsOk = false;
+            foreach (var point in note.Points)
+                if (Loc.MissingTranslations(new[] { point }).Any()) missing.Add(point);
+        }
+        failures += Check("94. Заметки версий: 3–5 пунктов с переводом, точка гаснет после просмотра",
+            pointsOk && missing.Count == 0 &&
+            ReleaseNotes.HasUnseen("", "0.4.0") && ReleaseNotes.HasUnseen("0.3.0", "0.4.0") &&
+            !ReleaseNotes.HasUnseen("0.4.0", "0.4.0") && !ReleaseNotes.HasUnseen("0.5.0", "0.4.0"),
+            "версий: " + ReleaseNotes.All.Count + ", без перевода: " + missing.Count);
         return failures;
     }
 

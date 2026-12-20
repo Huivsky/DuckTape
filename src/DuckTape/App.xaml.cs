@@ -16,6 +16,7 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Windows;
@@ -184,16 +185,26 @@ public partial class App : Application
         Engine = new AudioDuckingEngine(Store);
         Engine.Start();
 
+        // До создания главного окна: футер «Настроек» сразу видит, нужна ли янтарная точка.
+        // Первый запуск с чистыми настройками: подставить найденные приложения в мастер.
+        var preselectDetected = !Store.Current.OnboardingCompleted && string.IsNullOrEmpty(Store.Current.LastRunVersion);
+        // Прошлая версия приходит от установщика; без неё остаётся прежнее значение из настроек.
+        var previousVersion = options.PreviousVersion ?? Store.Current.LastRunVersion;
+        var isCleanInstall = string.IsNullOrWhiteSpace(previousVersion);
+        var newReleases = isCleanInstall
+            ? Array.Empty<ReleaseNote>()
+            : ReleaseNotes.UpdatesSince(previousVersion, AppVersion);
+        // Чистая установка не показывает «Что нового» и не оставляет янтарную точку.
+        if (isCleanInstall) Store.Current.SeenVersion = AppVersion;
+        var firstRunUpdate = newReleases.Count > 0 && ReleaseNotes.HasUnseen(Store.Current.SeenVersion, AppVersion);
+        Store.Current.LastRunVersion = AppVersion;
+        Store.Save();
+
         var window = new MainWindow();
         MainWindow = window;
         // HWND создаётся сразу, даже при старте в трей: иконки окна и класса выставляются заранее,
         // и док, который смотрит на окна процесса, видит DuckTape с первого показа.
         new System.Windows.Interop.WindowInteropHelper(window).EnsureHandle();
-
-        // Первый запуск с чистыми настройками: подставить найденные приложения в мастер.
-        var preselectDetected = !Store.Current.OnboardingCompleted && string.IsNullOrEmpty(Store.Current.LastRunVersion);
-        Store.Current.LastRunVersion = AppVersion;
-        Store.Save();
 
         _tray = new TrayIconHost(window, Engine, Store);
         _hotkeys = new GlobalHotkeys((action, binding) => Dispatcher.Invoke(() => ExecuteHotkey(action, binding, window)));
@@ -208,6 +219,16 @@ public partial class App : Application
         var silentStart = Store.Current.StartMinimized || options.Tray;
         if (!silentStart)
             window.Show();
+
+        // «Что нового» при обновлении: окно показывается один раз на версию, а при старте в трей
+        // не всплывает — вместо него уведомление и янтарная точка у ссылки в настройках.
+        if (firstRunUpdate)
+        {
+            if (silentStart)
+                _tray?.ShowInfo(Loc.F("DuckTape обновлён до {0}. Что нового — в настройках.", AppVersion));
+            else
+                RunWhatsNew(window, newReleases, previousVersion!);
+        }
 
         if (!Store.Current.OnboardingCompleted)
         {
@@ -239,8 +260,25 @@ public partial class App : Application
         };
     }
 
-    private static string AppVersion =>
+    public static string AppVersion =>
         typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.4.0";
+
+    /// <summary>Окно «Что нового» после обновления; после показа версия считается просмотренной.</summary>
+    private void RunWhatsNew(MainWindow window, IReadOnlyList<ReleaseNote> notes, string previousVersion)
+    {
+        try
+        {
+            var whatsNew = new WhatsNewWindow(notes, AppVersion, previousVersion) { Owner = window };
+            whatsNew.ShowDialog();
+            window.MarkWhatsNewSeen();
+            window.Activate();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("whatsnew", ex);
+            window.MarkWhatsNewSeen();
+        }
+    }
 
     /// <summary>Мастер первого запуска поверх главного окна. Закрытие крестиком сохраняет шаг и не теряет выбор.</summary>
     private void RunOnboarding(MainWindow window, bool preselectDetected)

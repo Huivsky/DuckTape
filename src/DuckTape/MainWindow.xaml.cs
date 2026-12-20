@@ -53,6 +53,7 @@ public partial class MainWindow : Window
     private DateTime _musicSubFlashUntil = DateTime.MinValue;
     private bool _echoSuggestionDismissed;
     private bool _helpOpen;
+    private bool _whatsNewOpen;
     private bool _disabledBannerWanted;
     private bool _echoBannerWanted;
     private bool _autoAddBannerWanted;
@@ -179,8 +180,16 @@ public partial class MainWindow : Window
             Foreground = (Brush)FindResource("Amber"),
             TextDecorations = TextDecorations.Underline
         };
-        changelog.Click += OpenChangelog_Click;
+        changelog.Click += OpenWhatsNewLink_Click;
         FooterText.Inlines.Add(changelog);
+        if (ReleaseNotes.HasUnseen(_settingsStore.Current.SeenVersion, App.AppVersion))
+        {
+            FooterText.Inlines.Add(new Run(" ●")
+            {
+                Foreground = (Brush)FindResource("Amber"),
+                FontSize = 9
+            });
+        }
         FooterText.Inlines.Add(new Run(" · "));
 
         var github = new Hyperlink(new Run(Loc.T("История на GitHub")))
@@ -188,7 +197,7 @@ public partial class MainWindow : Window
             Foreground = (Brush)FindResource("TextSoft"),
             TextDecorations = TextDecorations.Underline
         };
-        github.Click += OpenChangelog_Click;
+        github.Click += (_, _) => OpenExternalChangelog();
         FooterText.Inlines.Add(github);
         FooterText.Inlines.Add(new Run(" · "));
 

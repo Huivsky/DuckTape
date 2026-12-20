@@ -31,7 +31,8 @@ public partial class HelpWindow : Window
     public enum HelpResult
     {
         None,
-        Settings
+        Settings,
+        WhatsNew
     }
 
     public HelpResult Result { get; private set; }
@@ -53,6 +54,12 @@ public partial class HelpWindow : Window
     private void OpenSettings_Click(object sender, RoutedEventArgs e)
     {
         Result = HelpResult.Settings;
+        Close();
+    }
+
+    private void OpenWhatsNew_Click(object sender, RoutedEventArgs e)
+    {
+        Result = HelpResult.WhatsNew;
         Close();
     }
 

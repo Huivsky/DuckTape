@@ -667,8 +667,6 @@ public partial class MainWindow
         }
     }
 
-    private void OpenChangelog_Click(object sender, RoutedEventArgs e) => OpenExternalChangelog();
-
     /// <summary>Полный список изменений на GitHub: отдельная ссылка, не встроенная история версий.</summary>
     internal static void OpenExternalChangelog()
     {
@@ -692,7 +690,9 @@ public partial class MainWindow
 
     private void HelpLink_Click(object sender, RoutedEventArgs e) => OpenHelp();
 
-    /// <summary>Встроенная справка «Как это работает». Из неё можно перейти в настройки.</summary>
+    private void OpenWhatsNewLink_Click(object sender, RoutedEventArgs e) => OpenWhatsNew();
+
+    /// <summary>Встроенная справка «Как это работает». Из неё можно перейти в настройки или «Что нового».</summary>
     internal void OpenHelp()
     {
         if (_helpOpen) return;
@@ -706,11 +706,42 @@ public partial class MainWindow
                 OpenSettingsTab();
                 SettingsScroll?.ScrollToTop();
             }
+            else if (help.Result == HelpWindow.HelpResult.WhatsNew)
+            {
+                OpenWhatsNew();
+            }
         }
         finally
         {
             _helpOpen = false;
         }
+    }
+
+    /// <summary>Встроенная история версий из футера «Настроек»; полный changelog остаётся отдельной ссылкой.</summary>
+    internal void OpenWhatsNew()
+    {
+        if (_whatsNewOpen) return;
+        _whatsNewOpen = true;
+        try
+        {
+            var whatsNew = new WhatsNewWindow(ReleaseNotes.All, App.AppVersion) { Owner = this };
+            whatsNew.ShowDialog();
+            MarkWhatsNewSeen();
+        }
+        finally
+        {
+            _whatsNewOpen = false;
+        }
+    }
+
+    /// <summary>Заметки текущей версии просмотрены: янтарная точка у «Что нового» гаснет.</summary>
+    internal void MarkWhatsNewSeen()
+    {
+        var s = _settingsStore.Current;
+        if (string.Equals(s.SeenVersion, App.AppVersion, StringComparison.OrdinalIgnoreCase)) return;
+        s.SeenVersion = App.AppVersion;
+        _settingsStore.Save();
+        BuildFooter();
     }
 
     private void OpenLog_Click(object sender, RoutedEventArgs e)

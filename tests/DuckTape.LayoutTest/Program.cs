@@ -132,6 +132,7 @@ internal static class Program
         if (!CheckSearch(window, root, size)) issues++;
         if (!CheckOnboarding(lang, engine)) issues++;
         if (!CheckHelp(lang)) issues++;
+        if (!CheckWhatsNew(lang)) issues++;
         Console.WriteLine($"TEXT TOTAL problems={issues}");
         return issues == 0 ? 0 : 4;
     }
@@ -171,6 +172,48 @@ internal static class Program
             ok = false;
         }
         window.Close();
+        return ok;
+    }
+
+    /// <summary>Встроенное «Что нового»: карточки версий и подписи помещаются в окно.</summary>
+    private static bool CheckWhatsNew(string lang)
+    {
+        var ok = true;
+        foreach (var update in new[] { false, true })
+        {
+            var notes = update ? ReleaseNotes.UpdatesSince("0.3.0", "0.4.0") : ReleaseNotes.All;
+            var window = new WhatsNewWindow(notes, "0.4.0", update ? "0.3.0" : null);
+            var root = (FrameworkElement)window.Content;
+            var size = new Size(window.Width, window.Height);
+            root.Measure(size);
+            root.Arrange(new Rect(size));
+            root.UpdateLayout();
+            var count = 0;
+            void Visit(DependencyObject node)
+            {
+                if (node is UIElement el && el.Visibility != Visibility.Visible) return;
+                if (node is TextBlock t && !string.IsNullOrWhiteSpace(t.Text))
+                {
+                    count++;
+                    var problem = Clipped(t);
+                    if (problem != null)
+                    {
+                        ok = false;
+                        Console.WriteLine($"CLIP-TEXT [whatsnew {lang} update={update}] {t.Name} {problem}: {t.Text}");
+                    }
+                }
+                for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+                    Visit(VisualTreeHelper.GetChild(node, i));
+            }
+            Visit(root);
+            Console.WriteLine($"WHATSNEW {lang} update={update} {size.Width}x{size.Height} checked={count}");
+            if (count < 8)
+            {
+                Console.WriteLine($"WHATSNEW FAIL [{lang} update={update}] empty content");
+                ok = false;
+            }
+            window.Close();
+        }
         return ok;
     }
 
