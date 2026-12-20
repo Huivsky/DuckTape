@@ -139,6 +139,11 @@ public sealed class SettingsStore
                 if (loaded.SettingsVersion < 6)
                     loaded.ShowProfiles = loaded.SettingsVersion >= 5;
 
+                // Версия < 8: мастер первого запуска, подсказки и «Что нового» появились позже.
+                // У кого настройки уже есть, мастер не показываем: он предназначен для чистой установки.
+                if (loaded.SettingsVersion < 8)
+                    loaded.OnboardingCompleted = true;
+
                 var fixes = loaded.Normalize();
                 if (fixes > 0) Log.Info("settings.validate", "Исправлено значений вне диапазона: " + fixes);
 

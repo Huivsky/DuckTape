@@ -678,7 +678,7 @@ internal static class Program
         var s = store.Current;
         var saved = s.FindProfile("Игровые цели (2)");
         failures += Check("59. v4 → v5: обычный список активен, игровой сохранён без конфликта имён",
-            s.SettingsVersion == 7 && s.Profile == "Работа" && s.Targets is [{ Process: "Spotify", LevelPercent: 15 }] &&
+            s.SettingsVersion == 8 && s.Profile == "Работа" && s.Targets is [{ Process: "Spotify", LevelPercent: 15 }] &&
             s.FindProfile("Игровые цели")?.HoldMs == 456 && saved is { HoldMs: 1234, Sources: null, AutoProcess: "" } &&
             saved.Targets is [{ Process: "cs2", LevelPercent: 60 }, { Process: "game*", Enabled: false }], "без слияния");
         failures += Check("60. Устаревший хоткей удалён, порядок других действий сохранён",
@@ -729,12 +729,38 @@ internal static class Program
         store.Save();
         s = Load().Current;
         failures += Check("67. v5 → v6: панель профилей остаётся включённой",
-            s.SettingsVersion == 7 && s.ShowProfiles && s.Profile == "Работа", "опция сохранена");
+            s.SettingsVersion == 8 && s.ShowProfiles && s.Profile == "Работа", "опция сохранена");
         store = Load("""{"SettingsVersion":6,"ShowProfiles":false,"Targets":[]}""");
         store.Save();
         s = Load().Current;
         failures += Check("68. v6: панель профилей выключается и не возвращается",
             !s.ShowProfiles, "после перезапуска");
+        store = Load("""{"SettingsVersion":7,"OnboardingCompleted":false,"OnboardingStep":9,"SeenHints":["sources"," sources ",""],"LastRunVersion":" 0.4.0 ","Targets":[]}""");
+        store.Save();
+        s = Load().Current;
+        failures += Check("87. v7 → v8: мастер у старых настроек пройден, подсказки и версия очищены",
+            s.SettingsVersion == 8 && s.OnboardingCompleted && s.OnboardingStep == 2 &&
+            s.SeenHints.SequenceEqual(new[] { "sources" }) && s.LastRunVersion == "0.4.0" && s.SeenVersion == "",
+            "миграция без потери подсказок");
+        File.Delete(path);
+        s = Load().Current;
+        failures += Check("88. Чистая установка: мастер первого запуска ещё не пройден",
+            s.SettingsVersion == 8 && !s.OnboardingCompleted && s.OnboardingStep == 0 &&
+            s.SeenHints.Count == 0 && s.LastRunVersion == "" && s.SeenVersion == "", "новый settings.json");
+        s.ShowProfiles = true;
+        s.OnboardingCompleted = true;
+        s.OnboardingStep = 1;
+        s.SeenHints.Add("threshold");
+        s.LastRunVersion = "0.4.0";
+        s.SeenVersion = "0.4.0";
+        var copy = s.Clone();
+        copy.SeenHints.Add("hotkeys");
+        copy.OnboardingStep = 2;
+        copy.LastRunVersion = "0.5.0";
+        failures += Check("89. Clone копирует обучение, подсказки и версии независимо",
+            copy.ShowProfiles && copy.OnboardingCompleted && copy.SeenVersion == "0.4.0" &&
+            s.SeenHints.Count == 1 && s.OnboardingStep == 1 && s.LastRunVersion == "0.4.0" &&
+            copy.SeenHints.Count == 2 && copy.OnboardingStep == 2, "исходные поля не изменены");
         File.Delete(path);
         return failures;
     }

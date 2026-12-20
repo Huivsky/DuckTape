@@ -197,14 +197,15 @@ public sealed class HotkeyBinding
 public sealed class AppSettings
 {
     /// <summary>Текущая версия схемы настроек. Повышается, когда нужна миграция старых файлов.</summary>
-    public const int CurrentVersion = 7;
+    public const int CurrentVersion = 8;
 
     /// <summary>Версия схемы в файле. 0 или 1 означают версии до перехода на точное сопоставление процессов,
     /// 2 означает горячую клавишу с одним действием (<see cref="HotkeyBinding.Action"/>),
     /// 3 соответствует версиям до настраиваемой задержки первой фразы, устройств, исключений и своих профилей,
     /// 4 соответствует версиям до объединения целей в один рабочий список,
     /// 5 соответствует версиям до опции «Использовать профили» (<see cref="ShowProfiles"/>),
-    /// 6 соответствует версиям до параметров действий горячих клавиш: профиль, пауза, своё время и процент.</summary>
+    /// 6 соответствует версиям до параметров действий горячих клавиш: профиль, пауза, своё время и процент,
+    /// 7 соответствует версиям до мастера первого запуска, подсказок и просмотренных версий.</summary>
     public int SettingsVersion { get; set; }
 
     public bool Enabled { get; set; } = true;
@@ -329,6 +330,22 @@ public sealed class AppSettings
 
     /// <summary>Язык интерфейса: "auto" (как в Windows), "ru" или "en".</summary>
     public string Language { get; set; } = "auto";
+
+    /// <summary>Мастер первого запуска пройден или пропущен. У старых настроек всегда true, чтобы мастер не появлялся внезапно.</summary>
+    public bool OnboardingCompleted { get; set; }
+
+    /// <summary>Шаг мастера первого запуска, на котором окно закрыли: 0, 1 или 2. После прохождения сбрасывается в 0.</summary>
+    public int OnboardingStep { get; set; }
+
+    /// <summary>Идентификаторы уже показанных (закрытых) контекстных подсказок. Кнопка «Показать подсказки снова» очищает список.</summary>
+    public List<string> SeenHints { get; set; } = new List<string>();
+
+    /// <summary>Версия DuckTape, которая работала в прошлый раз. Пустая строка означает, что версия ещё не записана.</summary>
+    public string LastRunVersion { get; set; } = "";
+
+    /// <summary>Версия, для которой пользователь уже видел встроенное «Что нового».</summary>
+    public string SeenVersion { get; set; } = "";
+
     public List<TargetRule> Targets { get; set; } = DefaultTargets();
 
     // Шаблоны: без * требуется точное имя процесса, с * подходит любой кусок (см. AudioDuckingEngine.IsProcessMatch).
@@ -565,8 +582,14 @@ public sealed class AppSettings
         AutoAddNewTargets = AutoAddNewTargets,
         DeclinedTargets = new List<string>(DeclinedTargets ?? new List<string>()),
         Profile = Profile,
+        ShowProfiles = ShowProfiles,
         Language = Language,
-        Targets = Targets.Select(t => t.Clone()).ToList()
+        OnboardingCompleted = OnboardingCompleted,
+        OnboardingStep = OnboardingStep,
+        SeenHints = new List<string>(SeenHints ?? new List<string>()),
+        LastRunVersion = LastRunVersion,
+        SeenVersion = SeenVersion,
+        Targets = (Targets ?? new List<TargetRule>()).Select(t => t.Clone()).ToList()
     };
 
     /// <summary>Встроенные профили и их значения по умолчанию. Пользователь может изменить или удалить их в интерфейсе.</summary>
@@ -789,6 +812,14 @@ public sealed class AppSettings
 
         OutputDeviceId ??= "";
         MicrophoneDeviceId ??= "";
+        OnboardingStep = Clamp(OnboardingStep, 0, 2);
+        SeenHints = (SeenHints ?? new List<string>())
+            .Select(n => (n ?? "").Trim())
+            .Where(n => n.Length > 0)
+            .Distinct(System.StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        LastRunVersion = (LastRunVersion ?? "").Trim();
+        SeenVersion = (SeenVersion ?? "").Trim();
         NeverDuck = (NeverDuck ?? new List<string>())
             .Select(n => (n ?? "").Trim())
             .Where(n => n.Length > 0)
