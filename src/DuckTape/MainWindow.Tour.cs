@@ -40,6 +40,7 @@ public partial class MainWindow
     private const double TourCalloutGap = 18;
     private const double TourEdge = 14;
     private const double TourHolePad = 6;
+    private const double TourCalloutObstacleGap = 6;
     private static readonly TimeSpan TourCheckDuration = TimeSpan.FromSeconds(2.2);
 
     private enum TourPhase
@@ -339,15 +340,20 @@ public partial class MainWindow
                 target.ActualWidth + TourHolePad * 2,
                 target.ActualHeight + TourHolePad * 2);
             // Рамка обводит только видимую часть прокручиваемого содержимого, без футера и заголовков.
+            // По вертикали границу берём у ScrollViewer, а по бокам оставляем зазор: цель на всю
+            // ширину карточки тоже должна иметь одинаковый отступ от рамки со всех сторон.
             for (DependencyObject? node = VisualTreeHelper.GetParent(target);
                  node != null && !ReferenceEquals(node, TourLayer);
                  node = VisualTreeHelper.GetParent(node))
             {
-                if (node is System.Windows.Controls.ScrollContentPresenter presenter &&
-                    presenter.ActualWidth > 0 && presenter.ActualHeight > 0)
+                if (node is ScrollViewer scroll &&
+                    scroll.ActualWidth > 0 && scroll.ActualHeight > 0)
                 {
-                    var p = presenter.TranslatePoint(new Point(0, 0), TourLayer);
-                    hole.Intersect(new Rect(p.X, p.Y, presenter.ActualWidth, presenter.ActualHeight));
+                    var p = scroll.TranslatePoint(new Point(0, 0), TourLayer);
+                    var top = Math.Max(hole.Top, p.Y);
+                    var bottom = Math.Min(hole.Bottom, p.Y + scroll.ActualHeight);
+                    hole = bottom - top >= 4 ? new Rect(hole.Left, top, hole.Width, bottom - top) : Rect.Empty;
+                    break;
                 }
             }
             hole.Intersect(new Rect(0, 0, layerW, layerH));
@@ -369,50 +375,146 @@ public partial class MainWindow
             TourFrame.Opacity = 1;
         }
 
-        // Карточка: измеряем высоту при фиксированной ширине, затем ставим рядом с вырезом.
-        TourCalloutHost.Measure(new Size(TourCalloutHost.Width, double.PositiveInfinity));
-        var size = TourCalloutHost.DesiredSize;
-        double x, y;
+        // Карточка: берём её фактический размер после UpdateLayout. DesiredSize после ручного Measure
+        // может остаться от прошлого шага и увести карточку на кликабельные кнопки.
+        var cardWidth = TourCalloutHost.ActualWidth > 0 ? TourCalloutHost.ActualWidth : TourCalloutHost.Width;
+        var cardHeight = TourCalloutHost.ActualHeight;
+        if (cardHeight <= 0)
+        {
+            TourCalloutHost.InvalidateMeasure();
+            TourCalloutHost.Measure(new Size(cardWidth, double.PositiveInfinity));
+            cardHeight = TourCalloutHost.DesiredSize.Height;
+        }
+        if (double.IsNaN(cardWidth) || cardWidth <= 0) cardWidth = TourCalloutHost.DesiredSize.Width;
+        var size = new Size(cardWidth, cardHeight);
+        var spot = PlaceTourCallout(hole, size, layerW, layerH, target);
+        TourCalloutHost.Margin = new Thickness(spot.X, spot.Y, 0, 0);
+    }
+
+    /// <summary>
+    /// Выбирает место для карточки обучения: сначала вне выреза рядом с рамкой, а если места нет
+    /// (цель занимает весь экран) — там, где карточка не перекрывает кликабельные элементы шага:
+    /// кнопки, ползунки, переключатели и поля.
+    /// </summary>
+    private Point PlaceTourCallout(Rect hole, Size size, double layerW, double layerH, FrameworkElement? target)
+    {
+        var minX = TourEdge;
+        var maxX = Math.Max(TourEdge, layerW - size.Width - TourEdge);
+        var minY = TourEdge;
+        var maxY = Math.Max(TourEdge, layerH - size.Height - TourEdge);
+        double ClampX(double x) => Math.Clamp(x, minX, maxX);
+        double ClampY(double y) => Math.Clamp(y, minY, maxY);
+
         if (hole.IsEmpty)
+            return new Point(ClampX((layerW - size.Width) / 2), ClampY((layerH - size.Height) / 2));
+
+        // Привычные места вокруг рамки: снизу, сверху, справа, слева.
+        var centerX = hole.Left + hole.Width / 2 - size.Width / 2;
+        var centerY = hole.Top + hole.Height / 2 - size.Height / 2;
+        var belowY = hole.Bottom + TourCalloutGap;
+        if (belowY >= minY && belowY <= maxY) return new Point(ClampX(centerX), belowY);
+        var aboveY = hole.Top - TourCalloutGap - size.Height;
+        if (aboveY >= minY && aboveY <= maxY) return new Point(ClampX(centerX), aboveY);
+        var rightX = hole.Right + TourCalloutGap;
+        if (rightX >= minX && rightX <= maxX) return new Point(rightX, ClampY(centerY));
+        var leftX = hole.Left - TourCalloutGap - size.Width;
+        if (leftX >= minX && leftX <= maxX) return new Point(leftX, ClampY(centerY));
+
+        var obstacles = target is null ? new List<Rect>() : CollectTourObstacles(target, hole);
+        double ObstacleOverlap(Rect r)
         {
-            x = (layerW - size.Width) / 2;
-            y = (layerH - size.Height) / 2;
+            var area = 0d;
+            foreach (var obstacle in obstacles)
+            {
+                var inter = Rect.Intersect(r, obstacle);
+                if (!inter.IsEmpty) area += inter.Width * inter.Height;
+            }
+            return area;
         }
-        else
+        double HoleOverlap(Rect r)
         {
-            var below = hole.Bottom + TourCalloutGap;
-            var above = hole.Top - TourCalloutGap - size.Height;
-            var right = hole.Right + TourCalloutGap;
-            var left = hole.Left - TourCalloutGap - size.Width;
-            if (below + size.Height <= layerH - TourEdge)
-            {
-                x = hole.Left + hole.Width / 2 - size.Width / 2;
-                y = below;
-            }
-            else if (above >= TourEdge)
-            {
-                x = hole.Left + hole.Width / 2 - size.Width / 2;
-                y = above;
-            }
-            else if (right + size.Width <= layerW - TourEdge)
-            {
-                x = right;
-                y = hole.Top + hole.Height / 2 - size.Height / 2;
-            }
-            else if (left >= TourEdge)
-            {
-                x = left;
-                y = hole.Top + hole.Height / 2 - size.Height / 2;
-            }
-            else
-            {
-                x = hole.Left + hole.Width / 2 - size.Width / 2;
-                y = hole.Bottom - size.Height - TourCalloutGap;
-            }
-            x = Math.Clamp(x, TourEdge, Math.Max(TourEdge, layerW - size.Width - TourEdge));
-            y = Math.Clamp(y, TourEdge, Math.Max(TourEdge, layerH - size.Height - TourEdge));
+            var inter = Rect.Intersect(r, hole);
+            return inter.IsEmpty ? 0 : inter.Width * inter.Height;
         }
-        TourCalloutHost.Margin = new Thickness(x, y, 0, 0);
+
+        var xs = new SortedSet<double>
+        {
+            minX, maxX, ClampX(centerX),
+            ClampX(hole.Left + TourHolePad), ClampX(hole.Right - size.Width - TourHolePad)
+        };
+        var ys = new SortedSet<double>
+        {
+            minY, maxY, ClampY(centerY),
+            ClampY(hole.Top + TourHolePad), ClampY(hole.Bottom - size.Height - TourHolePad)
+        };
+        foreach (var obstacle in obstacles)
+        {
+            xs.Add(ClampX(obstacle.Left - size.Width));
+            xs.Add(ClampX(obstacle.Right));
+            xs.Add(ClampX(obstacle.Left + obstacle.Width / 2 - size.Width / 2));
+            ys.Add(ClampY(obstacle.Top - size.Height));
+            ys.Add(ClampY(obstacle.Bottom));
+            ys.Add(ClampY(obstacle.Top + obstacle.Height / 2 - size.Height / 2));
+        }
+        for (var x = minX; x <= maxX; x += 16) xs.Add(x);
+        for (var y = minY; y <= maxY; y += 16) ys.Add(y);
+
+        var best = new Point(ClampX(centerX), ClampY(centerY));
+        var bestObstacle = double.PositiveInfinity;
+        var bestHole = double.PositiveInfinity;
+        foreach (var x in xs)
+        {
+            foreach (var y in ys)
+            {
+                var rect = new Rect(x, y, size.Width, size.Height);
+                var obstacleArea = ObstacleOverlap(rect);
+                if (obstacleArea > bestObstacle + 0.01) continue;
+                var holeArea = HoleOverlap(rect);
+                if (obstacleArea < bestObstacle - 0.01 ||
+                    (Math.Abs(obstacleArea - bestObstacle) <= 0.01 && holeArea < bestHole - 0.01))
+                {
+                    best = new Point(x, y);
+                    bestObstacle = obstacleArea;
+                    bestHole = holeArea;
+                    if (obstacleArea <= 0.01 && holeArea <= 0.01) return best;
+                }
+            }
+        }
+        return best;
+    }
+
+    /// <summary>Видимые кликабельные элементы цели в координатах слоя обучения, с запасом вокруг.</summary>
+    private List<Rect> CollectTourObstacles(FrameworkElement target, Rect hole)
+    {
+        var list = new List<Rect>();
+        void Walk(DependencyObject node)
+        {
+            if (node is UIElement el && el.Visibility != Visibility.Visible) return;
+            if (IsTourClickable(node))
+            {
+                if (node is FrameworkElement fe && fe.ActualWidth > 0 && fe.ActualHeight > 0)
+                {
+                    var origin = fe.TranslatePoint(new Point(0, 0), TourLayer);
+                    var rect = new Rect(origin.X, origin.Y, fe.ActualWidth, fe.ActualHeight);
+                    rect.Inflate(TourCalloutObstacleGap, TourCalloutObstacleGap);
+                    rect.Intersect(hole);
+                    if (!rect.IsEmpty && rect.Width > 0.5 && rect.Height > 0.5) list.Add(rect);
+                }
+                return;
+            }
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+                Walk(VisualTreeHelper.GetChild(node, i));
+        }
+        Walk(target);
+        return list;
+    }
+
+    private static bool IsTourClickable(DependencyObject node)
+    {
+        if (node is UIElement el && (!el.IsEnabled || !el.IsHitTestVisible)) return false;
+        return node is System.Windows.Controls.Primitives.ButtonBase or Slider or ComboBox
+            or System.Windows.Controls.Primitives.TextBoxBase
+            || node is WaveformView { ThresholdDraggable: true };
     }
 
     private void RelayoutTour()

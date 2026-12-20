@@ -460,20 +460,21 @@ internal static class Program
                  node != null && !ReferenceEquals(node, layer);
                  node = VisualTreeHelper.GetParent(node))
             {
-                if (node is ScrollContentPresenter presenter && presenter.ActualWidth > 0 && presenter.ActualHeight > 0)
+                if (node is ScrollViewer scroll && scroll.ActualWidth > 0 && scroll.ActualHeight > 0)
                 {
-                    var p = presenter.TranslatePoint(new Point(0, 0), layer);
-                    viewport = new Rect(p.X, p.Y, presenter.ActualWidth, presenter.ActualHeight);
+                    var p = scroll.TranslatePoint(new Point(0, 0), layer);
+                    viewport = new Rect(p.X, p.Y, scroll.ActualWidth, scroll.ActualHeight);
+                    break;
                 }
             }
             if (viewport is Rect clip)
             {
                 visible.Intersect(clip);
                 var frameRectClip = new Rect(framePos.X, framePos.Y, frame.ActualWidth, frame.ActualHeight);
-                if (frameRectClip.Left < clip.Left - 0.6 || frameRectClip.Top < clip.Top - 0.6 ||
-                    frameRectClip.Right > clip.Right + 0.6 || frameRectClip.Bottom > clip.Bottom + 0.6)
+                if (frameRectClip.Left < layerRect.Left - 0.6 || frameRectClip.Right > layerRect.Right + 0.6 ||
+                    frameRectClip.Top < clip.Top - 0.6 || frameRectClip.Bottom > clip.Bottom + 0.6)
                 {
-                    Fail($"{label} frame leaves the scroll viewport: frame={frameRectClip} viewport={clip}");
+                    Fail($"{label} frame leaves the scroll viewport vertically or the window horizontally: frame={frameRectClip} viewport={clip}");
                 }
             }
 
@@ -486,6 +487,13 @@ internal static class Program
                      $"{frame.ActualWidth:F1}x{frame.ActualHeight:F1} does not cover {targetName} " +
                      $"at {origin.X:F1},{origin.Y:F1} {target.ActualWidth:F1}x{target.ActualHeight:F1}");
             }
+            var frameRectAll = new Rect(framePos.X, framePos.Y, frame.ActualWidth, frame.ActualHeight);
+            // Зазор у рамки одинаковый со всех сторон, где её не режет прокрутка.
+            const double pad = 6;
+            if (Math.Abs(visible.Left - targetRect.Left) < 0.5 && frameRectAll.Left > targetRect.Left - pad + 0.6)
+                Fail($"{label} frame has no left padding: frame={frameRectAll.Left:F1} target={targetRect.Left:F1}");
+            if (Math.Abs(visible.Right - targetRect.Right) < 0.5 && frameRectAll.Right < targetRect.Right + pad - 0.6)
+                Fail($"{label} frame has no right padding: frame={frameRectAll.Right:F1} target={targetRect.Right:F1}");
             if (targetName == "SettingsCardDuck" && window.FindName("FooterText") is FrameworkElement footer)
             {
                 var footerPos = footer.TranslatePoint(new Point(0, 0), layer);
@@ -510,6 +518,32 @@ internal static class Program
             if (!IsAllowed(target) || !IsAllowed(callout) || IsAllowed(navTape) || IsAllowed(navApps))
                 Fail(label + " interaction is not limited to the target and card");
             CheckFocusDenied(label, navTape, target);
+
+            // Карточка обучения не перекрывает кликабельные элементы текущего шага в рамке.
+            var cardPos = calloutHost!.TranslatePoint(new Point(0, 0), layer);
+            var cardRect = new Rect(cardPos.X, cardPos.Y, calloutHost.ActualWidth, calloutHost.ActualHeight);
+            void CheckObstacles(DependencyObject node)
+            {
+                if (node is UIElement el && el.Visibility != Visibility.Visible) return;
+                var clickable = node is UIElement c && c.IsEnabled && c.IsHitTestVisible &&
+                    (node is System.Windows.Controls.Primitives.ButtonBase or Slider or ComboBox or
+                     System.Windows.Controls.Primitives.TextBoxBase ||
+                     node is WaveformView { ThresholdDraggable: true });
+                if (clickable)
+                {
+                    if (node is FrameworkElement fe && fe.ActualWidth > 0 && fe.ActualHeight > 0)
+                    {
+                        var p = fe.TranslatePoint(new Point(0, 0), layer);
+                        var r = new Rect(p.X, p.Y, fe.ActualWidth, fe.ActualHeight);
+                        if (!Rect.Intersect(r, visible).IsEmpty && !Rect.Intersect(r, cardRect).IsEmpty)
+                            Fail($"{label} callout covers clickable {fe.GetType().Name} '{fe.Name}' at {r}");
+                    }
+                    return;
+                }
+                for (var i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+                    CheckObstacles(VisualTreeHelper.GetChild(node, i));
+            }
+            CheckObstacles(target);
         }
 
         void CheckTitle(string label, string expected)
