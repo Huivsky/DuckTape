@@ -281,6 +281,15 @@ public partial class MainWindow : Window
         SwitchPane(PaneSettings);
     }
 
+    public void OpenTapeTab()
+    {
+        NavTape.IsChecked = true;
+        SwitchPane(PaneTape);
+    }
+
+    /// <summary>Последний снимок движка для выбора приложений в мастере первого запуска.</summary>
+    internal EngineSnapshot? LastSnapshot => _lastSnapshot;
+
     private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         if (App.IsExiting) return;

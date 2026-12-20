@@ -37,6 +37,7 @@ public partial class App : Application
     private TrayIconHost? _tray;
     private GlobalHotkeys? _hotkeys;
     private ProfileAutoSwitcher? _autoSwitcher;
+    private bool _onboardingOpen;
 
     public static SettingsStore Store { get; private set; } = new SettingsStore();
     public static AudioDuckingEngine? Engine { get; private set; }
@@ -100,10 +101,11 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        var options = StartupOptions.Parse(e.Args);
 
         // Установщик и обслуживающие скрипты просят уже работающую копию выйти штатно:
         // движок вернёт громкость, сохранит настройки и удалит restore point.
-        if (e.Args.Any(a => string.Equals(a, "--exit", StringComparison.OrdinalIgnoreCase)))
+        if (options.Exit)
         {
             Shutdown(SignalRunningInstanceExit() ? 0 : 1);
             return;
@@ -116,7 +118,7 @@ public partial class App : Application
 
         try
         {
-            StartupCore(e);
+            StartupCore(options);
         }
         catch (Exception ex)
         {
@@ -132,7 +134,7 @@ public partial class App : Application
     /// <summary>Идентификатор приложения для панели задач и доков: окна DuckTape группируются под одной иконкой.</summary>
     public const string AppUserModelId = "Hoovsky.DuckTape";
 
-    private void StartupCore(StartupEventArgs e)
+    private void StartupCore(StartupOptions options)
     {
         // До создания любых окон, иначе Windows успеет привязать их к неявному ID процесса.
         try { SetCurrentProcessExplicitAppUserModelID(AppUserModelId); }
@@ -172,6 +174,10 @@ public partial class App : Application
         }
 
         Store.Load();
+        // Язык из установщика действует, пока пользователь не выбрал язык вручную в приложении.
+        if (options.Language != null &&
+            string.Equals(Store.Current.Language ?? "auto", "auto", StringComparison.OrdinalIgnoreCase))
+            Store.Current.Language = options.Language;
         Store.Current.AutoStart = AutoStart.IsEnabled();
         Loc.SetLanguage(Store.Current.Language);
 
@@ -184,6 +190,11 @@ public partial class App : Application
         // и док, который смотрит на окна процесса, видит DuckTape с первого показа.
         new System.Windows.Interop.WindowInteropHelper(window).EnsureHandle();
 
+        // Первый запуск с чистыми настройками: подставить найденные приложения в мастер.
+        var preselectDetected = !Store.Current.OnboardingCompleted && string.IsNullOrEmpty(Store.Current.LastRunVersion);
+        Store.Current.LastRunVersion = AppVersion;
+        Store.Save();
+
         _tray = new TrayIconHost(window, Engine, Store);
         _hotkeys = new GlobalHotkeys((action, binding) => Dispatcher.Invoke(() => ExecuteHotkey(action, binding, window)));
         ApplyHotkeys();
@@ -194,15 +205,71 @@ public partial class App : Application
             _tray?.ShowInfo(message);
         });
 
-        var silentStart = Store.Current.StartMinimized || e.Args.Any(a => string.Equals(a, "--tray", StringComparison.OrdinalIgnoreCase));
+        var silentStart = Store.Current.StartMinimized || options.Tray;
         if (!silentStart)
             window.Show();
+
+        if (!Store.Current.OnboardingCompleted)
+        {
+            if (!silentStart)
+            {
+                RunOnboarding(window, preselectDetected);
+            }
+            else
+            {
+                // При старте в трей окно не всплывает: мастер появится при первом открытии окна.
+                void ShowPending(object? _, DependencyPropertyChangedEventArgs args)
+                {
+                    if (!window.IsVisible || Store.Current.OnboardingCompleted)
+                    {
+                        window.IsVisibleChanged -= ShowPending;
+                        return;
+                    }
+                    window.IsVisibleChanged -= ShowPending;
+                    Dispatcher.BeginInvoke(new Action(() => RunOnboarding(window, false)));
+                }
+                window.IsVisibleChanged += ShowPending;
+            }
+        }
 
         DispatcherUnhandledException += (_, args) =>
         {
             LogFatal("dispatcher", args.Exception);
             args.Handled = true;
         };
+    }
+
+    private static string AppVersion =>
+        typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.4.0";
+
+    /// <summary>Мастер первого запуска поверх главного окна. Закрытие крестиком сохраняет шаг и не теряет выбор.</summary>
+    private void RunOnboarding(MainWindow window, bool preselectDetected)
+    {
+        if (_onboardingOpen || Engine == null || Store.Current.OnboardingCompleted) return;
+        _onboardingOpen = true;
+        try
+        {
+            var onboarding = new OnboardingWindow(
+                Store,
+                Engine,
+                () => window.LastSnapshot,
+                window.ReloadFromSettings,
+                preselectDetected) { Owner = window };
+            var completed = onboarding.ShowDialog() == true;
+            if (completed && onboarding.OpenTapeRequested) window.OpenTapeTab();
+            window.Activate();
+        }
+        catch (Exception ex)
+        {
+            // Мастер не должен мешать работе приложения: при сбое просто считаем его пройденным.
+            Log.Warn("onboarding", ex);
+            Store.Current.OnboardingCompleted = true;
+            Store.Save();
+        }
+        finally
+        {
+            _onboardingOpen = false;
+        }
     }
 
     private void OnSettingsChanged(AppSettings _) => ApplyHotkeys();

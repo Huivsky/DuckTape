@@ -334,7 +334,7 @@ public sealed class AppSettings
     /// <summary>Мастер первого запуска пройден или пропущен. У старых настроек всегда true, чтобы мастер не появлялся внезапно.</summary>
     public bool OnboardingCompleted { get; set; }
 
-    /// <summary>Шаг мастера первого запуска, на котором окно закрыли: 0, 1 или 2. После прохождения сбрасывается в 0.</summary>
+    /// <summary>Шаг мастера первого запуска, на котором окно закрыли: 0, 1, 2 или 3 (итоговая сводка). После прохождения сбрасывается в 0.</summary>
     public int OnboardingStep { get; set; }
 
     /// <summary>Идентификаторы уже показанных (закрытых) контекстных подсказок. Кнопка «Показать подсказки снова» очищает список.</summary>
@@ -812,7 +812,7 @@ public sealed class AppSettings
 
         OutputDeviceId ??= "";
         MicrophoneDeviceId ??= "";
-        OnboardingStep = Clamp(OnboardingStep, 0, 2);
+        OnboardingStep = Clamp(OnboardingStep, 0, 3);
         SeenHints = (SeenHints ?? new List<string>())
             .Select(n => (n ?? "").Trim())
             .Where(n => n.Length > 0)

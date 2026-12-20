@@ -130,8 +130,53 @@ internal static class Program
             pane.Visibility = Visibility.Collapsed;
         }
         if (!CheckSearch(window, root, size)) issues++;
+        if (!CheckOnboarding(lang, engine)) issues++;
         Console.WriteLine($"TEXT TOTAL problems={issues}");
         return issues == 0 ? 0 : 4;
+    }
+
+    /// <summary>Мастер первого запуска: каждый шаг помещается в окно, без обрезанных подписей.</summary>
+    private static bool CheckOnboarding(string lang, AudioDuckingEngine engine)
+    {
+        var ok = true;
+        var window = new OnboardingWindow(App.Store, engine, () => null, () => { }, false);
+        var root = (FrameworkElement)window.Content;
+        var size = new Size(window.Width, window.Height);
+        var go = typeof(OnboardingWindow).GetMethod("GoToStep", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("GoToStep not found");
+        for (var step = 0; step <= 3; step++)
+        {
+            go.Invoke(window, new object[] { step });
+            root.Measure(size);
+            root.Arrange(new Rect(size));
+            root.UpdateLayout();
+            var count = 0;
+            void Visit(DependencyObject node)
+            {
+                if (node is UIElement el && el.Visibility != Visibility.Visible) return;
+                if (node is TextBlock t && !string.IsNullOrWhiteSpace(t.Text))
+                {
+                    count++;
+                    var problem = Clipped(t);
+                    if (problem != null)
+                    {
+                        ok = false;
+                        Console.WriteLine($"CLIP-TEXT [onboarding {lang} step={step}] {t.Name} {problem}: {t.Text}");
+                    }
+                }
+                for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+                    Visit(VisualTreeHelper.GetChild(node, i));
+            }
+            Visit(root);
+            Console.WriteLine($"ONBOARDING {lang} {size.Width}x{size.Height} step={step} checked={count}");
+            if (count < 3)
+            {
+                Console.WriteLine($"ONBOARDING FAIL [{lang} step={step}] empty step");
+                ok = false;
+            }
+        }
+        window.Close();
+        return ok;
     }
 
     /// <summary>Размер окна зафиксирован по вычисленному порогу и не превышает рабочую область.</summary>

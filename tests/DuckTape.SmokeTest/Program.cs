@@ -253,6 +253,7 @@ internal static class Program
         failures += RunSettingsV4Tests();
         failures += RunVolumeLimitTests();
         failures += RunBuiltInProfileTests();
+        failures += RunOnboardingTests();
         failures += RunLocalizationCoverageTests();
         return failures;
     }
@@ -739,7 +740,7 @@ internal static class Program
         store.Save();
         s = Load().Current;
         failures += Check("87. v7 → v8: мастер у старых настроек пройден, подсказки и версия очищены",
-            s.SettingsVersion == 8 && s.OnboardingCompleted && s.OnboardingStep == 2 &&
+            s.SettingsVersion == 8 && s.OnboardingCompleted && s.OnboardingStep == 3 &&
             s.SeenHints.SequenceEqual(new[] { "sources" }) && s.LastRunVersion == "0.4.0" && s.SeenVersion == "",
             "миграция без потери подсказок");
         File.Delete(path);
@@ -1265,6 +1266,50 @@ internal static class Program
     private static readonly HashSet<string> NotUiFiles = new(StringComparer.OrdinalIgnoreCase) { "Loc.cs", "Log.cs", "AppIconLocator.cs", "AppVisuals.cs" };
     private static readonly HashSet<string> NotUiStrings = new(StringComparer.Ordinal) { " (мой)" };
     private static readonly Regex CsLiteral = new("\"((?:[^\"\\\\]|\\\\.)*)\"", RegexOptions.Compiled);
+
+    private static int RunOnboardingTests()
+    {
+        var failures = 0;
+
+        var parsed = StartupOptions.Parse(new[] { "--tray", "--lang", "ru", "--previous-version=0.4.0" });
+        var eq = StartupOptions.Parse(new[] { "/lang=EN", "--previous-version", "1.2.3" });
+        var bad = StartupOptions.Parse(new[] { "--lang=de", "--from-version=not-a-version" });
+        var exit = StartupOptions.Parse(new[] { "--exit" });
+        failures += Check("90. Аргументы запуска: язык, прошлая версия, трей и выход",
+            parsed.Tray && !parsed.Exit && parsed.Language == "ru" && parsed.PreviousVersion == "0.4.0" &&
+            eq.Language == "en" && eq.PreviousVersion == "1.2.3" &&
+            bad.Language == null && bad.PreviousVersion == null && !bad.Tray &&
+            exit.Exit, "ru/0.4.0, en/1.2.3, мусор отброшен");
+
+        var detected = OnboardingCatalog.Detect(
+            new[] { "Discord", "Telegram", "Zoom" },
+            new[] { "Slack", "Discord" },
+            p => p is "Discord" or "Telegram");
+        var defaults = AppSettings.DefaultTargets();
+        var changed = AppSettings.DefaultTargets();
+        changed.RemoveAt(0);
+        var targets = OnboardingCatalog.TargetsFrom(new[] { "Spotify", "chrome" });
+        failures += Check("91. Мастер: найденные приложения впереди ручных, стандартные цели распознаются",
+            detected.SequenceEqual(new[] { "Discord", "Telegram", "Slack" }) &&
+            OnboardingCatalog.IsDefaultTargets(defaults) && !OnboardingCatalog.IsDefaultTargets(changed) &&
+            targets.Count == 2 && targets[0].Process == "Spotify" && targets[1].Process == "chrome" && targets[0].Enabled,
+            string.Join(", ", detected));
+
+        var settings = new AppSettings
+        {
+            Language = "auto",
+            OnboardingCompleted = false,
+            OnboardingStep = 3,
+            LastRunVersion = "0.4.0",
+            SeenVersion = "0.4.0"
+        };
+        var clone = settings.Clone();
+        clone.SeenHints.Add("sources");
+        failures += Check("92. Настройки обучения: шаг ограничен, копия не делит список подсказок",
+            settings.OnboardingStep == 3 && settings.SeenHints.Count == 0 && clone.SeenHints.Count == 1,
+            "итоговая сводка допустима");
+        return failures;
+    }
 
     private static int RunLocalizationCoverageTests()
     {
