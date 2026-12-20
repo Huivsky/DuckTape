@@ -667,7 +667,10 @@ public partial class MainWindow
         }
     }
 
-    private void OpenChangelog_Click(object sender, RoutedEventArgs e)
+    private void OpenChangelog_Click(object sender, RoutedEventArgs e) => OpenExternalChangelog();
+
+    /// <summary>Полный список изменений на GitHub: отдельная ссылка, не встроенная история версий.</summary>
+    internal static void OpenExternalChangelog()
     {
         try
         {
@@ -682,6 +685,31 @@ public partial class MainWindow
             Log.Warn("ui.open-changelog", ex);
             MessageBox.Show(Loc.T("Не удалось открыть список изменений. Подробности записаны в duck.log."),
                 "DuckTape", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void HelpBtn_Click(object sender, RoutedEventArgs e) => OpenHelp();
+
+    private void HelpLink_Click(object sender, RoutedEventArgs e) => OpenHelp();
+
+    /// <summary>Встроенная справка «Как это работает». Из неё можно перейти в настройки.</summary>
+    internal void OpenHelp()
+    {
+        if (_helpOpen) return;
+        _helpOpen = true;
+        try
+        {
+            var help = new HelpWindow { Owner = this };
+            help.ShowDialog();
+            if (help.Result == HelpWindow.HelpResult.Settings)
+            {
+                OpenSettingsTab();
+                SettingsScroll?.ScrollToTop();
+            }
+        }
+        finally
+        {
+            _helpOpen = false;
         }
     }
 

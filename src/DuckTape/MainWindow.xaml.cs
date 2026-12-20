@@ -52,6 +52,7 @@ public partial class MainWindow : Window
     private string _tapeTargetsSignature = string.Empty;
     private DateTime _musicSubFlashUntil = DateTime.MinValue;
     private bool _echoSuggestionDismissed;
+    private bool _helpOpen;
     private bool _disabledBannerWanted;
     private bool _echoBannerWanted;
     private bool _autoAddBannerWanted;
@@ -157,12 +158,21 @@ public partial class MainWindow : Window
 
     private const string ChangelogUrl = "https://github.com/Huivsky/DuckTape/blob/main/CHANGELOG.md";
 
-    /// <summary>Футер «Настроек»: версия, ссылка на changelog и кликабельный путь к файлу настроек.</summary>
+    /// <summary>Футер «Настроек»: версия, справка, история изменений и кликабельный путь к файлу настроек.</summary>
     private void BuildFooter()
     {
         var version = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.4.0";
         FooterText.Inlines.Clear();
         FooterText.Inlines.Add(new Run("DuckTape " + version + " · "));
+
+        var help = new Hyperlink(new Run(Loc.T("Как это работает")))
+        {
+            Foreground = (Brush)FindResource("Amber"),
+            TextDecorations = TextDecorations.Underline
+        };
+        help.Click += HelpLink_Click;
+        FooterText.Inlines.Add(help);
+        FooterText.Inlines.Add(new Run(" · "));
 
         var changelog = new Hyperlink(new Run(Loc.T("Что нового")))
         {
@@ -171,6 +181,15 @@ public partial class MainWindow : Window
         };
         changelog.Click += OpenChangelog_Click;
         FooterText.Inlines.Add(changelog);
+        FooterText.Inlines.Add(new Run(" · "));
+
+        var github = new Hyperlink(new Run(Loc.T("История на GitHub")))
+        {
+            Foreground = (Brush)FindResource("TextSoft"),
+            TextDecorations = TextDecorations.Underline
+        };
+        github.Click += OpenChangelog_Click;
+        FooterText.Inlines.Add(github);
         FooterText.Inlines.Add(new Run(" · "));
 
         var settingsPath = new Hyperlink(new Run(SettingsStore.SettingsPath))

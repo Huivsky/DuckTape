@@ -30,7 +30,8 @@
                                    FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <Button Style="{StaticResource IconButton}" Click="MinimizeBtn_Click" ToolTip="Свернуть"><Path Data="{StaticResource IconMinimize}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="14" Height="14" /></Button>
+                        <Button Style="{StaticResource IconButton}" Click="HelpBtn_Click" ToolTip="Как это работает"><Path Data="{StaticResource IconHelp}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Stretch="Uniform" Width="16" Height="16" Fill="Transparent" /></Button>
+                        <Button Style="{StaticResource IconButton}" Margin="2,0,0,0" Click="MinimizeBtn_Click" ToolTip="Свернуть"><Path Data="{StaticResource IconMinimize}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="14" Height="14" /></Button>
                         <Button Style="{StaticResource IconButton}" Margin="2,0,0,0" Click="CloseBtn_Click" ToolTip="В трей"><Path Data="{StaticResource IconClose}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="13" Height="13" /></Button>
                     </StackPanel>
                 </Grid>

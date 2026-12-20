@@ -131,8 +131,47 @@ internal static class Program
         }
         if (!CheckSearch(window, root, size)) issues++;
         if (!CheckOnboarding(lang, engine)) issues++;
+        if (!CheckHelp(lang)) issues++;
         Console.WriteLine($"TEXT TOTAL problems={issues}");
         return issues == 0 ? 0 : 4;
+    }
+
+    /// <summary>Справка «Как это работает»: схемы и подписи помещаются в окно.</summary>
+    private static bool CheckHelp(string lang)
+    {
+        var ok = true;
+        var window = new HelpWindow();
+        var root = (FrameworkElement)window.Content;
+        var size = new Size(window.Width, window.Height);
+        root.Measure(size);
+        root.Arrange(new Rect(size));
+        root.UpdateLayout();
+        var count = 0;
+        void Visit(DependencyObject node)
+        {
+            if (node is UIElement el && el.Visibility != Visibility.Visible) return;
+            if (node is TextBlock t && !string.IsNullOrWhiteSpace(t.Text))
+            {
+                count++;
+                var problem = Clipped(t);
+                if (problem != null)
+                {
+                    ok = false;
+                    Console.WriteLine($"CLIP-TEXT [help {lang}] {t.Name} {problem}: {t.Text}");
+                }
+            }
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+                Visit(VisualTreeHelper.GetChild(node, i));
+        }
+        Visit(root);
+        Console.WriteLine($"HELP {lang} {size.Width}x{size.Height} checked={count}");
+        if (count < 10)
+        {
+            Console.WriteLine($"HELP FAIL [{lang}] empty content");
+            ok = false;
+        }
+        window.Close();
+        return ok;
     }
 
     /// <summary>Мастер первого запуска: каждый шаг помещается в окно, без обрезанных подписей.</summary>
