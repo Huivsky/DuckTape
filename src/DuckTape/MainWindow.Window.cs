@@ -37,6 +37,7 @@ public partial class MainWindow
 
     private HwndSource? _windowSource;
     private WindowState _lastWindowState = WindowState.Normal;
+    private bool _fixedSizeReady;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativePoint
@@ -60,7 +61,8 @@ public partial class MainWindow
 
     /// <summary>
     /// Измерить главную страницу без ограничений и зафиксировать окно ровно по её естественному размеру.
-    /// Вызывается один раз при запуске: после этого размер окна не меняется.
+    /// Вызывается при запуске и когда меняется высота «Ленты» (панель профилей, подсказка):
+    /// размер окна всегда совпадает с содержимым, без пустой полосы внизу.
     /// </summary>
     private void ApplyFixedWindowSize()
     {
@@ -68,13 +70,13 @@ public partial class MainWindow
         if (PaneTape == null || PaneApps == null || PaneSettings == null || QuickPanel == null) return;
 
         // Меряем именно главную страницу: остальные вкладки и выезжающая панель не должны
-        // раздувать естественную высоту окна, даже если сейчас открыты.
+        // раздувать естественную высоту окна, даже если сейчас открыты. Панель профилей
+        // учитывается только когда она действительно показана.
         var tapeVisibility = PaneTape.Visibility;
         var appsVisibility = PaneApps.Visibility;
         var settingsVisibility = PaneSettings.Visibility;
         var quickVisibility = QuickPanel.Visibility;
         var tourVisibility = TourLayer?.Visibility ?? Visibility.Collapsed;
-        var profileBarVisibility = ProfileBar?.Visibility ?? Visibility.Collapsed;
         try
         {
             PaneTape.Visibility = Visibility.Visible;
@@ -82,9 +84,6 @@ public partial class MainWindow
             PaneSettings.Visibility = Visibility.Collapsed;
             QuickPanel.Visibility = Visibility.Collapsed;
             if (TourLayer != null) TourLayer.Visibility = Visibility.Collapsed;
-            // Место под панель профилей резервируется сразу: включение профилей позже не меняет
-            // размер окна и не отнимает высоту у «Ленты».
-            if (ProfileBar != null) ProfileBar.Visibility = Visibility.Visible;
 
             InvalidateMeasureTree(root);
             root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -102,6 +101,13 @@ public partial class MainWindow
             var width = Math.Max(1, Math.Min(Math.Ceiling(desired.Width), Math.Floor(areaWidth)));
             var height = Math.Max(1, Math.Min(Math.Ceiling(desired.Height), Math.Floor(areaHeight)));
 
+            var oldWidth = Width;
+            var oldHeight = Height;
+            var oldLeft = Left;
+            var oldTop = Top;
+            var keepCenter = IsVisible && !double.IsNaN(oldWidth) && !double.IsNaN(oldHeight) &&
+                             !double.IsNaN(oldLeft) && !double.IsNaN(oldTop);
+
             // Сначала снимаем старые ограничения, чтобы новый размер не конфликтовал со старым максимумом.
             MaxWidth = double.PositiveInfinity;
             MaxHeight = double.PositiveInfinity;
@@ -111,7 +117,13 @@ public partial class MainWindow
             MaxHeight = height;
             Width = width;
             Height = height;
+            if (keepCenter)
+            {
+                Left = oldLeft + (oldWidth - width) / 2;
+                Top = oldTop + (oldHeight - height) / 2;
+            }
             ResizeMode = ResizeMode.NoResize;
+            _fixedSizeReady = true;
         }
         finally
         {
@@ -120,7 +132,6 @@ public partial class MainWindow
             PaneSettings.Visibility = settingsVisibility;
             QuickPanel.Visibility = quickVisibility;
             if (TourLayer != null) TourLayer.Visibility = tourVisibility;
-            if (ProfileBar != null) ProfileBar.Visibility = profileBarVisibility;
             // Возвращаем обычные ограничения: следующий проход раскладки должен
             // перемерить дерево под фактический размер окна, а не под бесконечность.
             InvalidateMeasureTree(root);

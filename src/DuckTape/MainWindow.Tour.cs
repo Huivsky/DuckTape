@@ -41,6 +41,7 @@ public partial class MainWindow
     private const double TourHolePad = 6;
 
     private bool _tourOpen;
+    private bool _tourReplay;
     private int _tourStep;
     private bool _tourGate;
     private bool _tourLanguageLoading;
@@ -53,15 +54,16 @@ public partial class MainWindow
     {
         if (_tourOpen) return;
         var s = _settingsStore.Current;
-        if (s.OnboardingCompleted) return;
+        if (s.OnboardingCompleted && !_tourReplay) return;
 
         _tourOpen = true;
         if (preselectDetected) ApplyDetectedDefaults(s);
 
         var culture = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
-        _tourGate = string.Equals(s.Language ?? "auto", "auto", StringComparison.OrdinalIgnoreCase) &&
+        _tourGate = !_tourReplay &&
+                    string.Equals(s.Language ?? "auto", "auto", StringComparison.OrdinalIgnoreCase) &&
                     culture is not ("ru" or "uk" or "be" or "kk" or "en");
-        _tourStep = _tourGate ? 0 : Math.Clamp(s.OnboardingStep, 0, OnboardingTour.LastStep);
+        _tourStep = _tourGate ? 0 : Math.Clamp(_tourReplay ? 0 : s.OnboardingStep, 0, OnboardingTour.LastStep);
 
         OpenTapeTab();
         TourLayer.Visibility = Visibility.Visible;
@@ -70,6 +72,24 @@ public partial class MainWindow
         PreviewKeyDown -= Tour_PreviewKeyDown;
         PreviewKeyDown += Tour_PreviewKeyDown;
         ShowTourStep(animate: true);
+    }
+
+    /// <summary>
+    /// Повторный показ обучения из справки «Как это работает»: начинает с первого шага,
+    /// не трогает выбранные приложения и настройки и не спрашивает язык повторно.
+    /// </summary>
+    internal void StartTourFromHelp()
+    {
+        if (_tourOpen) return;
+        _tourReplay = true;
+        try
+        {
+            StartTour(preselectDetected: false);
+        }
+        finally
+        {
+            _tourReplay = false;
+        }
     }
 
     private static bool IsAppPresent(string process)

@@ -22,49 +22,66 @@ using DuckTape.Ui;
 
 namespace DuckTape;
 
+/// <summary>Страница, для которой открыта справка «Как это работает».</summary>
+public enum HelpPage
+{
+    Tape,
+    Apps,
+    Settings
+}
+
 /// <summary>
-/// Встроенная справка «Как это работает»: две векторные схемы и короткие пояснения.
-/// Открывается кнопкой «?» в заголовке и ссылкой в футере настроек.
+/// Встроенная справка «Как это работает» для конкретной открытой страницы: короткие
+/// векторные схемы и пояснения без прокрутки. Открывается кнопкой «?» в заголовке панели.
 /// </summary>
 public partial class HelpWindow : Window
 {
     public enum HelpResult
     {
         None,
-        Settings,
-        WhatsNew
+        Tour
     }
+
+    private readonly HelpPage _page;
 
     public HelpResult Result { get; private set; }
 
-    public HelpWindow()
+    public HelpWindow(HelpPage page = HelpPage.Tape)
     {
+        _page = page;
         InitializeComponent();
+        ApplyPage();
         Loc.TranslateTree(this);
         Loc.LanguageChanged += OnLanguageChanged;
         Closed += (_, _) => Loc.LanguageChanged -= OnLanguageChanged;
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
     }
 
+    private void ApplyPage()
+    {
+        TapeHelpPanel.Visibility = _page == HelpPage.Tape ? Visibility.Visible : Visibility.Collapsed;
+        AppsHelpPanel.Visibility = _page == HelpPage.Apps ? Visibility.Visible : Visibility.Collapsed;
+        SettingsHelpPanel.Visibility = _page == HelpPage.Settings ? Visibility.Visible : Visibility.Collapsed;
+        HelpSubtitle.Text = Loc.T(_page switch
+        {
+            HelpPage.Apps => "Коротко о том, где звучит голос и что DuckTape делает тише.",
+            HelpPage.Settings => "Коротко о том, как настроить приглушение, скорость возврата и защиту от эха.",
+            _ => "Коротко о том, откуда DuckTape знает про голос и что делает с музыкой."
+        });
+    }
+
     private void OnLanguageChanged()
     {
-        if (IsLoaded) Loc.TranslateTree(this);
+        if (!IsLoaded) return;
+        Loc.TranslateTree(this);
+        ApplyPage();
     }
 
-    private void OpenSettings_Click(object sender, RoutedEventArgs e)
+    private void StartTour_Click(object sender, RoutedEventArgs e)
     {
-        Result = HelpResult.Settings;
+        Result = HelpResult.Tour;
         Close();
     }
-
-    private void OpenWhatsNew_Click(object sender, RoutedEventArgs e)
-    {
-        Result = HelpResult.WhatsNew;
-        Close();
-    }
-
-    /// <summary>Полная история изменений остаётся ссылкой на GitHub.</summary>
-    private void OpenChangelog_Click(object sender, RoutedEventArgs e) => MainWindow.OpenExternalChangelog();
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 

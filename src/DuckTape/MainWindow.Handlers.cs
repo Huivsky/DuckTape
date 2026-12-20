@@ -686,7 +686,16 @@ public partial class MainWindow
         }
     }
 
-    private void HelpBtn_Click(object sender, RoutedEventArgs e) => OpenHelp();
+    private void HelpBtn_Click(object sender, RoutedEventArgs e)
+    {
+        var page = ReferenceEquals(sender, AppsHelpBtn) ? HelpPage.Apps
+            : ReferenceEquals(sender, SettingsHelpBtn) ? HelpPage.Settings
+            : ReferenceEquals(sender, TapeHelpBtn) ? HelpPage.Tape
+            : PaneSettings.Visibility == Visibility.Visible ? HelpPage.Settings
+            : PaneApps.Visibility == Visibility.Visible ? HelpPage.Apps
+            : HelpPage.Tape;
+        OpenHelp(page);
+    }
 
     private void DismissHint_Click(object sender, RoutedEventArgs e)
     {
@@ -713,45 +722,20 @@ public partial class MainWindow
         HintReveal.SetVisible(SettingsHint, !Hints.IsSeen(s, Hints.Settings));
     }
 
-    /// <summary>Встроенная справка «Как это работает». Из неё можно перейти в настройки или «Что нового».</summary>
-    internal void OpenHelp()
+    /// <summary>Встроенная справка «Как это работает» для открытой страницы. Из неё можно запустить обучение заново.</summary>
+    internal void OpenHelp(HelpPage page = HelpPage.Tape)
     {
         if (_helpOpen) return;
         _helpOpen = true;
         try
         {
-            var help = new HelpWindow { Owner = this };
+            var help = new HelpWindow(page) { Owner = this };
             help.ShowDialog();
-            if (help.Result == HelpWindow.HelpResult.Settings)
-            {
-                OpenSettingsTab();
-                SettingsScroll?.ScrollToTop();
-            }
-            else if (help.Result == HelpWindow.HelpResult.WhatsNew)
-            {
-                OpenWhatsNew();
-            }
+            if (help.Result == HelpWindow.HelpResult.Tour) StartTourFromHelp();
         }
         finally
         {
             _helpOpen = false;
-        }
-    }
-
-    /// <summary>Встроенная история версий при обновлении; полный changelog открывается ссылкой в футере настроек.</summary>
-    internal void OpenWhatsNew()
-    {
-        if (_whatsNewOpen) return;
-        _whatsNewOpen = true;
-        try
-        {
-            var whatsNew = new WhatsNewWindow(ReleaseNotes.All, App.AppVersion) { Owner = this };
-            whatsNew.ShowDialog();
-            MarkWhatsNewSeen();
-        }
-        finally
-        {
-            _whatsNewOpen = false;
         }
     }
 

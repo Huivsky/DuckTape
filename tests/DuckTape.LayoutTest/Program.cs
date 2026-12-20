@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Hoovsky
 // SPDX-License-Identifier: GPL-3.0-or-later
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -48,26 +49,28 @@ internal static class Program
         if (!CheckNoTapeScroll(window, root, "startup")) return 4;
         if (!CheckButtonTemplate()) return 4;
 
-        // Профили показываются колонкой в «Настройках», но размер окна при включении и выключении не меняется.
+        // Профили: панель внизу добавляет окну ровно свою высоту, а без неё внизу «Ленты»
+        // не остаётся пустого места; при включении и выключении окно пересчитывает размер.
         App.Store.Current.ShowProfiles = true;
         window.ReloadFromSettings();
         if (!CheckFixedWindow(window, "profiles") || !CheckNoTapeScroll(window, root, "profiles")) return 4;
-        if (Math.Abs(window.Width - baseWidth) > 0.01 || Math.Abs(window.Height - baseHeight) > 0.01)
+        if (Math.Abs(window.Width - baseWidth) > 0.01 || window.Height <= baseHeight + 10)
         {
-            Console.WriteLine($"WINDOW FAIL [profiles] size changed {baseWidth}x{baseHeight} -> {window.Width}x{window.Height}");
+            Console.WriteLine($"WINDOW FAIL [profiles] expected height > {baseHeight}, got {window.Width}x{window.Height}");
             return 4;
         }
+        var profilesHeight = window.Height;
         if (!CheckProfiles(window, true, "profiles")) return 4;
         App.Store.Current.ShowProfiles = false;
         window.ReloadFromSettings();
+        if (!CheckFixedWindow(window, "no-profiles") || !CheckNoTapeScroll(window, root, "no-profiles")) return 4;
         if (Math.Abs(window.Width - baseWidth) > 0.01 || Math.Abs(window.Height - baseHeight) > 0.01)
         {
-            Console.WriteLine($"WINDOW FAIL [no-profiles] size changed {baseWidth}x{baseHeight} -> {window.Width}x{window.Height}");
+            Console.WriteLine($"WINDOW FAIL [no-profiles] expected {baseWidth}x{baseHeight}, " +
+                              $"got {window.Width}x{window.Height} (with profiles was {profilesHeight})");
             return 4;
         }
         if (!CheckProfiles(window, false, "no-profiles")) return 4;
-        App.Store.Current.ShowProfiles = true;
-        window.ReloadFromSettings();
 
         // Смена языка не меняет зафиксированный размер окна; подписи обоих языков помещаются.
         var other = lang == "ru" ? "en" : "ru";
@@ -152,42 +155,86 @@ internal static class Program
         return issues == 0 ? 0 : 4;
     }
 
-    /// <summary>Справка «Как это работает»: схемы и подписи помещаются в окно.</summary>
+    /// <summary>
+    /// Справка «Как это работает» для конкретной страницы: без прокрутки и лишних кнопок,
+    /// схемы и подписи помещаются в окно; внизу только «Показать обучение» и «Понятно».
+    /// </summary>
     private static bool CheckHelp(string lang)
     {
         var ok = true;
-        var window = new HelpWindow();
-        var root = (FrameworkElement)window.Content;
-        var size = new Size(window.Width, window.Height);
-        root.Measure(size);
-        root.Arrange(new Rect(size));
-        root.UpdateLayout();
-        var count = 0;
-        void Visit(DependencyObject node)
+        var pages = new[]
         {
-            if (node is UIElement el && el.Visibility != Visibility.Visible) return;
-            if (node is TextBlock t && !string.IsNullOrWhiteSpace(t.Text))
+            (HelpPage.Tape, "TapeHelpPanel"),
+            (HelpPage.Apps, "AppsHelpPanel"),
+            (HelpPage.Settings, "SettingsHelpPanel")
+        };
+        foreach (var (page, panelName) in pages)
+        {
+            var window = new HelpWindow(page);
+            var root = (FrameworkElement)window.Content;
+            var size = new Size(window.Width, window.Height);
+            root.Measure(size);
+            root.Arrange(new Rect(size));
+            root.UpdateLayout();
+            var count = 0;
+            var scrolls = 0;
+            var buttons = new List<Button>();
+            void Visit(DependencyObject node)
             {
-                count++;
-                var problem = Clipped(t);
-                if (problem != null)
+                if (node is UIElement el && el.Visibility != Visibility.Visible) return;
+                if (node is ScrollViewer) scrolls++;
+                if (node is Button button) buttons.Add(button);
+                if (node is TextBlock t && !string.IsNullOrWhiteSpace(t.Text))
                 {
-                    ok = false;
-                    Console.WriteLine($"CLIP-TEXT [help {lang}] {t.Name} {problem}: {t.Text}");
+                    count++;
+                    var problem = Clipped(t);
+                    if (problem != null)
+                    {
+                        ok = false;
+                        Console.WriteLine($"CLIP-TEXT [help {lang} {page}] {t.Name} {problem}: {t.Text}");
+                    }
                 }
+                for (var i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+                    Visit(VisualTreeHelper.GetChild(node, i));
             }
-            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
-                Visit(VisualTreeHelper.GetChild(node, i));
+            Visit(root);
+
+            var panel = (FrameworkElement)window.FindName(panelName);
+            var host = (FrameworkElement)VisualTreeHelper.GetParent(panel);
+            var fits = panel.DesiredSize.Height <= host.ActualHeight + 0.5 &&
+                       panel.DesiredSize.Width <= host.ActualWidth + 0.5;
+            var othersVisible = pages.Where(p => p.Item1 != page)
+                .Any(p => ((FrameworkElement)window.FindName(p.Item2)).Visibility == Visibility.Visible);
+            var labels = buttons.Select(ButtonLabel).Where(l => l.Length > 0).ToList();
+            var buttonsOk = buttons.Count == 3 && labels.Count == 2 &&
+                            labels.Any(l => l.Contains(Loc.T("Понятно"), StringComparison.Ordinal)) &&
+                            labels.Any(l => l.Contains(Loc.T("Показать обучение"), StringComparison.Ordinal));
+            if (scrolls != 0 || !fits || panel.Visibility != Visibility.Visible || othersVisible || !buttonsOk || count < 10)
+            {
+                ok = false;
+                Console.WriteLine($"HELP FAIL [{lang} {page}] scrolls={scrolls} fits={fits} " +
+                                  $"panel={panel.DesiredSize.Height:F0}/{host.ActualHeight:F0} " +
+                                  $"buttons='{string.Join(" | ", labels)}' checked={count}");
+            }
+            Console.WriteLine($"HELP {lang} {page} {size.Width}x{size.Height} checked={count} " +
+                              $"panel={panel.DesiredSize.Height:F0}/{host.ActualHeight:F0} buttons={labels.Count}+close");
+            window.Close();
         }
-        Visit(root);
-        Console.WriteLine($"HELP {lang} {size.Width}x{size.Height} checked={count}");
-        if (count < 10)
-        {
-            Console.WriteLine($"HELP FAIL [{lang}] empty content");
-            ok = false;
-        }
-        window.Close();
         return ok;
+    }
+
+    private static string ButtonLabel(Button button)
+    {
+        if (button.Content is string text) return text;
+        var parts = new List<string>();
+        void Walk(DependencyObject node)
+        {
+            if (node is TextBlock block) parts.Add(block.Text);
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+                Walk(VisualTreeHelper.GetChild(node, i));
+        }
+        if (button.Content is DependencyObject content) Walk(content);
+        return string.Join(" ", parts);
     }
 
     /// <summary>Встроенное «Что нового»: карточки версий и подписи помещаются в окно.</summary>
@@ -204,9 +251,11 @@ internal static class Program
             root.Arrange(new Rect(size));
             root.UpdateLayout();
             var count = 0;
+            var buttons = new List<Button>();
             void Visit(DependencyObject node)
             {
                 if (node is UIElement el && el.Visibility != Visibility.Visible) return;
+                if (node is Button button) buttons.Add(button);
                 if (node is TextBlock t && !string.IsNullOrWhiteSpace(t.Text))
                 {
                     count++;
@@ -217,11 +266,30 @@ internal static class Program
                         Console.WriteLine($"CLIP-TEXT [whatsnew {lang} update={update}] {t.Name} {problem}: {t.Text}");
                     }
                 }
-                for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+                for (var i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
                     Visit(VisualTreeHelper.GetChild(node, i));
             }
             Visit(root);
-            Console.WriteLine($"WHATSNEW {lang} update={update} {size.Width}x{size.Height} checked={count}");
+            var labels = buttons.Select(ButtonLabel).ToList();
+            var icon = window.FindName("WhatsNewIcon") as System.Windows.Shapes.Path;
+            var iconOk = icon?.Data != null &&
+                         ReferenceEquals(icon.Data, Application.Current.FindResource("IconSparkles"));
+            var changelog = buttons.FirstOrDefault(b => ButtonLabel(b).Contains("changelog", StringComparison.Ordinal));
+            var gotIt = buttons.FirstOrDefault(b => ButtonLabel(b).Contains(Loc.T("Понятно"), StringComparison.Ordinal));
+            var gap = changelog != null && gotIt != null
+                ? gotIt.TranslatePoint(new Point(0, 0), root).X -
+                  (changelog.TranslatePoint(new Point(0, 0), root).X + changelog.ActualWidth)
+                : -1;
+            var buttonsOk = changelog != null && gotIt != null && buttons.Count == 3 && gap >= 8 &&
+                            !labels.Any(l => l.Contains("История на GitHub", StringComparison.Ordinal)) &&
+                            !labels.Any(l => l.Contains("GitHub", StringComparison.Ordinal));
+            if (!iconOk || !buttonsOk)
+            {
+                ok = false;
+                Console.WriteLine($"WHATSNEW FAIL [{lang} update={update}] icon={iconOk} buttons='{string.Join(" | ", labels)}' gap={gap:F1}");
+            }
+            Console.WriteLine($"WHATSNEW {lang} update={update} {size.Width}x{size.Height} checked={count} " +
+                              $"icon=sparkles changelog-gap={gap:F0} buttons=2");
             if (count < 8)
             {
                 Console.WriteLine($"WHATSNEW FAIL [{lang} update={update}] empty content");
@@ -362,6 +430,39 @@ internal static class Program
                               $"completed={App.Store.Current.OnboardingCompleted} step={App.Store.Current.OnboardingStep}");
             ok = false;
         }
+
+        // Повторный запуск из справки: снова с первого шага, настройки и приложения не сбрасываются,
+        // а обычный StartTour после пройденного обучения по-прежнему ничего не делает.
+        start.Invoke(window, new object[] { false });
+        if (layer.Visibility != Visibility.Collapsed)
+        {
+            Console.WriteLine($"TOUR FAIL [{lang}] completed tour started again without help");
+            ok = false;
+        }
+        var replay = typeof(MainWindow).GetMethod("StartTourFromHelp", flags)
+            ?? throw new InvalidOperationException("StartTourFromHelp not found");
+        App.Store.Current.OnboardingStep = 4;
+        App.Store.Current.DuckLevelPercent = 37;
+        var sourcesBefore = string.Join(",", App.Store.Current.Sources);
+        replay.Invoke(window, null);
+        root.Measure(size);
+        root.Arrange(new Rect(size));
+        root.UpdateLayout();
+        var title = (TextBlock)window.FindName("TourTitle");
+        if (layer.Visibility != Visibility.Visible ||
+            title.Text != Loc.T(OnboardingTour.Steps[0].Title) ||
+            App.Store.Current.DuckLevelPercent != 37 ||
+            string.Join(",", App.Store.Current.Sources) != sourcesBefore)
+        {
+            Console.WriteLine($"TOUR FAIL [{lang}] replay layer={layer.Visibility} title='{title.Text}' " +
+                              $"level={App.Store.Current.DuckLevelPercent}");
+            ok = false;
+        }
+        else
+        {
+            Console.WriteLine($"TOUR {lang} replay=ok step={OnboardingTour.Steps[0].Title} level=kept");
+        }
+        end.Invoke(window, new object[] { false });
         return ok;
     }
 

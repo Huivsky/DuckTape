@@ -221,11 +221,11 @@ public partial class App : Application
             window.Show();
 
         // «Что нового» при обновлении: окно показывается один раз на версию, а при старте в трей
-        // не всплывает — вместо него уведомление; заметки открываются из справки «?».
+        // не всплывает — вместо него уведомление со ссылкой на changelog в настройках.
         if (firstRunUpdate)
         {
             if (silentStart)
-                _tray?.ShowInfo(Loc.F("DuckTape обновлён до {0}. Что нового — в справке «?».", AppVersion));
+                _tray?.ShowInfo(Loc.F("DuckTape обновлён до {0}. Список изменений — по ссылке changelog в настройках.", AppVersion));
             else
                 RunWhatsNew(window, newReleases, previousVersion!);
         }

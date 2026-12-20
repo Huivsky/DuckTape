@@ -53,7 +53,6 @@ public partial class MainWindow : Window
     private DateTime _musicSubFlashUntil = DateTime.MinValue;
     private bool _echoSuggestionDismissed;
     private bool _helpOpen;
-    private bool _whatsNewOpen;
     private bool _disabledBannerWanted;
     private bool _echoBannerWanted;
     private bool _autoAddBannerWanted;
@@ -104,6 +103,7 @@ public partial class MainWindow : Window
 
     public void ReloadFromSettings()
     {
+        var profileBarChanged = false;
         _loading = true;
         try
         {
@@ -143,7 +143,13 @@ public partial class MainWindow : Window
                 ProfileDirty.Text = profileModified ? Loc.T("изменён") : "";
                 ProfileDirty.Visibility = profileModified ? Visibility.Visible : Visibility.Collapsed;
             }
-            if (ProfileBar != null) ProfileBar.Visibility = s.ShowProfiles ? Visibility.Visible : Visibility.Collapsed;
+            if (ProfileBar != null)
+            {
+                var showProfiles = s.ShowProfiles;
+                var visible = ProfileBar.Visibility == Visibility.Visible;
+                profileBarChanged = _fixedSizeReady && visible != showProfiles;
+                ProfileBar.Visibility = showProfiles ? Visibility.Visible : Visibility.Collapsed;
+            }
             if (UseProfiles != null) UseProfiles.IsChecked = s.ShowProfiles;
 
             RenderTargets();
@@ -156,6 +162,7 @@ public partial class MainWindow : Window
         {
             _loading = false;
         }
+        if (profileBarChanged) ApplyFixedWindowSize();
     }
 
     private const string ChangelogUrl = "https://github.com/Huivsky/DuckTape/blob/main/CHANGELOG.md";
