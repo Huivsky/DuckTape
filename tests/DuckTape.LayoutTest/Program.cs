@@ -172,8 +172,11 @@ internal static class Program
         {
             var window = new HelpWindow(page);
             var root = (FrameworkElement)window.Content;
-            var size = new Size(window.Width, window.Height);
-            root.Measure(size);
+            // Окно подстраивает высоту под выбранную страницу: пустых полос сверху и снизу нет.
+            var width = window.Width;
+            root.Measure(new Size(width, double.PositiveInfinity));
+            var height = Math.Ceiling(root.DesiredSize.Height);
+            var size = new Size(width, height);
             root.Arrange(new Rect(size));
             root.UpdateLayout();
             var count = 0;
@@ -201,23 +204,28 @@ internal static class Program
 
             var panel = (FrameworkElement)window.FindName(panelName);
             var host = (FrameworkElement)VisualTreeHelper.GetParent(panel);
+            var band = host.ActualHeight - panel.DesiredSize.Height;
             var fits = panel.DesiredSize.Height <= host.ActualHeight + 0.5 &&
-                       panel.DesiredSize.Width <= host.ActualWidth + 0.5;
+                       panel.DesiredSize.Width <= host.ActualWidth + 0.5 &&
+                       Math.Abs(band) <= 1.0 &&
+                       height <= SystemParameters.WorkArea.Height + 0.5;
+            var autoHeight = window.SizeToContent == SizeToContent.Height;
             var othersVisible = pages.Where(p => p.Item1 != page)
                 .Any(p => ((FrameworkElement)window.FindName(p.Item2)).Visibility == Visibility.Visible);
             var labels = buttons.Select(ButtonLabel).Where(l => l.Length > 0).ToList();
             var buttonsOk = buttons.Count == 3 && labels.Count == 2 &&
                             labels.Any(l => l.Contains(Loc.T("Понятно"), StringComparison.Ordinal)) &&
                             labels.Any(l => l.Contains(Loc.T("Показать обучение"), StringComparison.Ordinal));
-            if (scrolls != 0 || !fits || panel.Visibility != Visibility.Visible || othersVisible || !buttonsOk || count < 10)
+            if (scrolls != 0 || !fits || !autoHeight || panel.Visibility != Visibility.Visible ||
+                othersVisible || !buttonsOk || count < 10)
             {
                 ok = false;
-                Console.WriteLine($"HELP FAIL [{lang} {page}] scrolls={scrolls} fits={fits} " +
-                                  $"panel={panel.DesiredSize.Height:F0}/{host.ActualHeight:F0} " +
+                Console.WriteLine($"HELP FAIL [{lang} {page}] scrolls={scrolls} fits={fits} auto={autoHeight} " +
+                                  $"panel={panel.DesiredSize.Height:F0}/{host.ActualHeight:F0} band={band:F1} " +
                                   $"buttons='{string.Join(" | ", labels)}' checked={count}");
             }
             Console.WriteLine($"HELP {lang} {page} {size.Width}x{size.Height} checked={count} " +
-                              $"panel={panel.DesiredSize.Height:F0}/{host.ActualHeight:F0} buttons={labels.Count}+close");
+                              $"panel={panel.DesiredSize.Height:F0}/{host.ActualHeight:F0} band={band:F1} buttons={labels.Count}+close");
             window.Close();
         }
         return ok;
@@ -301,31 +309,38 @@ internal static class Program
     }
 
     /// <summary>
-    /// Обучение первого запуска: затемнение с вырезом, рамка вокруг целевого элемента,
-    /// карточка с пояснением целиком помещается в окно, подписи не обрезаны.
+    /// Интерактивное обучение: приветствие только со стартовыми кнопками, шаги разделов появляются
+    /// после открытия вкладки, действие продвигает только совпавший шаг, «Пропустить» снимает один шаг,
+    /// а «Я уже проходил обучение» есть только в начале и закрывает всё обучение.
     /// </summary>
     private static bool CheckTour(MainWindow window, FrameworkElement root, Size size, string lang)
     {
         var ok = true;
         var flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var select = typeof(MainWindow).GetMethod("SelectTourStep", flags)
-            ?? throw new InvalidOperationException("SelectTourStep not found");
-        var end = typeof(MainWindow).GetMethod("EndTour", flags)
-            ?? throw new InvalidOperationException("EndTour not found");
         var start = typeof(MainWindow).GetMethod("StartTour", flags)
             ?? throw new InvalidOperationException("StartTour not found");
+        var replay = typeof(MainWindow).GetMethod("StartTourFromHelp", flags)
+            ?? throw new InvalidOperationException("StartTourFromHelp not found");
+        var end = typeof(MainWindow).GetMethod("EndTour", flags)
+            ?? throw new InvalidOperationException("EndTour not found");
         var layout = typeof(MainWindow).GetMethod("LayoutTour", flags)
             ?? throw new InvalidOperationException("LayoutTour not found");
+        var action = typeof(MainWindow).GetMethod("TourActionPerformed", flags)
+            ?? throw new InvalidOperationException("TourActionPerformed not found");
 
-        start.Invoke(window, new object[] { false });
         var layer = (FrameworkElement)window.FindName("TourLayer");
         var callout = (FrameworkElement)window.FindName("TourCallout");
         var frame = (FrameworkElement)window.FindName("TourFrame");
         var dim = (System.Windows.Shapes.Path)window.FindName("TourDim");
+        var title = (TextBlock)window.FindName("TourTitle");
+        var next = (Button)window.FindName("TourNext");
+        var skip = (Button)window.FindName("TourSkip");
+        var allDone = (Button)window.FindName("TourAllDone");
+        var langRow = (FrameworkElement)window.FindName("TourLangRow");
+        var checkRow = (FrameworkElement)window.FindName("TourCheckRow");
 
-        for (var step = 0; step < OnboardingTour.Count; step++)
+        void Arrange()
         {
-            select.Invoke(window, new object[] { step });
             root.Measure(size);
             root.Arrange(new Rect(size));
             root.UpdateLayout();
@@ -334,64 +349,28 @@ internal static class Program
             root.Measure(size);
             root.Arrange(new Rect(size));
             root.UpdateLayout();
+        }
 
+        void Fail(string message)
+        {
+            ok = false;
+            Console.WriteLine($"TOUR FAIL [{lang} {message}]");
+        }
+
+        void CheckCard(string label, int minTexts)
+        {
             if (layer.Visibility != Visibility.Visible)
             {
-                Console.WriteLine($"TOUR FAIL [{lang} step={step}] layer hidden");
-                ok = false;
-                continue;
+                Fail(label + " layer hidden");
+                return;
             }
-
             var pos = callout.TranslatePoint(new Point(0, 0), root);
             if (pos.X < -0.5 || pos.Y < -0.5 ||
                 pos.X + callout.ActualWidth > size.Width + 0.5 ||
                 pos.Y + callout.ActualHeight > size.Height + 0.5)
             {
-                Console.WriteLine($"TOUR FAIL [{lang} step={step}] callout outside window " +
-                                  $"at {pos.X:F1},{pos.Y:F1} size {callout.ActualWidth:F1}x{callout.ActualHeight:F1} window {size.Width:F1}x{size.Height:F1}");
-                ok = false;
-            }
-
-            var targetName = OnboardingTour.Steps[step].Target;
-            if (targetName == null)
-            {
-                if (frame.Opacity > 0.01)
-                {
-                    Console.WriteLine($"TOUR FAIL [{lang} step={step}] frame visible on a centered step");
-                    ok = false;
-                }
-            }
-            else if (window.FindName(targetName) is FrameworkElement target &&
-                     target.Visibility == Visibility.Visible && target.ActualWidth > 0 && target.ActualHeight > 0)
-            {
-                var origin = target.TranslatePoint(new Point(0, 0), layer);
-                var framePos = frame.TranslatePoint(new Point(0, 0), layer);
-                // Высокая карточка может уходить под нижний край окна: рамка обводит видимую часть.
-                var layerSize = new Size(layer.ActualWidth, layer.ActualHeight);
-                var left = Math.Max(0, origin.X);
-                var top = Math.Max(0, origin.Y);
-                var right = Math.Min(layerSize.Width, origin.X + target.ActualWidth);
-                var bottomEdge = Math.Min(layerSize.Height, origin.Y + target.ActualHeight);
-                var inside = framePos.X <= left + 0.5 && framePos.Y <= top + 0.5 &&
-                             framePos.X + frame.ActualWidth >= right - 0.5 &&
-                             framePos.Y + frame.ActualHeight >= bottomEdge - 0.5;
-                if (frame.Opacity < 0.5 || !inside)
-                {
-                    Console.WriteLine($"TOUR FAIL [{lang} step={step}] frame {framePos.X:F1},{framePos.Y:F1} " +
-                                      $"{frame.ActualWidth:F1}x{frame.ActualHeight:F1} does not cover {targetName} " +
-                                      $"at {origin.X:F1},{origin.Y:F1} {target.ActualWidth:F1}x{target.ActualHeight:F1}");
-                    ok = false;
-                }
-                if (dim.Data is not CombinedGeometry)
-                {
-                    Console.WriteLine($"TOUR FAIL [{lang} step={step}] dim has no hole for {targetName}");
-                    ok = false;
-                }
-            }
-            else
-            {
-                Console.WriteLine($"TOUR FAIL [{lang} step={step}] target {targetName} is not visible");
-                ok = false;
+                Fail($"{label} callout outside window at {pos.X:F1},{pos.Y:F1} " +
+                     $"size {callout.ActualWidth:F1}x{callout.ActualHeight:F1}");
             }
 
             var count = 0;
@@ -402,67 +381,247 @@ internal static class Program
                 {
                     count++;
                     var problem = Clipped(t);
-                    if (problem != null)
-                    {
-                        ok = false;
-                        Console.WriteLine($"CLIP-TEXT [tour {lang} step={step}] {t.Name} {problem}: {t.Text}");
-                    }
+                    if (problem != null) Fail($"clip {label} {t.Name} {problem}: {t.Text}");
                 }
-                for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+                for (var i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
                     Visit(VisualTreeHelper.GetChild(node, i));
             }
             Visit(layer);
-            Console.WriteLine($"TOUR {lang} {size.Width}x{size.Height} step={step} checked={count} " +
-                              $"callout={callout.ActualWidth:F0}x{callout.ActualHeight:F0} target={targetName ?? "center"}");
-            if (count < 3)
-            {
-                Console.WriteLine($"TOUR FAIL [{lang} step={step}] empty card");
-                ok = false;
-            }
+            Console.WriteLine($"TOUR {lang} {size.Width}x{size.Height} {label} checked={count} " +
+                              $"callout={callout.ActualWidth:F0}x{callout.ActualHeight:F0}");
+            if (count < minTexts) Fail(label + " empty card");
         }
 
+        void CheckTarget(string label, string? targetName)
+        {
+            if (targetName == null)
+            {
+                if (frame.Opacity > 0.01) Fail(label + " frame visible on a centered card");
+                if (dim.Data is not RectangleGeometry) Fail(label + " dim has a hole on a centered card");
+                return;
+            }
+            if (window.FindName(targetName) is not FrameworkElement target ||
+                target.Visibility != Visibility.Visible || target.ActualWidth <= 0 || target.ActualHeight <= 0)
+            {
+                Fail($"{label} target {targetName} is not visible");
+                return;
+            }
+            var origin = target.TranslatePoint(new Point(0, 0), layer);
+            var framePos = frame.TranslatePoint(new Point(0, 0), layer);
+            var layerSize = new Size(layer.ActualWidth, layer.ActualHeight);
+            var left = Math.Max(0, origin.X);
+            var top = Math.Max(0, origin.Y);
+            var right = Math.Min(layerSize.Width, origin.X + target.ActualWidth);
+            var bottom = Math.Min(layerSize.Height, origin.Y + target.ActualHeight);
+            var inside = framePos.X <= left + 0.5 && framePos.Y <= top + 0.5 &&
+                         framePos.X + frame.ActualWidth >= right - 0.5 &&
+                         framePos.Y + frame.ActualHeight >= bottom - 0.5;
+            if (frame.Opacity < 0.5 || !inside)
+            {
+                Fail($"{label} frame {framePos.X:F1},{framePos.Y:F1} " +
+                     $"{frame.ActualWidth:F1}x{frame.ActualHeight:F1} does not cover {targetName} " +
+                     $"at {origin.X:F1},{origin.Y:F1} {target.ActualWidth:F1}x{target.ActualHeight:F1}");
+            }
+            if (dim.Data is not CombinedGeometry) Fail($"{label} dim has no hole for {targetName}");
+        }
+
+        void CheckTitle(string label, string expected)
+        {
+            if (title.Text != Loc.T(expected)) Fail($"{label} title '{title.Text}' != '{Loc.T(expected)}'");
+        }
+
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        // Стартовая карточка: язык, «Начать обучение» и единственная кнопка пропуска всего обучения.
+        App.Store.Current.OnboardingCompleted = false;
+        App.Store.Current.OnboardingStep = 0;
+        start.Invoke(window, new object[] { false });
+        Arrange();
+        CheckTitle("welcome", OnboardingTour.Welcome.Title);
+        CheckCard("welcome", 3);
+        CheckTarget("welcome", null);
+        if (langRow.Visibility != Visibility.Visible) Fail("welcome language row hidden");
+        if (allDone.Visibility != Visibility.Visible) Fail("welcome all-done button hidden");
+        if (next.Visibility != Visibility.Visible || (next.Content as string) != Loc.T("Начать обучение"))
+            Fail("welcome start button missing");
+        if (skip.Visibility != Visibility.Collapsed || checkRow.Visibility != Visibility.Collapsed)
+            Fail("welcome shows step buttons");
+
+        Click(next);
+        Arrange();
+        CheckTitle("choose", OnboardingTour.Choose.Title);
+        CheckCard("choose", 2);
+        CheckTarget("choose", null);
+        if (skip.Visibility != Visibility.Collapsed || next.Visibility != Visibility.Collapsed ||
+            allDone.Visibility != Visibility.Collapsed || langRow.Visibility != Visibility.Collapsed)
+            Fail("choose shows welcome or step buttons");
+
+        // «Лента»: шаги появляются только после открытия вкладки и требуют настоящего действия.
+        var tape = OnboardingTour.CategoryForPane(OnboardingTour.PaneTape)
+            ?? throw new InvalidOperationException("Tape category not found");
+        window.OpenTapeTab();
+        Arrange();
+        CheckTitle("tape-0", tape.Steps[0].Title);
+        CheckCard("tape-0", 3);
+        CheckTarget("tape-0", tape.Steps[0].Target);
+        if (skip.Visibility != Visibility.Visible || next.Visibility != Visibility.Collapsed ||
+            allDone.Visibility != Visibility.Collapsed)
+            Fail("tape step shows wrong buttons");
+
+        action.Invoke(window, new object[] { TourAction.OpenHelp });
+        Arrange();
+        CheckTitle("tape-0 wrong-action", tape.Steps[0].Title);
+
+        var master = (CheckBox)window.FindName("MasterSwitch");
+        master.IsChecked = !(master.IsChecked == true);
+        Arrange();
+        CheckTitle("tape-1", tape.Steps[1].Title);
+        CheckCard("tape-1", 3);
+        CheckTarget("tape-1", tape.Steps[1].Target);
+
+        action.Invoke(window, new object[] { TourAction.OpenSources });
+        Arrange();
+        CheckTitle("tape-1 wrong-action", tape.Steps[1].Title);
+
+        var fader = (Slider)window.FindName("DuckFaderSlider");
+        fader.Value = Math.Abs(fader.Value - 37) > 0.5 ? 37 : 63;
+        Arrange();
+        CheckTitle("after-tape", OnboardingTour.Choose.Title);
+        CheckTarget("after-tape", null);
+        if (App.Store.Current.OnboardingCompleted) Fail("tour completed too early");
+
+        // «Приложения»: открываем вкладку и выполняем действия шагов.
+        var apps = OnboardingTour.CategoryForPane(OnboardingTour.PaneApps)
+            ?? throw new InvalidOperationException("Apps category not found");
+        window.OpenAppsTab();
+        Arrange();
+        CheckTitle("apps-0", apps.Steps[0].Title);
+        CheckCard("apps-0", 3);
+        CheckTarget("apps-0", apps.Steps[0].Target);
+        action.Invoke(window, new object[] { TourAction.TogglePower });
+        Arrange();
+        CheckTitle("apps-0 wrong-action", apps.Steps[0].Title);
+        action.Invoke(window, new object[] { TourAction.OpenSources });
+        Arrange();
+        CheckTitle("apps-1", apps.Steps[1].Title);
+        CheckCard("apps-1", 3);
+        CheckTarget("apps-1", apps.Steps[1].Target);
+        action.Invoke(window, new object[] { TourAction.AdjustLevel });
+        Arrange();
+        CheckTitle("apps-1 wrong-action", apps.Steps[1].Title);
+        action.Invoke(window, new object[] { TourAction.OpenTargets });
+        Arrange();
+        CheckTitle("after-apps", OnboardingTour.Choose.Title);
+        CheckTarget("after-apps", null);
+
+        // «Настройки»: карточка приглушения открыта сама, уровень меняется ползунком,
+        // проверка — кнопкой в карточке обучения, справка — кнопкой «?» в заголовке.
+        var settings = OnboardingTour.CategoryForPane(OnboardingTour.PaneSettings)
+            ?? throw new InvalidOperationException("Settings category not found");
+        window.OpenSettingsTab();
+        Arrange();
+        CheckTitle("settings-0", settings.Steps[0].Title);
+        CheckCard("settings-0", 3);
+        CheckTarget("settings-0", settings.Steps[0].Target);
+
+        var level = (Slider)window.FindName("StLevel");
+        level.Value = Math.Abs(level.Value - 43) > 0.5 ? 43 : 57;
+        Arrange();
+        CheckTitle("settings-1", settings.Steps[1].Title);
+        CheckCard("settings-1", 3);
+        CheckTarget("settings-1", settings.Steps[1].Target);
+        if (checkRow.Visibility != Visibility.Visible) Fail("test row hidden on the test step");
+
+        action.Invoke(window, new object[] { TourAction.TestDuck });
+        Arrange();
+        CheckTitle("settings-2", settings.Steps[2].Title);
+        CheckCard("settings-2", 3);
+        CheckTarget("settings-2", settings.Steps[2].Target);
+        if (checkRow.Visibility != Visibility.Collapsed) Fail("test row stays on the help step");
+
+        action.Invoke(window, new object[] { TourAction.OpenHelp });
+        Arrange();
+        CheckTitle("done", OnboardingTour.Done.Title);
+        CheckCard("done", 2);
+        CheckTarget("done", null);
+        if (next.Visibility != Visibility.Visible || (next.Content as string) != Loc.T("Завершить") ||
+            skip.Visibility != Visibility.Collapsed || allDone.Visibility != Visibility.Collapsed)
+            Fail("done card shows wrong buttons");
+
         // После закрытия слой скрыт, а обучение считается пройденным.
-        end.Invoke(window, new object[] { false });
+        Click(next);
         if (layer.Visibility != Visibility.Collapsed || !App.Store.Current.OnboardingCompleted ||
             App.Store.Current.OnboardingStep != 0)
         {
-            Console.WriteLine($"TOUR FAIL [{lang}] not closed cleanly: layer={layer.Visibility} " +
-                              $"completed={App.Store.Current.OnboardingCompleted} step={App.Store.Current.OnboardingStep}");
-            ok = false;
+            Fail($"not closed cleanly: layer={layer.Visibility} " +
+                 $"completed={App.Store.Current.OnboardingCompleted} step={App.Store.Current.OnboardingStep}");
         }
 
-        // Повторный запуск из справки: снова с первого шага, настройки и приложения не сбрасываются,
-        // а обычный StartTour после пройденного обучения по-прежнему ничего не делает.
+        // Обычный StartTour после пройденного обучения ничего не делает.
         start.Invoke(window, new object[] { false });
-        if (layer.Visibility != Visibility.Collapsed)
-        {
-            Console.WriteLine($"TOUR FAIL [{lang}] completed tour started again without help");
-            ok = false;
-        }
-        var replay = typeof(MainWindow).GetMethod("StartTourFromHelp", flags)
-            ?? throw new InvalidOperationException("StartTourFromHelp not found");
+        if (layer.Visibility != Visibility.Collapsed) Fail("completed tour started again without help");
+
+        // Повтор из справки: снова приветствие, настройки и приложения не сбрасываются.
         App.Store.Current.OnboardingStep = 4;
         App.Store.Current.DuckLevelPercent = 37;
         var sourcesBefore = string.Join(",", App.Store.Current.Sources);
         replay.Invoke(window, null);
-        root.Measure(size);
-        root.Arrange(new Rect(size));
-        root.UpdateLayout();
-        var title = (TextBlock)window.FindName("TourTitle");
-        if (layer.Visibility != Visibility.Visible ||
-            title.Text != Loc.T(OnboardingTour.Steps[0].Title) ||
+        Arrange();
+        CheckTitle("replay-welcome", OnboardingTour.Welcome.Title);
+        CheckCard("replay-welcome", 3);
+        if (layer.Visibility != Visibility.Visible || allDone.Visibility != Visibility.Visible ||
             App.Store.Current.DuckLevelPercent != 37 ||
             string.Join(",", App.Store.Current.Sources) != sourcesBefore)
         {
-            Console.WriteLine($"TOUR FAIL [{lang}] replay layer={layer.Visibility} title='{title.Text}' " +
-                              $"level={App.Store.Current.DuckLevelPercent}");
-            ok = false;
+            Fail($"replay layer={layer.Visibility} level={App.Store.Current.DuckLevelPercent}");
         }
         else
         {
-            Console.WriteLine($"TOUR {lang} replay=ok step={OnboardingTour.Steps[0].Title} level=kept");
+            Console.WriteLine($"TOUR {lang} replay=ok step={OnboardingTour.Welcome.Title} level=kept");
         }
+
+        // На шагах раздела кнопки пропуска всего обучения нет, а «Пропустить» снимает ровно один шаг.
+        Click(next);
+        Arrange();
+        CheckTitle("replay-choose", OnboardingTour.Choose.Title);
+        if (allDone.Visibility != Visibility.Collapsed) Fail("all-done visible outside the start card");
+        window.OpenTapeTab();
+        Arrange();
+        CheckTitle("replay-tape-0", tape.Steps[0].Title);
+        if (skip.Visibility != Visibility.Visible || allDone.Visibility != Visibility.Collapsed)
+            Fail("replay step shows all-done button");
+        Click(skip);
+        Arrange();
+        CheckTitle("replay-skip-1", tape.Steps[1].Title);
+        if (layer.Visibility != Visibility.Visible) Fail("skip closed the whole tour");
+        Click(skip);
+        Arrange();
+        CheckTitle("replay-skip-2", OnboardingTour.Choose.Title);
+        if (layer.Visibility != Visibility.Visible) Fail("second skip closed the whole tour");
+        Click(allDone);
+        Arrange();
+        if (layer.Visibility != Visibility.Visible || title.Text != Loc.T(OnboardingTour.Choose.Title))
+            Fail("all-done worked outside the start card");
         end.Invoke(window, new object[] { false });
+        if (layer.Visibility != Visibility.Collapsed) Fail("replay did not close cleanly");
+
+        // «Я уже проходил обучение» на стартовой карточке пропускает всё обучение и не трогает настройки.
+        var levelBefore = App.Store.Current.DuckLevelPercent;
+        var sourcesAfter = string.Join(",", App.Store.Current.Sources);
+        replay.Invoke(window, null);
+        Arrange();
+        CheckTitle("all-done-welcome", OnboardingTour.Welcome.Title);
+        if (allDone.Visibility != Visibility.Visible) Fail("all-done button missing on the start card");
+        Click(allDone);
+        if (layer.Visibility != Visibility.Collapsed || !App.Store.Current.OnboardingCompleted ||
+            App.Store.Current.OnboardingStep != 0 ||
+            App.Store.Current.DuckLevelPercent != levelBefore ||
+            string.Join(",", App.Store.Current.Sources) != sourcesAfter)
+        {
+            Fail($"all-done layer={layer.Visibility} completed={App.Store.Current.OnboardingCompleted} " +
+                 $"level={App.Store.Current.DuckLevelPercent}");
+        }
+
         return ok;
     }
 

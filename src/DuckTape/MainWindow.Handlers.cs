@@ -51,12 +51,14 @@ public partial class MainWindow
     {
         SetMasterText(true);
         SaveSetting(s => s.Enabled = true);
+        if (!_loading) TourActionPerformed(TourAction.TogglePower);
     }
 
     private void MasterSwitch_Unchecked(object sender, RoutedEventArgs e)
     {
         SetMasterText(false);
         SaveSetting(s => s.Enabled = false);
+        if (!_loading) TourActionPerformed(TourAction.TogglePower);
     }
 
     private void DuckFader_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -99,6 +101,7 @@ public partial class MainWindow
         if (PanelLevelOut != null) PanelLevelOut.Text = DuckLevelCaption(value);
         if (LevelInput != null && !LevelInput.IsKeyboardFocused) LevelInput.Text = value.ToString(CultureInfo.InvariantCulture);
         SaveSetting(s => s.DuckLevelPercent = value);
+        TourActionPerformed(TourAction.AdjustLevel);
     }
 
     /// <summary>После отпускания бегунка ставим его точно на сохранённое целое (магнитная доводка).</summary>
@@ -138,6 +141,7 @@ public partial class MainWindow
         if (MusicTargetText != null) MusicTargetText.Text = DuckLevelCaption(value);
         if (PanelLevelOut != null) PanelLevelOut.Text = DuckLevelCaption(value);
         SaveSetting(s => s.DuckLevelPercent = value);
+        TourActionPerformed(TourAction.AdjustLevel);
     }
 
     private void Sens_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -551,6 +555,7 @@ public partial class MainWindow
 
     private void AddTarget_Click(object sender, RoutedEventArgs e)
     {
+        TourActionPerformed(TourAction.OpenTargets);
         var picker = new SourcePickerWindow(_settingsStore, _lastSnapshot, SourcePickerWindow.PickerMode.Target) { Owner = this };
         if (picker.ShowDialog() != true || string.IsNullOrWhiteSpace(picker.SelectedProcess)) return;
 
@@ -591,6 +596,7 @@ public partial class MainWindow
 
     private void ChangeSource_Click(object sender, RoutedEventArgs e)
     {
+        TourActionPerformed(TourAction.OpenSources);
         var picker = new SourcePickerWindow(_settingsStore, _lastSnapshot, SourcePickerWindow.PickerMode.Source) { Owner = this };
         if (picker.ShowDialog() != true || picker.SelectedSources.Count == 0) return;
 
@@ -726,6 +732,7 @@ public partial class MainWindow
     internal void OpenHelp(HelpPage page = HelpPage.Tape)
     {
         if (_helpOpen) return;
+        TourActionPerformed(TourAction.OpenHelp);
         _helpOpen = true;
         try
         {
@@ -849,6 +856,10 @@ public partial class MainWindow
             RenderTapeTargets();
         }
         OnMascotTabChanged(pane == PaneTape ? 0 : pane == PaneApps ? 1 : 2);
+        if (_tourOpen)
+            TourPaneOpened(pane == PaneApps ? OnboardingTour.PaneApps
+                : pane == PaneSettings ? OnboardingTour.PaneSettings
+                : OnboardingTour.PaneTape);
     }
 
     private void Nav_Checked(object sender, RoutedEventArgs e)
@@ -857,6 +868,15 @@ public partial class MainWindow
         if (ReferenceEquals(sender, NavTape)) SwitchPane(PaneTape);
         else if (ReferenceEquals(sender, NavApps)) SwitchPane(PaneApps);
         else if (ReferenceEquals(sender, NavSettings)) SwitchPane(PaneSettings);
+    }
+
+    /// <summary>Клик по уже открытой вкладке тоже считается открытием раздела для обучения.</summary>
+    private void Nav_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_tourOpen) return;
+        TourPaneOpened(ReferenceEquals(sender, NavApps) ? OnboardingTour.PaneApps
+            : ReferenceEquals(sender, NavSettings) ? OnboardingTour.PaneSettings
+            : OnboardingTour.PaneTape);
     }
 
     private void MinimizeBtn_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;

@@ -1292,17 +1292,30 @@ internal static class Program
         var changed = AppSettings.DefaultTargets();
         changed.RemoveAt(0);
         var targets = OnboardingCatalog.TargetsFrom(new[] { "Spotify", "chrome" });
-        var tourTargets = OnboardingTour.Steps.Where(x => x.Target != null).Select(x => x.Target!).ToList();
-        var tourPanes = OnboardingTour.Steps.Where(x => x.Pane != null).Select(x => x.Pane!).Distinct().ToList();
-        failures += Check("91. Обучение: найденные приложения впереди ручных, шаги ведут по реальным элементам",
+        var tourTargets = OnboardingTour.Categories
+            .SelectMany(category => category.Steps)
+            .Where(step => step.Target != null)
+            .Select(step => step.Target!)
+            .ToList();
+        var tourPanes = OnboardingTour.Categories.Select(category => category.Pane).ToList();
+        var categoryStepsOk = OnboardingTour.Categories.All(category =>
+            category.Steps.Count > 0 &&
+            category.Steps.All(step => step.Pane == category.Pane &&
+                                       step.Action != TourAction.None &&
+                                       step.Target != null && !step.Center));
+        failures += Check("91. Обучение: найденные приложения впереди ручных, шаги разделов ведут по реальным элементам",
             detected.SequenceEqual(new[] { "Discord", "Telegram", "Slack" }) &&
             OnboardingCatalog.IsDefaultTargets(defaults) && !OnboardingCatalog.IsDefaultTargets(changed) &&
             targets.Count == 2 && targets[0].Process == "Spotify" && targets[1].Process == "chrome" && targets[0].Enabled &&
-            OnboardingTour.Count >= 6 && OnboardingTour.Steps[0].Center && OnboardingTour.Steps[OnboardingTour.LastStep].Center &&
-            OnboardingTour.Steps[0].ShowLanguage && tourTargets.Count >= 4 &&
-            tourTargets.Distinct(StringComparer.Ordinal).Count() == tourTargets.Count &&
+            OnboardingTour.Categories.Count == 3 && categoryStepsOk &&
+            OnboardingTour.Count >= 6 &&
+            OnboardingTour.Welcome.Center && OnboardingTour.Welcome.ShowLanguage &&
+            OnboardingTour.Choose.Center && OnboardingTour.Done.Center &&
+            tourTargets.Count >= 4 &&
+            tourTargets.Distinct(StringComparer.Ordinal).Count() >= 4 &&
             tourPanes.SequenceEqual(new[] { OnboardingTour.PaneTape, OnboardingTour.PaneApps, OnboardingTour.PaneSettings }),
-            string.Join(", ", detected) + "; шагов " + OnboardingTour.Count);
+            string.Join(", ", detected) + "; разделов " + OnboardingTour.Categories.Count +
+            ", шагов " + OnboardingTour.Count);
 
         var settings = new AppSettings
         {
