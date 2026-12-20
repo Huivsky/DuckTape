@@ -661,7 +661,7 @@ public static class Loc
         // встроенное «Что нового»
         ["DuckTape обновлён с {0} до {1}"] = "DuckTape updated from {0} to {1}",
         ["История версий DuckTape до {0}"] = "DuckTape release history up to {0}",
-        ["DuckTape обновлён до {0}. Список изменений — по ссылке changelog в настройках."] = "DuckTape updated to {0}. See the changelog link in Settings.",
+        ["DuckTape обновлён до {0}. Список изменений — по ссылке «Что нового» в настройках."] = "DuckTape updated to {0}. See “What’s new” in Settings.",
 
         // контекстные подсказки
         ["Тяните ползунок DUCK LEVEL или крутите колесо мыши над ним: так меняется громкость целей во время разговора. Янтарная линия слева — голос, зелёная справа — то, что играет."] = "Drag the DUCK LEVEL slider or scroll the mouse wheel over it to change target volume during a conversation. The amber line on the left is voice; the green one on the right is what is playing.",

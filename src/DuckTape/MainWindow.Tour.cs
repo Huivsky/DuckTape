@@ -40,6 +40,7 @@ public partial class MainWindow
     private const double TourCalloutGap = 18;
     private const double TourEdge = 14;
     private const double TourHolePad = 6;
+    private static readonly TimeSpan TourCheckDuration = TimeSpan.FromSeconds(2.2);
 
     private enum TourPhase
     {
@@ -245,6 +246,7 @@ public partial class MainWindow
 
         TourLayer.Visibility = Visibility.Visible;
         TourCheckNote.Text = "";
+        ResetTourCheckFill();
         TourCheckRow.Visibility = Visibility.Collapsed;
         TourSkip.Visibility = Visibility.Collapsed;
         TourAllDone.Visibility = Visibility.Collapsed;
@@ -561,6 +563,27 @@ public partial class MainWindow
         if (_tourCheckTimer == null) return;
         _tourCheckTimer.Stop();
         _tourCheckTimer = null;
+        ResetTourCheckFill();
+    }
+
+    /// <summary>Кнопка проверки снова без заливки и с полной шкалой.</summary>
+    private void ResetTourCheckFill()
+    {
+        if (TourCheckFill == null || TourCheckFillScale == null) return;
+        TourCheckFillScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        TourCheckFillScale.ScaleX = 1;
+        TourCheckFill.Opacity = 0;
+    }
+
+    /// <summary>Мгновенно заливает кнопку проверки и убирает заливку справа налево за время проверки.</summary>
+    private void StartTourCheckFill(TimeSpan duration)
+    {
+        if (TourCheckFill == null || TourCheckFillScale == null) return;
+        TourCheckFillScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        TourCheckFillScale.ScaleX = 1;
+        TourCheckFill.Opacity = 1;
+        var fade = new DoubleAnimation(1, 0, duration);
+        TourCheckFillScale.BeginAnimation(ScaleTransform.ScaleXProperty, fade);
     }
 
     private void TourCheck_Click(object sender, RoutedEventArgs e)
@@ -568,6 +591,7 @@ public partial class MainWindow
         if (!_tourOpen || _tourPhase != TourPhase.Category || _tourCategory == null) return;
         if (_tourCategoryStep < 0 || _tourCategoryStep >= _tourCategory.Steps.Count) return;
         if (_tourCategory.Steps[_tourCategoryStep].Action != TourAction.TestDuck) return;
+        if (_tourCheckTimer != null) return;
 
         var targets = _settingsStore.Current.Targets?.Count(t => t != null && !string.IsNullOrWhiteSpace(t.Process)) ?? 0;
         if (targets == 0)
@@ -576,26 +600,30 @@ public partial class MainWindow
             RelayoutTour();
             return;
         }
+        StopTourCheckTimer();
         _engine.ForceDuck(TimeSpan.FromSeconds(2));
         TourCheckNote.Text = Loc.T("Проверяем: цели становятся тише на две секунды.");
+        StartTourCheckFill(TourCheckDuration);
         RelayoutTour();
-        StopTourCheckTimer();
         var category = _tourCategory;
         var stepIndex = _tourCategoryStep;
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.2) };
-        timer.Tick += (_, _) =>
-        {
-            timer.Stop();
-            if (ReferenceEquals(_tourCheckTimer, timer)) _tourCheckTimer = null;
-            if (!_tourOpen || _tourPhase != TourPhase.Category || _tourCategory == null ||
-                !string.Equals(_tourCategory.Pane, category.Pane, StringComparison.OrdinalIgnoreCase) ||
-                _tourCategoryStep != stepIndex) return;
-            TourCheckNote.Text = Loc.T("Готово: громкость вернулась.");
-            RelayoutTour();
-            TourActionPerformed(TourAction.TestDuck);
-        };
+        var timer = new DispatcherTimer { Interval = TourCheckDuration };
+        timer.Tick += (_, _) => FinishTourCheck(timer, category, stepIndex);
         _tourCheckTimer = timer;
         timer.Start();
+    }
+
+    /// <summary>Проверка закончилась: возвращаем подпись и переходим к следующему шагу.</summary>
+    private void FinishTourCheck(DispatcherTimer timer, TourCategory category, int stepIndex)
+    {
+        timer.Stop();
+        if (ReferenceEquals(_tourCheckTimer, timer)) _tourCheckTimer = null;
+        if (!_tourOpen || _tourPhase != TourPhase.Category || _tourCategory == null ||
+            !string.Equals(_tourCategory.Pane, category.Pane, StringComparison.OrdinalIgnoreCase) ||
+            _tourCategoryStep != stepIndex) return;
+        TourCheckNote.Text = Loc.T("Готово: громкость вернулась.");
+        RelayoutTour();
+        TourActionPerformed(TourAction.TestDuck);
     }
 
     internal void EndTour(bool openTape)

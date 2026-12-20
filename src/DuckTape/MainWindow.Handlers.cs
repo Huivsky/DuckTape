@@ -555,9 +555,10 @@ public partial class MainWindow
 
     private void AddTarget_Click(object sender, RoutedEventArgs e)
     {
-        TourActionPerformed(TourAction.OpenTargets);
         var picker = new SourcePickerWindow(_settingsStore, _lastSnapshot, SourcePickerWindow.PickerMode.Target) { Owner = this };
-        if (picker.ShowDialog() != true || string.IsNullOrWhiteSpace(picker.SelectedProcess)) return;
+        var picked = false;
+        RunTourPickerAction(TourAction.OpenTargets, () => picked = picker.ShowDialog() == true);
+        if (!picked || string.IsNullOrWhiteSpace(picker.SelectedProcess)) return;
 
         var process = picker.SelectedProcess!;
         if (AudioDuckingEngine.IsVoiceAppSource(_settingsStore.Current, process))
@@ -578,6 +579,7 @@ public partial class MainWindow
         RenderTargets();
         RenderNowPlaying();
         RenderTapeTargets();
+        RelayoutTour();
     }
 
     private void RemoveTarget_Click(object sender, RoutedEventArgs e)
@@ -596,12 +598,21 @@ public partial class MainWindow
 
     private void ChangeSource_Click(object sender, RoutedEventArgs e)
     {
-        TourActionPerformed(TourAction.OpenSources);
         var picker = new SourcePickerWindow(_settingsStore, _lastSnapshot, SourcePickerWindow.PickerMode.Source) { Owner = this };
-        if (picker.ShowDialog() != true || picker.SelectedSources.Count == 0) return;
+        var picked = false;
+        RunTourPickerAction(TourAction.OpenSources, () => picked = picker.ShowDialog() == true);
+        if (!picked || picker.SelectedSources.Count == 0) return;
 
         SaveSetting(s => s.SetSources(picker.SelectedSources));
         ReloadFromSettings();
+        RelayoutTour();
+    }
+
+    /// <summary>Шаг обучения с окном выбора завершается, когда окно закрылось, а не в момент открытия.</summary>
+    private void RunTourPickerAction(TourAction action, Action openPicker)
+    {
+        openPicker();
+        TourActionPerformed(action);
     }
 
     private void GotoApps_Click(object sender, RoutedEventArgs e)

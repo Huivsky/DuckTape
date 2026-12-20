@@ -10,6 +10,7 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using DuckTape.Audio;
 using DuckTape.Settings;
 using DuckTape.Ui;
@@ -328,6 +329,10 @@ internal static class Program
             ?? throw new InvalidOperationException("LayoutTour not found");
         var action = typeof(MainWindow).GetMethod("TourActionPerformed", flags)
             ?? throw new InvalidOperationException("TourActionPerformed not found");
+        var runPicker = typeof(MainWindow).GetMethod("RunTourPickerAction", flags)
+            ?? throw new InvalidOperationException("RunTourPickerAction not found");
+        var finishCheck = typeof(MainWindow).GetMethod("FinishTourCheck", flags)
+            ?? throw new InvalidOperationException("FinishTourCheck not found");
         var allowed = typeof(MainWindow).GetMethod("IsTourAllowedElement", flags)
             ?? throw new InvalidOperationException("IsTourAllowedElement not found");
         var focusGuard = typeof(MainWindow).GetMethod("Tour_PreviewGotKeyboardFocus", flags)
@@ -597,16 +602,37 @@ internal static class Program
         action.Invoke(window, new object[] { TourAction.TogglePower });
         Arrange();
         CheckTitle("apps-0 wrong-action", apps.Steps[0].Title);
-        action.Invoke(window, new object[] { TourAction.OpenSources });
+        // Шаг с выбором источника не засчитывается, пока открыто окно выбора; закрыли — переходим дальше.
+        var advancedDuringSources = false;
+        runPicker.Invoke(window, new object[]
+        {
+            TourAction.OpenSources,
+            new Action(() =>
+            {
+                advancedDuringSources = title.Text != Loc.T(apps.Steps[0].Title) ||
+                                        layer.Visibility != Visibility.Visible;
+            })
+        });
         Arrange();
+        if (advancedDuringSources) Fail("tour advanced while the source picker was open");
         CheckTitle("apps-1", apps.Steps[1].Title);
         CheckCard("apps-1", 3);
         CheckTarget("apps-1", apps.Steps[1].Target);
         action.Invoke(window, new object[] { TourAction.AdjustLevel });
         Arrange();
         CheckTitle("apps-1 wrong-action", apps.Steps[1].Title);
-        action.Invoke(window, new object[] { TourAction.OpenTargets });
+        var advancedDuringTargets = false;
+        runPicker.Invoke(window, new object[]
+        {
+            TourAction.OpenTargets,
+            new Action(() =>
+            {
+                advancedDuringTargets = layer.Visibility != Visibility.Visible ||
+                                        title.Text != Loc.T(apps.Steps[1].Title);
+            })
+        });
         Arrange();
+        if (advancedDuringTargets) Fail("tour advanced while the target picker was open");
         if (layer.Visibility != Visibility.Collapsed) Fail("card stays visible after finishing apps");
 
         // «Настройки»: карточка приглушения открыта сама, рамка обрезана видимой областью прокрутки,
@@ -642,7 +668,45 @@ internal static class Program
         CheckTarget("settings-1", settings.Steps[1].Target);
         if (checkRow.Visibility != Visibility.Visible) Fail("test row hidden on the test step");
 
-        action.Invoke(window, new object[] { TourAction.TestDuck });
+        // Проверка: кнопка мгновенно заливается жёлтым, заливка уходит справа налево, затем следующий шаг.
+        var check = (Button)window.FindName("TourCheck");
+        var checkFill = window.FindName("TourCheckFill") as Border;
+        var checkScale = window.FindName("TourCheckFillScale") as ScaleTransform;
+        if (check == null || checkFill == null || checkScale == null)
+        {
+            Fail("test progress fill not found");
+            action.Invoke(window, new object[] { TourAction.TestDuck });
+        }
+        else
+        {
+            if (checkFill.Opacity > 0.01) Fail("test fill visible before the check");
+            if (Math.Abs(checkFill.RenderTransformOrigin.X) > 0.001 ||
+                Math.Abs(checkFill.RenderTransformOrigin.Y - 0.5) > 0.001)
+                Fail("test fill is not anchored on the left");
+            Click(check);
+            Arrange();
+            if (checkFill.Opacity < 0.9) Fail($"test fill did not appear instantly: {checkFill.Opacity:F2}");
+            if (!checkScale.HasAnimatedProperties) Fail("test fill is not animating");
+            if (title.Text != Loc.T(settings.Steps[1].Title) || layer.Visibility != Visibility.Visible)
+                Fail("test step advanced before the check finished");
+            var checkTimer = typeof(MainWindow).GetField("_tourCheckTimer", flags)?.GetValue(window) as DispatcherTimer;
+            if (checkTimer == null) Fail("test timer not started");
+            else if (Math.Abs((checkTimer.Interval - TimeSpan.FromSeconds(2.2)).TotalMilliseconds) > 1)
+                Fail($"test timer has wrong interval: {checkTimer.Interval}");
+            if (title.Text != Loc.T(settings.Steps[1].Title))
+                Fail("test step advanced in the middle of the check");
+            var checkCategory = typeof(MainWindow).GetField("_tourCategory", flags)?.GetValue(window);
+            var checkStep = typeof(MainWindow).GetField("_tourCategoryStep", flags)?.GetValue(window);
+            if (checkTimer != null && checkCategory != null && checkStep is int step)
+                finishCheck.Invoke(window, new object[] { checkTimer, checkCategory, step });
+            else
+                Fail("test state missing");
+            Arrange();
+            if (title.Text != Loc.T(settings.Steps[2].Title))
+                Fail($"test step did not advance after the check: '{title.Text}'");
+            if (checkFill.Opacity > 0.01 || Math.Abs(checkScale.ScaleX - 1) > 0.001)
+                Fail("test fill did not reset on the next step");
+        }
         Arrange();
         CheckTitle("settings-2", settings.Steps[2].Title);
         CheckCard("settings-2", 3);
@@ -1045,7 +1109,7 @@ internal static class Program
     }
 
     /// <summary>
-    /// Футер «Настроек» — одна короткая строка: версия, ссылка changelog и путь к файлу настроек.
+    /// Футер «Настроек» — одна короткая строка: версия, ссылка «Что нового» и путь к файлу настроек.
     /// </summary>
     private static bool CheckFooter(MainWindow window, string lang)
     {
@@ -1073,12 +1137,12 @@ internal static class Program
         var links = bottom.Inlines.OfType<Hyperlink>().Count();
         var ok = links == 2 &&
                  bottomText.Contains("DuckTape", StringComparison.Ordinal) &&
-                 bottomText.Contains("changelog", StringComparison.Ordinal) &&
+                 bottomText.Contains(Loc.T("Что нового"), StringComparison.Ordinal) &&
+                 !bottomText.Contains("changelog", StringComparison.Ordinal) &&
                  bottomText.Contains(SettingsStore.SettingsPath, StringComparison.Ordinal) &&
-                 !bottomText.Contains(Loc.T("Что нового"), StringComparison.Ordinal) &&
                  !bottomText.Contains(Loc.T("Как это работает"), StringComparison.Ordinal) &&
                  !bottomText.Contains(Loc.T("История на GitHub"), StringComparison.Ordinal);
-        Console.WriteLine(ok ? $"FOOTER [{lang}] links=2 changelog=ok" : $"FOOTER FAIL [{lang}] links={links} bottom='{bottomText}'");
+        Console.WriteLine(ok ? $"FOOTER [{lang}] links=2 whats-new=ok" : $"FOOTER FAIL [{lang}] links={links} bottom='{bottomText}'");
         return ok;
     }
 

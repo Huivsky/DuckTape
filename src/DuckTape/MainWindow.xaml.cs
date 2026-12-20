@@ -168,14 +168,14 @@ public partial class MainWindow : Window
 
     private const string ChangelogUrl = "https://github.com/Huivsky/DuckTape/blob/main/CHANGELOG.md";
 
-    /// <summary>Футер «Настроек»: версия, ссылка на changelog и кликабельный путь к файлу настроек.</summary>
+    /// <summary>Футер «Настроек»: версия, ссылка «Что нового» и кликабельный путь к файлу настроек.</summary>
     private void BuildFooter()
     {
         var version = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.4.0";
         FooterText.Inlines.Clear();
         FooterText.Inlines.Add(new Run("DuckTape " + version + " · "));
 
-        var changelog = new Hyperlink(new Run("changelog"))
+        var changelog = new Hyperlink(new Run(Loc.T("Что нового")))
         {
             Foreground = (Brush)FindResource("Amber"),
             TextDecorations = TextDecorations.Underline
