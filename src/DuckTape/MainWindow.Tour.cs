@@ -43,6 +43,15 @@ public partial class MainWindow
     private const double TourCalloutObstacleGap = 6;
     private static readonly TimeSpan TourCheckDuration = TimeSpan.FromSeconds(2.2);
 
+    private enum TourCalloutTailSide
+    {
+        None,
+        Top,
+        Bottom,
+        Left,
+        Right
+    }
+
     private enum TourPhase
     {
         Welcome,
@@ -81,6 +90,8 @@ public partial class MainWindow
         _tourCategory = null;
         _tourCategoryStep = 0;
         StopTourCheckTimer();
+        ResetTourMascotAnimation();
+        _tourMascotPendingReaction = TourMascotReaction.Greet;
 
         TourLayer.Visibility = Visibility.Visible;
         SizeChanged -= Tour_SizeChanged;
@@ -192,6 +203,7 @@ public partial class MainWindow
     private void WaitForNextCategory()
     {
         StopTourCheckTimer();
+        StopTourMascot();
         _tourPhase = TourPhase.Waiting;
         _tourCategory = null;
         _tourCategoryStep = 0;
@@ -228,6 +240,7 @@ public partial class MainWindow
         _tourPhase = TourPhase.Category;
         _tourCategory = category;
         _tourCategoryStep = progress;
+        _tourMascotPendingReaction = TourMascotReaction.Nod;
         ShowTourStep(animate: true);
     }
 
@@ -294,6 +307,18 @@ public partial class MainWindow
                                TourNext.Visibility == Visibility.Visible
             ? Visibility.Visible
             : Visibility.Collapsed;
+
+        SetTourMascotMode();
+        var pendingReaction = _tourMascotPendingReaction;
+        _tourMascotPendingReaction = TourMascotReaction.None;
+        if (pendingReaction != TourMascotReaction.None)
+            TourMascotReact(pendingReaction);
+        else if (animate)
+            TourMascotReact(_tourPhase is TourPhase.Welcome or TourPhase.Done
+                ? TourMascotReaction.Greet
+                : TourMascotReaction.Nod);
+        if (animate) TourMascotSpeak(_tourPhase is TourPhase.Welcome or TourPhase.Done ? 0.8 : 0.6);
+        StartTourMascot();
 
         UpdateLayout();
         LayoutTour();
@@ -387,8 +412,52 @@ public partial class MainWindow
         }
         if (double.IsNaN(cardWidth) || cardWidth <= 0) cardWidth = TourCalloutHost.DesiredSize.Width;
         var size = new Size(cardWidth, cardHeight);
-        var spot = PlaceTourCallout(hole, size, layerW, layerH, target);
+        var spot = PlaceTourCallout(hole, size, layerW, layerH, target, out var tail);
         TourCalloutHost.Margin = new Thickness(spot.X, spot.Y, 0, 0);
+        PositionTourCalloutTail(hole, size, spot, tail);
+        SetTourMascotLook(hole, spot, size);
+    }
+
+    /// <summary>Ставит хвостик реплики на стороне карточки, обращённой к рамке, и прячет его у карточки по центру.</summary>
+    private void PositionTourCalloutTail(Rect hole, Size size, Point spot, TourCalloutTailSide tail)
+    {
+        if (TourCalloutTailLayer == null || TourCalloutTail == null) return;
+        if (tail == TourCalloutTailSide.None || hole.IsEmpty || size.Width <= 0 || size.Height <= 0)
+        {
+            TourCalloutTail.Visibility = Visibility.Collapsed;
+            TourCalloutTailLayer.Clip = null;
+            return;
+        }
+
+        const double half = 7;
+        double left;
+        double top;
+        switch (tail)
+        {
+            case TourCalloutTailSide.Top:
+                left = Math.Clamp(hole.Left + hole.Width / 2 - spot.X, 22, Math.Max(22, size.Width - 22)) - half;
+                top = -half;
+                TourCalloutTailLayer.Clip = new RectangleGeometry(new Rect(-20, -30, size.Width + 40, 31));
+                break;
+            case TourCalloutTailSide.Bottom:
+                left = Math.Clamp(hole.Left + hole.Width / 2 - spot.X, 22, Math.Max(22, size.Width - 22)) - half;
+                top = size.Height - half;
+                TourCalloutTailLayer.Clip = new RectangleGeometry(new Rect(-20, size.Height - 1, size.Width + 40, 31));
+                break;
+            case TourCalloutTailSide.Left:
+                left = -half;
+                top = Math.Clamp(hole.Top + hole.Height / 2 - spot.Y, 22, Math.Max(22, size.Height - 22)) - half;
+                TourCalloutTailLayer.Clip = new RectangleGeometry(new Rect(-30, -20, 31, size.Height + 40));
+                break;
+            default:
+                left = size.Width - half;
+                top = Math.Clamp(hole.Top + hole.Height / 2 - spot.Y, 22, Math.Max(22, size.Height - 22)) - half;
+                TourCalloutTailLayer.Clip = new RectangleGeometry(new Rect(size.Width - 1, -20, 31, size.Height + 40));
+                break;
+        }
+        Canvas.SetLeft(TourCalloutTail, left);
+        Canvas.SetTop(TourCalloutTail, top);
+        TourCalloutTail.Visibility = Visibility.Visible;
     }
 
     /// <summary>
@@ -396,8 +465,9 @@ public partial class MainWindow
     /// (цель занимает весь экран) — там, где карточка не перекрывает кликабельные элементы шага:
     /// кнопки, ползунки, переключатели и поля.
     /// </summary>
-    private Point PlaceTourCallout(Rect hole, Size size, double layerW, double layerH, FrameworkElement? target)
+    private Point PlaceTourCallout(Rect hole, Size size, double layerW, double layerH, FrameworkElement? target, out TourCalloutTailSide tail)
     {
+        tail = TourCalloutTailSide.None;
         var minX = TourEdge;
         var maxX = Math.Max(TourEdge, layerW - size.Width - TourEdge);
         var minY = TourEdge;
@@ -412,13 +482,29 @@ public partial class MainWindow
         var centerX = hole.Left + hole.Width / 2 - size.Width / 2;
         var centerY = hole.Top + hole.Height / 2 - size.Height / 2;
         var belowY = hole.Bottom + TourCalloutGap;
-        if (belowY >= minY && belowY <= maxY) return new Point(ClampX(centerX), belowY);
+        if (belowY >= minY && belowY <= maxY)
+        {
+            tail = TourCalloutTailSide.Top;
+            return new Point(ClampX(centerX), belowY);
+        }
         var aboveY = hole.Top - TourCalloutGap - size.Height;
-        if (aboveY >= minY && aboveY <= maxY) return new Point(ClampX(centerX), aboveY);
+        if (aboveY >= minY && aboveY <= maxY)
+        {
+            tail = TourCalloutTailSide.Bottom;
+            return new Point(ClampX(centerX), aboveY);
+        }
         var rightX = hole.Right + TourCalloutGap;
-        if (rightX >= minX && rightX <= maxX) return new Point(rightX, ClampY(centerY));
+        if (rightX >= minX && rightX <= maxX)
+        {
+            tail = TourCalloutTailSide.Left;
+            return new Point(rightX, ClampY(centerY));
+        }
         var leftX = hole.Left - TourCalloutGap - size.Width;
-        if (leftX >= minX && leftX <= maxX) return new Point(leftX, ClampY(centerY));
+        if (leftX >= minX && leftX <= maxX)
+        {
+            tail = TourCalloutTailSide.Right;
+            return new Point(leftX, ClampY(centerY));
+        }
 
         var obstacles = target is null ? new List<Rect>() : CollectTourObstacles(target, hole);
         double ObstacleOverlap(Rect r)
@@ -575,7 +661,10 @@ public partial class MainWindow
     {
         if (!TourBlocking) return;
         if (!IsTourAllowedElement(e.OriginalSource as DependencyObject))
+        {
             e.Handled = true;
+            TourMascotReact(TourMascotReaction.Shake);
+        }
     }
 
     private void Tour_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
@@ -612,7 +701,7 @@ public partial class MainWindow
     private void TourSkip_Click(object sender, RoutedEventArgs e)
     {
         if (!_tourOpen || _tourPhase != TourPhase.Category) return;
-        CompleteTourStep();
+        CompleteTourStep(skipped: true);
     }
 
     /// <summary>Кнопка «Я уже проходил обучение» есть только на стартовой карточке и пропускает всё обучение.</summary>
@@ -634,7 +723,7 @@ public partial class MainWindow
         CompleteTourStep();
     }
 
-    private void CompleteTourStep()
+    private void CompleteTourStep(bool skipped = false)
     {
         StopTourCheckTimer();
         if (_tourPhase != TourPhase.Category || _tourCategory == null) return;
@@ -648,6 +737,7 @@ public partial class MainWindow
             if (allDone)
             {
                 _tourPhase = TourPhase.Done;
+                _tourMascotPendingReaction = skipped ? TourMascotReaction.Sad : TourMascotReaction.Happy;
                 ShowTourStep(animate: true);
             }
             else
@@ -657,6 +747,7 @@ public partial class MainWindow
             return;
         }
         _tourCategoryStep = next;
+        _tourMascotPendingReaction = skipped ? TourMascotReaction.Sad : TourMascotReaction.Happy;
         ShowTourStep(animate: true);
     }
 
@@ -699,12 +790,15 @@ public partial class MainWindow
         if (targets == 0)
         {
             TourCheckNote.Text = Loc.T("Сначала выберите хотя бы одну цель.");
+            TourMascotReact(TourMascotReaction.Sad);
             RelayoutTour();
             return;
         }
         StopTourCheckTimer();
         _engine.ForceDuck(TimeSpan.FromSeconds(2));
         TourCheckNote.Text = Loc.T("Проверяем: цели становятся тише на две секунды.");
+        TourMascotSpeak(0.5);
+        TourMascotReact(TourMascotReaction.Nod);
         StartTourCheckFill(TourCheckDuration);
         RelayoutTour();
         var category = _tourCategory;
@@ -737,6 +831,8 @@ public partial class MainWindow
         _tourCategoryStep = 0;
         _tourProgress.Clear();
         StopTourCheckTimer();
+        StopTourMascot();
+        _tourMascotPendingReaction = TourMascotReaction.None;
         SizeChanged -= Tour_SizeChanged;
         PreviewKeyDown -= Tour_PreviewKeyDown;
         PreviewGotKeyboardFocus -= Tour_PreviewGotKeyboardFocus;

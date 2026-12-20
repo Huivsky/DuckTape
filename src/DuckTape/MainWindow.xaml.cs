@@ -158,6 +158,7 @@ public partial class MainWindow : Window
             RenderNowPlaying();
             ReloadSettingsPage();
             OnMascotSettingsChanged();
+            OnTourMascotSettingsChanged();
         }
         finally
         {

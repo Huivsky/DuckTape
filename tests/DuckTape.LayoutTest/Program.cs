@@ -351,6 +351,19 @@ internal static class Program
         var checkRow = (FrameworkElement)window.FindName("TourCheckRow");
         var navTape = (FrameworkElement)window.FindName("NavTape");
         var navApps = (FrameworkElement)window.FindName("NavApps");
+        var mascotFrame = window.FindName("TourMascotFrame") as FrameworkElement;
+        var mascotDuck = window.FindName("TourMascotDuck") as FrameworkElement;
+        var mascotWater = window.FindName("TourMascotWater") as FrameworkElement;
+        var mascotClip = window.FindName("TourMascotClip") as FrameworkElement;
+        var tail = window.FindName("TourCalloutTail") as FrameworkElement;
+        var tailLayer = window.FindName("TourCalloutTailLayer") as Canvas;
+        var gaze = window.FindName("TourMascotGaze") as TranslateTransform;
+        var eyeBlink = window.FindName("TourMascotEyeBlink") as ScaleTransform;
+        var beakOpen = window.FindName("TourMascotBeakOpen") as RotateTransform;
+        var wingRotate = window.FindName("TourMascotWingRotate") as RotateTransform;
+        var crestRotate = window.FindName("TourMascotCrestRotate") as RotateTransform;
+        var waterShift = window.FindName("TourWaterShift") as TranslateTransform;
+        var waterShift2 = window.FindName("TourWaterShift2") as TranslateTransform;
 
         bool IsAllowed(DependencyObject? node) => allowed.Invoke(window, new object?[] { node }) is true;
 
@@ -424,6 +437,39 @@ internal static class Program
             Console.WriteLine($"TOUR {lang} {size.Width}x{size.Height} {label} checked={count} " +
                               $"callout={callout.ActualWidth:F0}x{callout.ActualHeight:F0}");
             if (count < minTexts) Fail(label + " empty card");
+            if (mascotFrame == null || mascotDuck == null || mascotWater == null || mascotClip == null ||
+                tail == null || tailLayer == null || gaze == null || eyeBlink == null || beakOpen == null ||
+                wingRotate == null || crestRotate == null || waterShift == null || waterShift2 == null)
+            {
+                Fail(label + " tour mascot parts missing");
+                return;
+            }
+            if (mascotFrame.Visibility != Visibility.Visible || mascotDuck.Visibility != Visibility.Visible ||
+                mascotWater.Visibility != Visibility.Visible)
+                Fail(label + " mascot hidden");
+            var frameOnCard = mascotFrame.TranslatePoint(new Point(0, 0), callout);
+            if (frameOnCard.X < -0.5 || frameOnCard.Y < -0.5 ||
+                frameOnCard.X + mascotFrame.ActualWidth > callout.ActualWidth + 0.5 ||
+                frameOnCard.Y + mascotFrame.ActualHeight > callout.ActualHeight + 0.5)
+                Fail($"{label} mascot outside card: {frameOnCard.X:F1},{frameOnCard.Y:F1} " +
+                     $"{mascotFrame.ActualWidth:F1}x{mascotFrame.ActualHeight:F1}");
+            var largeMode = label is "welcome" or "done" or "replay-welcome";
+            if (largeMode != mascotFrame.ActualWidth >= 280)
+                Fail($"{label} wrong mascot mode: width={mascotFrame.ActualWidth:F1}");
+            if (largeMode && Math.Abs(mascotFrame.ActualHeight - 132) > 0.6)
+                Fail($"{label} big mascot height={mascotFrame.ActualHeight:F1}");
+            if (!largeMode && (Math.Abs(mascotFrame.ActualWidth - 76) > 0.6 || Math.Abs(mascotFrame.ActualHeight - 58) > 0.6))
+                Fail($"{label} compact mascot size={mascotFrame.ActualWidth:F1}x{mascotFrame.ActualHeight:F1}");
+            if (!mascotFrame.IsAncestorOf(mascotDuck) || mascotDuck.ActualWidth <= 0 || mascotDuck.ActualHeight <= 0)
+                Fail(label + " duck is missing in the mascot scene");
+            if (mascotClip.Clip is not RectangleGeometry { RadiusX: 9, RadiusY: 9 })
+                Fail(label + " mascot scene is not clipped to the rounded frame");
+            if (waterShift.X > 0.01 || waterShift2.X > 0.01)
+                Fail($"{label} water shifted the wrong way: {waterShift.X:F1},{waterShift2.X:F1}");
+            if (!IsAllowed(mascotDuck))
+                Fail(label + " mascot is not part of the allowed card");
+            if (largeMode && tail.Visibility != Visibility.Collapsed)
+                Fail(label + " speech tail visible on a centered card");
         }
 
         void CheckTarget(string label, string? targetName)
@@ -522,6 +568,43 @@ internal static class Program
             // Карточка обучения не перекрывает кликабельные элементы текущего шага в рамке.
             var cardPos = calloutHost!.TranslatePoint(new Point(0, 0), layer);
             var cardRect = new Rect(cardPos.X, cardPos.Y, calloutHost.ActualWidth, calloutHost.ActualHeight);
+            var holeRect = new Rect(framePos.X, framePos.Y, frame.ActualWidth, frame.ActualHeight);
+            var cardOverFrame = !Rect.Intersect(cardRect, holeRect).IsEmpty;
+            if (tail != null)
+            {
+                if (cardOverFrame && tail.Visibility != Visibility.Collapsed)
+                    Fail(label + " speech tail visible on a fallback card over the frame");
+                if (!cardOverFrame)
+                {
+                    if (tail.Visibility != Visibility.Visible)
+                        Fail(label + " speech tail hidden while the card is outside the frame");
+                    else
+                    {
+                        var tailCenter = tail.TranslatePoint(new Point(tail.ActualWidth / 2, tail.ActualHeight / 2), layer);
+                        var cardCenter = new Point(cardRect.X + cardRect.Width / 2, cardRect.Y + cardRect.Height / 2);
+                        var holeCenter = new Point(holeRect.X + holeRect.Width / 2, holeRect.Y + holeRect.Height / 2);
+                        var dx = holeCenter.X - cardCenter.X;
+                        var dy = holeCenter.Y - cardCenter.Y;
+                        var tx = tailCenter.X - cardCenter.X;
+                        var ty = tailCenter.Y - cardCenter.Y;
+                        var len = Math.Max(1, Math.Sqrt(dx * dx + dy * dy) * Math.Sqrt(tx * tx + ty * ty));
+                        if ((dx * tx + dy * ty) / len < 0.2)
+                        {
+                            Fail($"{label} speech tail does not point toward the frame: card={cardRect} " +
+                                 $"frame={holeRect} tail={tailCenter.X:F1},{tailCenter.Y:F1}");
+                        }
+                    }
+                }
+            }
+            if (gaze != null)
+            {
+                var dx = (holeRect.X + holeRect.Width / 2) - (cardRect.X + cardRect.Width / 2);
+                var dy = (holeRect.Y + holeRect.Height / 2) - (cardRect.Y + cardRect.Height / 2);
+                if (dx > 120 && gaze.X <= 0.05) Fail($"{label} duck does not look right: {gaze.X:F2}");
+                if (dx < -120 && gaze.X >= -0.05) Fail($"{label} duck does not look left: {gaze.X:F2}");
+                if (dy > 120 && gaze.Y <= 0.05) Fail($"{label} duck does not look down: {gaze.Y:F2}");
+                if (dy < -120 && gaze.Y >= -0.05) Fail($"{label} duck does not look up: {gaze.Y:F2}");
+            }
             void CheckObstacles(DependencyObject node)
             {
                 if (node is UIElement el && el.Visibility != Visibility.Visible) return;
