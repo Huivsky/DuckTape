@@ -303,7 +303,7 @@ public partial class MainWindow
             _lastListRender = DateTime.MinValue;
             ReloadFromSettings();
             Loc.TranslateTree(this);
-            if (_tourOpen) ShowTourStep(animate: false);
+            if (_tourOpen && TourBlocking) ShowTourStep(animate: false);
         });
     }
 

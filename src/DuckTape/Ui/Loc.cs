@@ -598,7 +598,6 @@ public static class Loc
         ["Завершить"] = "Finish",
         ["Я уже проходил обучение"] = "I've already taken the tour",
         ["{0} · шаг {1} из {2}"] = "{0} · step {1} of {2}",
-        ["или"] = "or",
         ["Проверить на пару секунд"] = "Test for a couple of seconds",
         ["Источник голоса"] = "Voice source",
         ["Уровень приглушения"] = "Ducking level",
@@ -606,9 +605,7 @@ public static class Loc
         ["Проверяем: цели становятся тише на две секунды."] = "Testing: targets get quieter for two seconds.",
         ["Готово: громкость вернулась."] = "Done: the volume is back.",
         ["Знакомство"] = "Welcome",
-        ["Обучение идёт по разделам: шаги появятся, когда вы откроете нужную вкладку. Каждый шаг — короткое пояснение и действие в интерфейсе. Кнопка «Пропустить» пропускает один шаг, а если обучение уже пройдено — нажмите «Я уже проходил обучение»."] = "The tour is split by section: steps appear when you open the matching tab. Each step is a short note plus an action in the interface. Skip skips one step, and if you've already taken the tour, click “I've already taken the tour”.",
-        ["Разделы обучения"] = "Tour sections",
-        ["Шаги идут по разделам и появляются только после того, как вы откроете вкладку. Откройте: {0}."] = "Steps are grouped by section and appear only after you open its tab. Open: {0}.",
+        ["Пройдите короткое обучение по шагам: на каждом шаге выполните простое действие в интерфейсе. Шаги появятся на вкладках, которые вы откроете."] = "Take the short step-by-step tour: each step asks you to do one simple action in the interface. Steps appear on the tabs you open.",
         ["Включение"] = "Power",
         ["Нажмите на переключатель питания. Пока он включён, утка слушает голосовой чат и приглушает музыку; выключите — и музыка перестанет уступать голосу."] = "Click the power switch. While it is on, the duck listens to voice chat and lowers the music; turn it off and the music stops making room for voice.",
         ["Слева голос, справа музыка. Потяните ползунок DUCK LEVEL — он задаёт, насколько тихой станет музыка во время разговора."] = "Voice on the left, music on the right. Drag the DUCK LEVEL slider: it sets how quiet the music gets during a conversation.",
@@ -618,7 +615,7 @@ public static class Loc
         ["Проверка"] = "Test",
         ["Нажмите «Проверить на пару секунд» — громкость целей опустится на две секунды, а затем вернётся. Так слышно, как работает приглушение."] = "Click “Test for a couple of seconds”: target volume drops for two seconds and then returns. This lets you hear how ducking works.",
         ["Справка"] = "Help",
-        ["Нажмите на «?» в заголовке «Настроек» — откроется «Как это работает» со схемами. Кнопка «?» есть на «Ленте», в «Приложениях» и в «Настройках»."] = "Click “?” in the Settings header to open “How it works” with diagrams. The “?” button is on Tape, Apps and Settings.",
+        ["Нажмите на значок вопроса в заголовке настроек — откроется справка с пояснениями и схемами. Такой значок есть на каждой вкладке."] = "Click the question mark in the Settings header to open help with explanations and diagrams. Every tab has this icon.",
         ["Настройки можно менять в любой момент. DuckTape живёт в трее: нажмите на утку, чтобы открыть окно."] = "You can change the settings at any time. DuckTape lives in the tray: click the duck to open the window.",
 
         // справка «Как это работает»

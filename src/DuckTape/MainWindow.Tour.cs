@@ -19,6 +19,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -43,8 +44,8 @@ public partial class MainWindow
     private enum TourPhase
     {
         Welcome,
-        Choose,
         Category,
+        Waiting,
         Done
     }
 
@@ -54,10 +55,12 @@ public partial class MainWindow
     private TourCategory? _tourCategory;
     private int _tourCategoryStep;
     private readonly Dictionary<string, int> _tourProgress = new(StringComparer.OrdinalIgnoreCase);
-    private bool _tourLanguageLoading;
     private DispatcherTimer? _tourCheckTimer;
 
     internal bool TourActive => _tourOpen;
+
+    /// <summary>Слой обучения виден и перехватывает ввод; в фазе ожидания следующей вкладки интерфейс свободен.</summary>
+    private bool TourBlocking => _tourOpen && _tourPhase != TourPhase.Waiting;
 
     /// <summary>Запускает обучение поверх окна. При чистой установке подставляет найденные приложения.</summary>
     internal void StartTour(bool preselectDetected)
@@ -82,6 +85,18 @@ public partial class MainWindow
         SizeChanged += Tour_SizeChanged;
         PreviewKeyDown -= Tour_PreviewKeyDown;
         PreviewKeyDown += Tour_PreviewKeyDown;
+        PreviewGotKeyboardFocus -= Tour_PreviewGotKeyboardFocus;
+        PreviewGotKeyboardFocus += Tour_PreviewGotKeyboardFocus;
+        PreviewMouseDown -= Tour_PreviewMouseDown;
+        PreviewMouseDown += Tour_PreviewMouseDown;
+        PreviewMouseWheel -= Tour_PreviewMouseWheel;
+        PreviewMouseWheel += Tour_PreviewMouseWheel;
+        foreach (var scroll in new[] { PaneTape, PaneApps, SettingsScroll })
+        {
+            if (scroll == null) continue;
+            scroll.ScrollChanged -= Tour_ScrollChanged;
+            scroll.ScrollChanged += Tour_ScrollChanged;
+        }
         ShowTourStep(animate: true);
     }
 
@@ -163,15 +178,26 @@ public partial class MainWindow
         return 0;
     }
 
-    private string TourRemainingText()
+    /// <summary>Ключ вкладки, которая открыта сейчас: с её шагов начнётся обучение.</summary>
+    private string CurrentPaneKey()
     {
-        var names = OnboardingTour.Categories
-            .Where(category => TourProgress(category.Pane) < category.Steps.Count)
-            .Select(category => "«" + Loc.T(category.Title) + "»")
-            .ToList();
-        if (names.Count == 0) return "";
-        if (names.Count == 1) return names[0];
-        return string.Join(", ", names.Take(names.Count - 1)) + " " + Loc.T("или") + " " + names[^1];
+        if (PaneSettings.Visibility == Visibility.Visible) return OnboardingTour.PaneSettings;
+        if (PaneApps.Visibility == Visibility.Visible) return OnboardingTour.PaneApps;
+        return OnboardingTour.PaneTape;
+    }
+
+    /// <summary>Ждёт, пока пользователь сам откроет вкладку с оставшимися шагами; интерфейс при этом свободен.</summary>
+    private void WaitForNextCategory()
+    {
+        StopTourCheckTimer();
+        _tourPhase = TourPhase.Waiting;
+        _tourCategory = null;
+        _tourCategoryStep = 0;
+        TourLayer.Visibility = Visibility.Collapsed;
+        TourFrame.Opacity = 0;
+        TourCalloutHost.BeginAnimation(OpacityProperty, null);
+        if (TourCallout.IsKeyboardFocusWithin || TourCalloutHost.IsKeyboardFocusWithin)
+            Keyboard.ClearFocus();
     }
 
     /// <summary>Открыта вкладка раздела: показываем её шаги, если они ещё не пройдены.</summary>
@@ -183,25 +209,17 @@ public partial class MainWindow
         if (category == null) return;
 
         var progress = TourProgress(category.Pane);
-        if (progress >= category.Steps.Count)
-        {
-            // Открыли уже пройденный раздел, пока шёл другой: возвращаемся к выбору вкладки.
-            if (_tourPhase == TourPhase.Category && _tourCategory != null &&
-                !string.Equals(_tourCategory.Pane, category.Pane, StringComparison.OrdinalIgnoreCase))
-            {
-                StopTourCheckTimer();
-                _tourPhase = TourPhase.Choose;
-                _tourCategory = null;
-                _tourCategoryStep = 0;
-                ShowTourStep(animate: true);
-            }
-            return;
-        }
-
         if (_tourPhase == TourPhase.Category && _tourCategory != null &&
             string.Equals(_tourCategory.Pane, category.Pane, StringComparison.OrdinalIgnoreCase) &&
             _tourCategoryStep == progress)
             return;
+
+        if (progress >= category.Steps.Count)
+        {
+            // Открыли уже пройденный раздел: прячем карточку и ждём вкладку с оставшимися шагами.
+            if (_tourPhase == TourPhase.Category) WaitForNextCategory();
+            return;
+        }
 
         StopTourCheckTimer();
         if (category.Pane == OnboardingTour.PaneSettings) PrepareTourSettings();
@@ -225,12 +243,13 @@ public partial class MainWindow
     {
         if (!_tourOpen) return;
 
+        TourLayer.Visibility = Visibility.Visible;
         TourCheckNote.Text = "";
-        TourLangRow.Visibility = Visibility.Collapsed;
         TourCheckRow.Visibility = Visibility.Collapsed;
         TourSkip.Visibility = Visibility.Collapsed;
         TourAllDone.Visibility = Visibility.Collapsed;
         TourNext.Visibility = Visibility.Collapsed;
+        TourNext.Margin = new Thickness(0);
         TourCounter.Text = Loc.T("Обучение");
 
         switch (_tourPhase)
@@ -238,16 +257,10 @@ public partial class MainWindow
             case TourPhase.Welcome:
                 TourTitle.Text = Loc.T(OnboardingTour.Welcome.Title);
                 TourBody.Text = Loc.T(OnboardingTour.Welcome.Body);
-                TourLangRow.Visibility = Visibility.Visible;
                 TourAllDone.Visibility = Visibility.Visible;
                 TourNext.Visibility = Visibility.Visible;
                 TourNext.Content = Loc.T("Начать обучение");
-                RenderTourLanguage();
-                break;
-
-            case TourPhase.Choose:
-                TourTitle.Text = Loc.T(OnboardingTour.Choose.Title);
-                TourBody.Text = Loc.F(OnboardingTour.Choose.Body, TourRemainingText());
+                TourNext.Margin = new Thickness(0, 0, 0, 8);
                 break;
 
             case TourPhase.Done:
@@ -273,19 +286,26 @@ public partial class MainWindow
                 break;
         }
 
-        TourFooter.Visibility = TourSkip.Visibility == Visibility.Visible || TourNext.Visibility == Visibility.Visible
+        TourFooter.Visibility = TourSkip.Visibility == Visibility.Visible ||
+                               TourAllDone.Visibility == Visibility.Visible ||
+                               TourNext.Visibility == Visibility.Visible
             ? Visibility.Visible
             : Visibility.Collapsed;
 
         UpdateLayout();
         LayoutTour();
+        FocusTourCard();
         if (animate) AnimateTourCallout();
     }
 
-    /// <summary>Раскладывает вырез затемнения, рамку и карточку вокруг целевого элемента.</summary>
+    /// <summary>
+    /// Раскладывает вырез затемнения, рамку и карточку вокруг целевого элемента.
+    /// Вырез обрезается по видимой области прокрутки, чтобы рамка не заходила на футер и заголовки.
+    /// </summary>
     private void LayoutTour()
     {
-        if (!_tourOpen) return;
+        if (!TourBlocking) return;
+        if (TourLayer.Visibility != Visibility.Visible) return;
         var layerW = TourLayer.ActualWidth;
         var layerH = TourLayer.ActualHeight;
         if (layerW <= 0 || layerH <= 0) return;
@@ -316,6 +336,18 @@ public partial class MainWindow
                 origin.Y - TourHolePad,
                 target.ActualWidth + TourHolePad * 2,
                 target.ActualHeight + TourHolePad * 2);
+            // Рамка обводит только видимую часть прокручиваемого содержимого, без футера и заголовков.
+            for (DependencyObject? node = VisualTreeHelper.GetParent(target);
+                 node != null && !ReferenceEquals(node, TourLayer);
+                 node = VisualTreeHelper.GetParent(node))
+            {
+                if (node is System.Windows.Controls.ScrollContentPresenter presenter &&
+                    presenter.ActualWidth > 0 && presenter.ActualHeight > 0)
+                {
+                    var p = presenter.TranslatePoint(new Point(0, 0), TourLayer);
+                    hole.Intersect(new Rect(p.X, p.Y, presenter.ActualWidth, presenter.ActualHeight));
+                }
+            }
             hole.Intersect(new Rect(0, 0, layerW, layerH));
         }
 
@@ -336,8 +368,8 @@ public partial class MainWindow
         }
 
         // Карточка: измеряем высоту при фиксированной ширине, затем ставим рядом с вырезом.
-        TourCallout.Measure(new Size(TourCallout.Width, double.PositiveInfinity));
-        var size = TourCallout.DesiredSize;
+        TourCalloutHost.Measure(new Size(TourCalloutHost.Width, double.PositiveInfinity));
+        var size = TourCalloutHost.DesiredSize;
         double x, y;
         if (hole.IsEmpty)
         {
@@ -378,12 +410,12 @@ public partial class MainWindow
             x = Math.Clamp(x, TourEdge, Math.Max(TourEdge, layerW - size.Width - TourEdge));
             y = Math.Clamp(y, TourEdge, Math.Max(TourEdge, layerH - size.Height - TourEdge));
         }
-        TourCallout.Margin = new Thickness(x, y, 0, 0);
+        TourCalloutHost.Margin = new Thickness(x, y, 0, 0);
     }
 
     private void RelayoutTour()
     {
-        if (!_tourOpen) return;
+        if (!TourBlocking) return;
         UpdateLayout();
         LayoutTour();
     }
@@ -391,9 +423,9 @@ public partial class MainWindow
     private void AnimateTourCallout()
     {
         var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150));
-        TourCallout.BeginAnimation(OpacityProperty, fade);
-        if (TourCallout.RenderTransform is not TranslateTransform slide) slide = new TranslateTransform();
-        TourCallout.RenderTransform = slide;
+        TourCalloutHost.BeginAnimation(OpacityProperty, fade);
+        if (TourCalloutHost.RenderTransform is not TranslateTransform slide) slide = new TranslateTransform();
+        TourCalloutHost.RenderTransform = slide;
         var move = new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(180))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
@@ -401,27 +433,60 @@ public partial class MainWindow
         slide.BeginAnimation(TranslateTransform.YProperty, move);
     }
 
-    private void RenderTourLanguage()
+    private void Tour_SizeChanged(object sender, SizeChangedEventArgs e) => LayoutTour();
+
+    private void Tour_ScrollChanged(object sender, ScrollChangedEventArgs e) => LayoutTour();
+
+    /// <summary>Взаимодействовать можно только с карточкой обучения и элементом в жёлтой рамке.</summary>
+    private bool IsTourAllowedElement(DependencyObject? node)
     {
-        _tourLanguageLoading = true;
-        try
-        {
-            TourLangRu.IsChecked = Loc.Language != Loc.English;
-            TourLangEn.IsChecked = Loc.Language == Loc.English;
-        }
-        finally
-        {
-            _tourLanguageLoading = false;
-        }
+        if (node == null) return false;
+        if (ReferenceEquals(node, TourCallout) || TourCallout.IsAncestorOf(node)) return true;
+        if (_tourPhase == TourPhase.Category && _tourCategory != null &&
+            _tourCategoryStep >= 0 && _tourCategoryStep < _tourCategory.Steps.Count &&
+            _tourCategory.Steps[_tourCategoryStep].Target is { } targetName &&
+            FindName(targetName) is FrameworkElement target &&
+            (ReferenceEquals(node, target) || target.IsAncestorOf(node)))
+            return true;
+        return false;
     }
 
-    private void Tour_SizeChanged(object sender, SizeChangedEventArgs e) => LayoutTour();
+    private void FocusTourCard()
+    {
+        if (!TourBlocking) return;
+        if (!IsTourAllowedElement(Keyboard.FocusedElement as DependencyObject))
+            TourCallout.Focus();
+    }
+
+    private void Tour_PreviewGotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (!TourBlocking) return;
+        if (e.NewFocus is DependencyObject node && IsTourAllowedElement(node)) return;
+        e.Handled = true;
+        if (!TourCallout.IsKeyboardFocusWithin) TourCallout.Focus();
+    }
+
+    /// <summary>Клики, наведение и колесо вне выреза и карточки перехватываются затемнением; это страхует от обхода.</summary>
+    private void Tour_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!TourBlocking) return;
+        if (!IsTourAllowedElement(e.OriginalSource as DependencyObject))
+            e.Handled = true;
+    }
+
+    private void Tour_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (TourBlocking) e.Handled = true;
+    }
 
     private void Tour_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Escape) return;
-        EndTour(openTape: false);
-        e.Handled = true;
+        if (!TourBlocking) return;
+        if (e.Key == Key.Escape)
+        {
+            EndTour(openTape: false);
+            e.Handled = true;
+        }
     }
 
     private void TourNext_Click(object sender, RoutedEventArgs e)
@@ -429,8 +494,9 @@ public partial class MainWindow
         if (!_tourOpen) return;
         if (_tourPhase == TourPhase.Welcome)
         {
-            _tourPhase = TourPhase.Choose;
-            ShowTourStep(animate: true);
+            // Сразу переходим к шагам текущей вкладки, без промежуточной карточки выбора раздела.
+            _tourPhase = TourPhase.Waiting;
+            TourPaneOpened(CurrentPaneKey());
         }
         else if (_tourPhase == TourPhase.Done)
         {
@@ -454,16 +520,6 @@ public partial class MainWindow
 
     private void TourClose_Click(object sender, RoutedEventArgs e) => EndTour(openTape: false);
 
-    private void TourLanguage_Checked(object sender, RoutedEventArgs e)
-    {
-        if (_tourLanguageLoading) return;
-        var lang = ReferenceEquals(sender, TourLangEn) ? Loc.English : Loc.Russian;
-        _settingsStore.Current.Language = lang;
-        _settingsStore.Save();
-        if (Loc.Language != lang) Loc.SetLanguage(lang);
-        else ShowTourStep(animate: false);
-    }
-
     /// <summary>Реальное действие пользователя в интерфейсе: продвигает обучение, только если оно совпало с текущим шагом.</summary>
     internal void TourActionPerformed(TourAction action)
     {
@@ -485,12 +541,18 @@ public partial class MainWindow
             _tourCategory = null;
             _tourCategoryStep = 0;
             var allDone = OnboardingTour.Categories.All(category => TourProgress(category.Pane) >= category.Steps.Count);
-            _tourPhase = allDone ? TourPhase.Done : TourPhase.Choose;
+            if (allDone)
+            {
+                _tourPhase = TourPhase.Done;
+                ShowTourStep(animate: true);
+            }
+            else
+            {
+                WaitForNextCategory();
+            }
+            return;
         }
-        else
-        {
-            _tourCategoryStep = next;
-        }
+        _tourCategoryStep = next;
         ShowTourStep(animate: true);
     }
 
@@ -547,8 +609,21 @@ public partial class MainWindow
         StopTourCheckTimer();
         SizeChanged -= Tour_SizeChanged;
         PreviewKeyDown -= Tour_PreviewKeyDown;
+        PreviewGotKeyboardFocus -= Tour_PreviewGotKeyboardFocus;
+        PreviewMouseDown -= Tour_PreviewMouseDown;
+        PreviewMouseWheel -= Tour_PreviewMouseWheel;
+        foreach (var scroll in new[] { PaneTape, PaneApps, SettingsScroll })
+        {
+            if (scroll == null) continue;
+            scroll.ScrollChanged -= Tour_ScrollChanged;
+        }
         TourLayer.Visibility = Visibility.Collapsed;
-        TourCallout.BeginAnimation(OpacityProperty, null);
+        TourFrame.Opacity = 0;
+        TourCalloutHost.BeginAnimation(OpacityProperty, null);
+        TourCalloutHost.Opacity = 1;
+        TourCalloutHost.RenderTransform = Transform.Identity;
+        if (TourCallout.IsKeyboardFocusWithin || TourCalloutHost.IsKeyboardFocusWithin)
+            Keyboard.ClearFocus();
         var s = _settingsStore.Current;
         s.OnboardingCompleted = true;
         s.OnboardingStep = 0;

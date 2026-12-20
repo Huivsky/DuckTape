@@ -1309,8 +1309,8 @@ internal static class Program
             targets.Count == 2 && targets[0].Process == "Spotify" && targets[1].Process == "chrome" && targets[0].Enabled &&
             OnboardingTour.Categories.Count == 3 && categoryStepsOk &&
             OnboardingTour.Count >= 6 &&
-            OnboardingTour.Welcome.Center && OnboardingTour.Welcome.ShowLanguage &&
-            OnboardingTour.Choose.Center && OnboardingTour.Done.Center &&
+            OnboardingTour.Welcome.Center && !OnboardingTour.Welcome.ShowCheck &&
+            OnboardingTour.Done.Center && !OnboardingTour.Done.ShowCheck &&
             tourTargets.Count >= 4 &&
             tourTargets.Distinct(StringComparer.Ordinal).Count() >= 4 &&
             tourPanes.SequenceEqual(new[] { OnboardingTour.PaneTape, OnboardingTour.PaneApps, OnboardingTour.PaneSettings }),

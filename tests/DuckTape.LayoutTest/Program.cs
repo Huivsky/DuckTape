@@ -309,9 +309,10 @@ internal static class Program
     }
 
     /// <summary>
-    /// Интерактивное обучение: приветствие только со стартовыми кнопками, шаги разделов появляются
-    /// после открытия вкладки, действие продвигает только совпавший шаг, «Пропустить» снимает один шаг,
-    /// а «Я уже проходил обучение» есть только в начале и закрывает всё обучение.
+    /// Интерактивное обучение: приветствие с двумя ровными кнопками без выбора языка, шаги разделов
+    /// появляются только после открытия вкладки, действие продвигает только совпавший шаг,
+    /// «Пропустить» снимает один шаг, после раздела карточка прячется до открытия следующей вкладки,
+    /// «Я уже проходил обучение» есть только в начале, а вне выреза и карточки ввод заблокирован.
     /// </summary>
     private static bool CheckTour(MainWindow window, FrameworkElement root, Size size, string lang)
     {
@@ -327,17 +328,45 @@ internal static class Program
             ?? throw new InvalidOperationException("LayoutTour not found");
         var action = typeof(MainWindow).GetMethod("TourActionPerformed", flags)
             ?? throw new InvalidOperationException("TourActionPerformed not found");
+        var allowed = typeof(MainWindow).GetMethod("IsTourAllowedElement", flags)
+            ?? throw new InvalidOperationException("IsTourAllowedElement not found");
+        var focusGuard = typeof(MainWindow).GetMethod("Tour_PreviewGotKeyboardFocus", flags)
+            ?? throw new InvalidOperationException("Tour_PreviewGotKeyboardFocus not found");
 
         var layer = (FrameworkElement)window.FindName("TourLayer");
         var callout = (FrameworkElement)window.FindName("TourCallout");
+        var calloutHost = (FrameworkElement)window.FindName("TourCalloutHost");
+        var shadow = window.FindName("TourCalloutShadow") as Border;
         var frame = (FrameworkElement)window.FindName("TourFrame");
         var dim = (System.Windows.Shapes.Path)window.FindName("TourDim");
         var title = (TextBlock)window.FindName("TourTitle");
         var next = (Button)window.FindName("TourNext");
         var skip = (Button)window.FindName("TourSkip");
         var allDone = (Button)window.FindName("TourAllDone");
-        var langRow = (FrameworkElement)window.FindName("TourLangRow");
         var checkRow = (FrameworkElement)window.FindName("TourCheckRow");
+        var navTape = (FrameworkElement)window.FindName("NavTape");
+        var navApps = (FrameworkElement)window.FindName("NavApps");
+
+        bool IsAllowed(DependencyObject? node) => allowed.Invoke(window, new object?[] { node }) is true;
+
+        void CheckFocusDenied(string label, DependencyObject denied, DependencyObject? permitted)
+        {
+            var blocked = new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, Environment.TickCount, null, (IInputElement)denied)
+            {
+                RoutedEvent = Keyboard.PreviewGotKeyboardFocusEvent
+            };
+            focusGuard.Invoke(window, new object[] { window, blocked });
+            if (!blocked.Handled) Fail(label + " focus outside the frame is not blocked");
+            if (permitted != null)
+            {
+                var accepted = new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, Environment.TickCount, null, (IInputElement)permitted)
+                {
+                    RoutedEvent = Keyboard.PreviewGotKeyboardFocusEvent
+                };
+                focusGuard.Invoke(window, new object[] { window, accepted });
+                if (accepted.Handled) Fail(label + " focus on the allowed element is blocked");
+            }
+        }
 
         void Arrange()
         {
@@ -394,12 +423,19 @@ internal static class Program
 
         void CheckTarget(string label, string? targetName)
         {
+            if (!dim.IsHitTestVisible) Fail(label + " dim does not intercept input");
+            if (dim.Data == null) Fail(label + " dim geometry missing");
             if (targetName == null)
             {
                 if (frame.Opacity > 0.01) Fail(label + " frame visible on a centered card");
-                if (dim.Data is not RectangleGeometry) Fail(label + " dim has a hole on a centered card");
+                if (dim.Data is not RectangleGeometry rectangle || !rectangle.FillContains(new Point(5, 5)))
+                    Fail(label + " dim is not a full-window blocker on a centered card");
+                if (IsAllowed(navTape) || IsAllowed(navApps) || !IsAllowed(callout) || !IsAllowed(next))
+                    Fail(label + " centered card allows only the card");
+                CheckFocusDenied(label, navTape, next);
                 return;
             }
+
             if (window.FindName(targetName) is not FrameworkElement target ||
                 target.Visibility != Visibility.Visible || target.ActualWidth <= 0 || target.ActualHeight <= 0)
             {
@@ -409,20 +445,66 @@ internal static class Program
             var origin = target.TranslatePoint(new Point(0, 0), layer);
             var framePos = frame.TranslatePoint(new Point(0, 0), layer);
             var layerSize = new Size(layer.ActualWidth, layer.ActualHeight);
-            var left = Math.Max(0, origin.X);
-            var top = Math.Max(0, origin.Y);
-            var right = Math.Min(layerSize.Width, origin.X + target.ActualWidth);
-            var bottom = Math.Min(layerSize.Height, origin.Y + target.ActualHeight);
-            var inside = framePos.X <= left + 0.5 && framePos.Y <= top + 0.5 &&
-                         framePos.X + frame.ActualWidth >= right - 0.5 &&
-                         framePos.Y + frame.ActualHeight >= bottom - 0.5;
+            var layerRect = new Rect(0, 0, layerSize.Width, layerSize.Height);
+            var targetRect = new Rect(origin.X, origin.Y, target.ActualWidth, target.ActualHeight);
+            var visible = Rect.Intersect(targetRect, layerRect);
+
+            // Видимая область прокрутки: рамка не должна заходить на заголовок и футер.
+            Rect? viewport = null;
+            for (DependencyObject? node = VisualTreeHelper.GetParent(target);
+                 node != null && !ReferenceEquals(node, layer);
+                 node = VisualTreeHelper.GetParent(node))
+            {
+                if (node is ScrollContentPresenter presenter && presenter.ActualWidth > 0 && presenter.ActualHeight > 0)
+                {
+                    var p = presenter.TranslatePoint(new Point(0, 0), layer);
+                    viewport = new Rect(p.X, p.Y, presenter.ActualWidth, presenter.ActualHeight);
+                }
+            }
+            if (viewport is Rect clip)
+            {
+                visible.Intersect(clip);
+                var frameRectClip = new Rect(framePos.X, framePos.Y, frame.ActualWidth, frame.ActualHeight);
+                if (frameRectClip.Left < clip.Left - 0.6 || frameRectClip.Top < clip.Top - 0.6 ||
+                    frameRectClip.Right > clip.Right + 0.6 || frameRectClip.Bottom > clip.Bottom + 0.6)
+                {
+                    Fail($"{label} frame leaves the scroll viewport: frame={frameRectClip} viewport={clip}");
+                }
+            }
+
+            var inside = framePos.X <= visible.Left + 0.5 && framePos.Y <= visible.Top + 0.5 &&
+                         framePos.X + frame.ActualWidth >= visible.Right - 0.5 &&
+                         framePos.Y + frame.ActualHeight >= visible.Bottom - 0.5;
             if (frame.Opacity < 0.5 || !inside)
             {
                 Fail($"{label} frame {framePos.X:F1},{framePos.Y:F1} " +
                      $"{frame.ActualWidth:F1}x{frame.ActualHeight:F1} does not cover {targetName} " +
                      $"at {origin.X:F1},{origin.Y:F1} {target.ActualWidth:F1}x{target.ActualHeight:F1}");
             }
-            if (dim.Data is not CombinedGeometry) Fail($"{label} dim has no hole for {targetName}");
+            if (targetName == "SettingsCardDuck" && window.FindName("FooterText") is FrameworkElement footer)
+            {
+                var footerPos = footer.TranslatePoint(new Point(0, 0), layer);
+                var footerRect = new Rect(footerPos.X, footerPos.Y, footer.ActualWidth, footer.ActualHeight);
+                var frameRect = new Rect(framePos.X, framePos.Y, frame.ActualWidth, frame.ActualHeight);
+                if (Rect.Intersect(frameRect, footerRect) is { IsEmpty: false })
+                    Fail($"{label} settings frame overlaps footer: frame={frameRect} footer={footerRect}");
+                if (frameRect.Bottom > footerRect.Top + 0.5)
+                    Fail($"{label} settings frame goes below the scrolling area: frame={frameRect} footer={footerRect}");
+            }
+            if (dim.Data is not CombinedGeometry)
+            {
+                Fail($"{label} dim has no hole for {targetName}");
+                return;
+            }
+            var holePoint = visible.IsEmpty ? new Point(-1, -1) : new Point(visible.Left + visible.Width / 2, visible.Top + visible.Height / 2);
+            if (visible.IsEmpty || dim.Data.FillContains(holePoint))
+                Fail($"{label} hole does not pass input to {targetName} point={holePoint} visible={visible} " +
+                     $"target={targetRect} viewport={viewport} fills={dim.Data.FillContains(holePoint)}");
+            if (!dim.Data.FillContains(new Point(3, layerSize.Height - 3)))
+                Fail($"{label} dim does not block outside the hole");
+            if (!IsAllowed(target) || !IsAllowed(callout) || IsAllowed(navTape) || IsAllowed(navApps))
+                Fail(label + " interaction is not limited to the target and card");
+            CheckFocusDenied(label, navTape, target);
         }
 
         void CheckTitle(string label, string expected)
@@ -432,7 +514,19 @@ internal static class Program
 
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
-        // Стартовая карточка: язык, «Начать обучение» и единственная кнопка пропуска всего обучения.
+        // Язык обучения берётся из установщика и системы: переключателя в карточке нет,
+        // а тень вынесена на отдельный слой, чтобы не мылить текст.
+        if (window.FindName("TourLangRow") != null || window.FindName("TourLangRu") != null ||
+            window.FindName("TourLangEn") != null)
+            Fail("tour language selector is still present");
+        if (calloutHost == null || shadow == null) Fail("callout shadow layer missing");
+        if (callout.Effect != null) Fail("callout has a rasterizing effect over the text");
+        if (shadow?.Effect is not System.Windows.Media.Effects.DropShadowEffect)
+            Fail("callout shadow is not a separate shadow layer");
+
+        // Стартовая карточка: две ровные кнопки друг под другом, без выбора языка и раздела.
+        window.OpenTapeTab();
+        Arrange();
         App.Store.Current.OnboardingCompleted = false;
         App.Store.Current.OnboardingStep = 0;
         start.Invoke(window, new object[] { false });
@@ -440,27 +534,26 @@ internal static class Program
         CheckTitle("welcome", OnboardingTour.Welcome.Title);
         CheckCard("welcome", 3);
         CheckTarget("welcome", null);
-        if (langRow.Visibility != Visibility.Visible) Fail("welcome language row hidden");
         if (allDone.Visibility != Visibility.Visible) Fail("welcome all-done button hidden");
         if (next.Visibility != Visibility.Visible || (next.Content as string) != Loc.T("Начать обучение"))
             Fail("welcome start button missing");
         if (skip.Visibility != Visibility.Collapsed || checkRow.Visibility != Visibility.Collapsed)
             Fail("welcome shows step buttons");
+        var nextPos = next.TranslatePoint(new Point(0, 0), root);
+        var allPos = allDone.TranslatePoint(new Point(0, 0), root);
+        if (Math.Abs(next.ActualWidth - allDone.ActualWidth) > 0.6 ||
+            Math.Abs(nextPos.X - allPos.X) > 0.6 ||
+            nextPos.Y + next.ActualHeight > allPos.Y + 0.6)
+        {
+            Fail($"welcome buttons are not an even stack: next={nextPos.X:F1},{nextPos.Y:F1} {next.ActualWidth:F1} " +
+                 $"all={allPos.X:F1},{allPos.Y:F1} {allDone.ActualWidth:F1}");
+        }
 
+        // «Начать обучение» сразу открывает шаги текущей вкладки («Лента»).
         Click(next);
         Arrange();
-        CheckTitle("choose", OnboardingTour.Choose.Title);
-        CheckCard("choose", 2);
-        CheckTarget("choose", null);
-        if (skip.Visibility != Visibility.Collapsed || next.Visibility != Visibility.Collapsed ||
-            allDone.Visibility != Visibility.Collapsed || langRow.Visibility != Visibility.Collapsed)
-            Fail("choose shows welcome or step buttons");
-
-        // «Лента»: шаги появляются только после открытия вкладки и требуют настоящего действия.
         var tape = OnboardingTour.CategoryForPane(OnboardingTour.PaneTape)
             ?? throw new InvalidOperationException("Tape category not found");
-        window.OpenTapeTab();
-        Arrange();
         CheckTitle("tape-0", tape.Steps[0].Title);
         CheckCard("tape-0", 3);
         CheckTarget("tape-0", tape.Steps[0].Target);
@@ -486,9 +579,12 @@ internal static class Program
         var fader = (Slider)window.FindName("DuckFaderSlider");
         fader.Value = Math.Abs(fader.Value - 37) > 0.5 ? 37 : 63;
         Arrange();
-        CheckTitle("after-tape", OnboardingTour.Choose.Title);
-        CheckTarget("after-tape", null);
+        // Раздел пройден: карточка скрывается и ждёт открытия другой вкладки, а не показывает выбор раздела.
+        if (layer.Visibility != Visibility.Collapsed) Fail("card stays visible after finishing a section");
         if (App.Store.Current.OnboardingCompleted) Fail("tour completed too early");
+        window.OpenTapeTab();
+        Arrange();
+        if (layer.Visibility != Visibility.Collapsed) Fail("finished section opens again on its own tab");
 
         // «Приложения»: открываем вкладку и выполняем действия шагов.
         var apps = OnboardingTour.CategoryForPane(OnboardingTour.PaneApps)
@@ -511,10 +607,9 @@ internal static class Program
         CheckTitle("apps-1 wrong-action", apps.Steps[1].Title);
         action.Invoke(window, new object[] { TourAction.OpenTargets });
         Arrange();
-        CheckTitle("after-apps", OnboardingTour.Choose.Title);
-        CheckTarget("after-apps", null);
+        if (layer.Visibility != Visibility.Collapsed) Fail("card stays visible after finishing apps");
 
-        // «Настройки»: карточка приглушения открыта сама, уровень меняется ползунком,
+        // «Настройки»: карточка приглушения открыта сама, рамка обрезана видимой областью прокрутки,
         // проверка — кнопкой в карточке обучения, справка — кнопкой «?» в заголовке.
         var settings = OnboardingTour.CategoryForPane(OnboardingTour.PaneSettings)
             ?? throw new InvalidOperationException("Settings category not found");
@@ -523,6 +618,21 @@ internal static class Program
         CheckTitle("settings-0", settings.Steps[0].Title);
         CheckCard("settings-0", 3);
         CheckTarget("settings-0", settings.Steps[0].Target);
+
+        // Высокая карточка настроек прокручивается: рамка обрезается видимой областью и не заходит на футер.
+        if ((window.FindName("SettingsCardDuck") as Border)?.Child is Panel settingsCardPanel)
+        {
+            var spacer = new Border { Height = 2000 };
+            settingsCardPanel.Children.Add(spacer);
+            Arrange();
+            CheckTarget("settings-clipped", "SettingsCardDuck");
+            settingsCardPanel.Children.Remove(spacer);
+            Arrange();
+        }
+        else
+        {
+            Fail("settings card content not found");
+        }
 
         var level = (Slider)window.FindName("StLevel");
         level.Value = Math.Abs(level.Value - 43) > 0.5 ? 43 : 57;
@@ -580,28 +690,36 @@ internal static class Program
             Console.WriteLine($"TOUR {lang} replay=ok step={OnboardingTour.Welcome.Title} level=kept");
         }
 
-        // На шагах раздела кнопки пропуска всего обучения нет, а «Пропустить» снимает ровно один шаг.
+        // После приветствия открываются шаги текущей вкладки («Настройки»), а «Пропустить» снимает ровно один шаг.
         Click(next);
         Arrange();
-        CheckTitle("replay-choose", OnboardingTour.Choose.Title);
+        CheckTitle("replay-current-0", settings.Steps[0].Title);
         if (allDone.Visibility != Visibility.Collapsed) Fail("all-done visible outside the start card");
+        Click(skip);
+        Arrange();
+        CheckTitle("replay-skip-1", settings.Steps[1].Title);
+        if (layer.Visibility != Visibility.Visible) Fail("skip closed the whole tour");
+        Click(skip);
+        Arrange();
+        CheckTitle("replay-skip-2", settings.Steps[2].Title);
+        if (layer.Visibility != Visibility.Visible) Fail("second skip closed the whole tour");
+        Click(skip);
+        Arrange();
+        if (layer.Visibility != Visibility.Collapsed) Fail("finished replay section stays open without another tab");
+        var tapeTitle = title.Text;
+        Click(allDone);
+        Arrange();
+        if (layer.Visibility != Visibility.Collapsed || title.Text != tapeTitle)
+            Fail("all-done worked outside the start card");
         window.OpenTapeTab();
         Arrange();
         CheckTitle("replay-tape-0", tape.Steps[0].Title);
         if (skip.Visibility != Visibility.Visible || allDone.Visibility != Visibility.Collapsed)
             Fail("replay step shows all-done button");
-        Click(skip);
-        Arrange();
-        CheckTitle("replay-skip-1", tape.Steps[1].Title);
-        if (layer.Visibility != Visibility.Visible) Fail("skip closed the whole tour");
-        Click(skip);
-        Arrange();
-        CheckTitle("replay-skip-2", OnboardingTour.Choose.Title);
-        if (layer.Visibility != Visibility.Visible) Fail("second skip closed the whole tour");
         Click(allDone);
         Arrange();
-        if (layer.Visibility != Visibility.Visible || title.Text != Loc.T(OnboardingTour.Choose.Title))
-            Fail("all-done worked outside the start card");
+        if (layer.Visibility != Visibility.Visible || title.Text != Loc.T(tape.Steps[0].Title))
+            Fail("all-done worked on a section step");
         end.Invoke(window, new object[] { false });
         if (layer.Visibility != Visibility.Collapsed) Fail("replay did not close cleanly");
 
