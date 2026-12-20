@@ -482,20 +482,22 @@ public static class InstallerEngine
         }
     }
 
-    public static Process? LaunchInstalled(string installDir, bool trayMode = false)
+    public static Process? LaunchInstalled(string installDir, bool trayMode = false,
+        string? language = null, string? previousVersion = null)
     {
         var target = Path.GetFullPath(installDir.Trim().Trim('"'));
         var exe = Path.Combine(target, AppExe);
         if (!File.Exists(exe)) throw new SetupException(Loc.T("В установщике повреждены данные приложения."));
         try
         {
+            var arguments = LaunchArgs.Build(trayMode, language, previousVersion);
             var info = new ProcessStartInfo(exe)
             {
                 WorkingDirectory = target,
                 UseShellExecute = true
             };
-            if (trayMode) info.Arguments = "--tray";
-            SetupLog.Write("launch " + exe + (trayMode ? " --tray" : string.Empty));
+            if (arguments.Length > 0) info.Arguments = arguments;
+            SetupLog.Write("launch " + exe + (arguments.Length > 0 ? " " + arguments : string.Empty));
             return Process.Start(info);
         }
         catch (Exception ex)

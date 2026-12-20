@@ -26,6 +26,7 @@
     <Compile Include="..\..\src\DuckTape\Ui\OnboardingCatalog.cs" LinkBase="Ui" />
     <Compile Include="..\..\src\DuckTape\Ui\ReleaseNotes.cs" LinkBase="Ui" />
     <Compile Include="..\..\src\DuckTape\Ui\Hints.cs" LinkBase="Ui" />
+    <Compile Include="..\..\installer\DuckTape.Setup\LaunchArgs.cs" LinkBase="Setup" />
   </ItemGroup>
 
   <ItemGroup>

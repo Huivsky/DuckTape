@@ -345,7 +345,8 @@ public partial class MainWindow : Window
     {
         try
         {
-            InstallerEngine.LaunchInstalled(_currentTarget, _launchTrayMode);
+            var previousVersion = _isUpdate ? _installedVersion : null;
+            InstallerEngine.LaunchInstalled(_currentTarget, _launchTrayMode, Loc.Language, previousVersion);
             _launched = true;
             _launchError = null;
         }

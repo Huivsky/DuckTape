@@ -81,6 +81,10 @@ public partial class App : Application
             {
                 var target = Arguments.InstallDir ?? InstallerEngine.DefaultInstallDir;
                 var wasRunning = InstallerEngine.IsAnyRunning();
+                // Старая версия нужна приложению для «Что нового»; после регистрации реестр уже хранит новую.
+                var installedDir = InstallerEngine.GetInstalledDir();
+                var isUpdate = installedDir != null && InstallerEngine.IsSamePath(installedDir, System.IO.Path.GetFullPath(target));
+                var previousVersion = isUpdate ? InstallerEngine.GetInstalledVersion() : null;
                 var options = new InstallOptions
                 {
                     InstallDir = target,
@@ -101,7 +105,7 @@ public partial class App : Application
                     try
                     {
                         // Если до установки DuckTape уже работал в трее, возвращаем его туда же без окна.
-                        InstallerEngine.LaunchInstalled(target, wasRunning);
+                        InstallerEngine.LaunchInstalled(target, wasRunning, Loc.Language, previousVersion);
                     }
                     catch (Exception ex)
                     {

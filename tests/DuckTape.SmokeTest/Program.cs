@@ -256,6 +256,7 @@ internal static class Program
         failures += RunOnboardingTests();
         failures += RunWhatsNewTests();
         failures += RunHintTests();
+        failures += RunInstallerLaunchArgsTests();
         failures += RunLocalizationCoverageTests();
         return failures;
     }
@@ -1361,6 +1362,22 @@ internal static class Program
             allFresh && first && !duplicate && caseInsensitive && otherStillNew &&
             reset && !resetAgain && freshAfterReset && s.SeenHints.Count == 0,
             "ids: " + string.Join(", ", Hints.All));
+        return failures;
+    }
+
+    private static int RunInstallerLaunchArgsTests()
+    {
+        var failures = 0;
+        var normal = DuckTape.Setup.LaunchArgs.Build(false, "ru", null);
+        var update = DuckTape.Setup.LaunchArgs.Build(true, " en ", "0.3.0");
+        var garbage = DuckTape.Setup.LaunchArgs.Build(false, "de", "bad;rm");
+        var shortVersion = DuckTape.Setup.LaunchArgs.Build(false, null, " 0.4 ");
+        failures += Check("96. Установщик передаёт приложению язык и прошлую версию",
+            normal == "--lang ru" &&
+            update == "--tray --lang en --previous-version 0.3.0" &&
+            garbage == "" &&
+            shortVersion == "--previous-version 0.4",
+            normal + " | " + update + " | " + garbage + " | " + shortVersion);
         return failures;
     }
 
