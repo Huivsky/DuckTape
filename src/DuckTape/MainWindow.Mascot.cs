@@ -385,11 +385,10 @@ public partial class MainWindow
     private static bool IsMascotPart(DependencyObject? source, DependencyObject? part)
     {
         if (source == null || part == null) return false;
-        var node = source;
-        while (node != null)
+        for (var node = source; node != null; node = VisualOrLogicalParent(node))
         {
             if (ReferenceEquals(node, part)) return true;
-            node = node is Visual ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node);
+            if (node is Window) break;
         }
         return false;
     }

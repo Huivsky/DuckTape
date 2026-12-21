@@ -337,6 +337,8 @@ internal static class Program
             ?? throw new InvalidOperationException("IsTourAllowedElement not found");
         var focusGuard = typeof(MainWindow).GetMethod("Tour_PreviewGotKeyboardFocus", flags)
             ?? throw new InvalidOperationException("Tour_PreviewGotKeyboardFocus not found");
+        var mouseDown = typeof(MainWindow).GetMethod("Tour_PreviewMouseDown", flags)
+            ?? throw new InvalidOperationException("Tour_PreviewMouseDown not found");
 
         var layer = (FrameworkElement)window.FindName("TourLayer");
         var callout = (FrameworkElement)window.FindName("TourCallout");
@@ -378,6 +380,47 @@ internal static class Program
             Fail("tour still draws a separate mascot copy instead of the real one");
 
         bool IsAllowed(DependencyObject? node) => allowed.Invoke(window, new object?[] { node }) is true;
+
+        Run? FindRun(DependencyObject node)
+        {
+            if (node is Run run) return run;
+            if (node is TextBlock block && block.Inlines.FirstInline is Run first) return first;
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+            {
+                var found = FindRun(VisualTreeHelper.GetChild(node, i));
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        bool CheckTextClick(string label, FrameworkElement container, bool expectedAllowed)
+        {
+            var run = FindRun(container);
+            if (run == null)
+            {
+                Fail($"{label} has no text Run to test a real click source");
+                return false;
+            }
+            try
+            {
+                if (IsAllowed(run) != expectedAllowed)
+                    Fail($"{label} text Run allowed={!expectedAllowed}");
+                var args = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                {
+                    RoutedEvent = UIElement.PreviewMouseDownEvent
+                };
+                typeof(RoutedEventArgs).GetField("_originalSource", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(args, run);
+                mouseDown.Invoke(window, new object[] { window, args });
+                if (args.Handled == expectedAllowed) Fail($"{label} text Run click blocked={expectedAllowed}");
+            }
+            catch (Exception ex)
+            {
+                Fail($"{label} text Run click throws {ex.GetType().Name}: {ex.Message}");
+                return false;
+            }
+            return true;
+        }
 
         void CheckFocusDenied(string label, DependencyObject denied, DependencyObject? permitted)
         {
@@ -711,6 +754,10 @@ internal static class Program
         CheckTitle("welcome", OnboardingTour.Welcome.Title);
         CheckCard("welcome", 3);
         CheckTarget("welcome", null);
+        // Клик по самой надписи кнопки приходит как Run (ContentElement), а не Visual:
+        // внутри карточки он должен проходить, а вне неё — блокироваться, но не падать.
+        CheckTextClick("welcome button text", next, expectedAllowed: true);
+        if (navSettings != null) CheckTextClick("welcome sidebar label", navSettings, expectedAllowed: false);
         if (allDone.Visibility != Visibility.Visible) Fail("welcome all-done button hidden");
         if (next.Visibility != Visibility.Visible || (next.Content as string) != Loc.T("Начать обучение"))
             Fail("welcome start button missing");
@@ -951,45 +998,71 @@ internal static class Program
             Console.WriteLine($"TOUR {lang} replay=ok step={OnboardingTour.Welcome.Title} level=kept");
         }
 
-        // После приветствия открываются шаги текущей вкладки («Настройки»), а «Пропустить» снимает ровно один шаг.
+        // Повтор из справки открыт на «Настройках»: после приветствия утка просит сначала открыть «Ленту»,
+        // всё лишнее заблокировано, пропустить просьбу нельзя; затем шаги идут с «Ленты».
         Click(next);
         Arrange();
-        CheckTitle("replay-current-0", settings.Steps[0].Title);
-        if (allDone.Visibility != Visibility.Collapsed) Fail("all-done visible outside the start card");
-        Click(skip);
-        Arrange();
-        CheckTitle("replay-skip-1", settings.Steps[1].Title);
-        if (layer.Visibility != Visibility.Visible) Fail("skip closed the whole tour");
-        Click(skip);
-        Arrange();
-        CheckTitle("replay-skip-2", settings.Steps[2].Title);
-        if (layer.Visibility != Visibility.Visible) Fail("second skip closed the whole tour");
-        Click(skip);
-        Arrange();
-        CheckTitle("replay-next", "Продолжим обучение");
-        CheckCard("replay-next", 3);
-        CheckTarget("replay-next", "NavTape");
+        CheckTitle("replay-ask-tape", "Начнём с «Ленты»");
+        CheckCard("replay-ask-tape", 3);
+        CheckTarget("replay-ask-tape", "NavTape");
+        if (body.Text != Loc.T("Обучение начинается с главной вкладки: нажмите «Лента» в меню слева, там нас ждут первые шаги."))
+            Fail($"replay ask-tape body '{body.Text}'");
         if (skip.Visibility != Visibility.Collapsed || allDone.Visibility != Visibility.Collapsed ||
-            next.Visibility != Visibility.Collapsed)
-            Fail("replay next-section prompt shows skip or action buttons");
-        var tapeTitle = title.Text;
+            next.Visibility != Visibility.Collapsed || checkRow.Visibility != Visibility.Collapsed ||
+            footer?.Visibility != Visibility.Collapsed)
+            Fail("ask-tape prompt shows skip or action buttons");
+        var askTapeTitle = title.Text;
+        Click(skip);
+        Click(next);
         Click(allDone);
         Arrange();
-        if (layer.Visibility != Visibility.Visible || title.Text != tapeTitle)
-            Fail("all-done worked outside the start card");
-        Click(skip);
+        if (layer.Visibility != Visibility.Visible || title.Text != askTapeTitle)
+            Fail("buttons bypassed the ask-tape prompt");
+        window.OpenAppsTab();
         Arrange();
-        if (title.Text != tapeTitle || layer.Visibility != Visibility.Visible)
-            Fail("skip bypassed the replay next-section prompt");
+        if (layer.Visibility != Visibility.Visible || title.Text != askTapeTitle)
+            Fail("opening another tab bypassed the ask-tape prompt");
+        CheckTextClick("ask-tape card text", callout, expectedAllowed: true);
+        CheckTextClick("ask-tape target label", navTape!, expectedAllowed: true);
+        if (navSettings != null) CheckTextClick("ask-tape settings label", navSettings, expectedAllowed: false);
         window.OpenTapeTab();
         Arrange();
         CheckTitle("replay-tape-0", tape.Steps[0].Title);
+        CheckCard("replay-tape-0", 3);
+        CheckTarget("replay-tape-0", tape.Steps[0].Target);
         if (skip.Visibility != Visibility.Visible || allDone.Visibility != Visibility.Collapsed)
-            Fail("replay step shows all-done button");
+            Fail("replay step shows wrong buttons");
         Click(allDone);
         Arrange();
         if (layer.Visibility != Visibility.Visible || title.Text != Loc.T(tape.Steps[0].Title))
             Fail("all-done worked on a section step");
+        // «Пропустить» снимает ровно один шаг, а после раздела просит следующую вкладку.
+        Click(skip);
+        Arrange();
+        CheckTitle("replay-skip-1", tape.Steps[1].Title);
+        if (layer.Visibility != Visibility.Visible) Fail("skip closed the whole tour");
+        Click(skip);
+        Arrange();
+        CheckTitle("replay-next", "Продолжим обучение");
+        CheckCard("replay-next", 3);
+        CheckTarget("replay-next", "NavApps");
+        if (body.Text != Loc.F("На этой вкладке мы всё разобрали. Нажмите «{0}» в меню слева, чтобы продолжить обучение: там нас ждут новые шаги.", Loc.T(apps.Title)))
+            Fail($"replay next-section body '{body.Text}'");
+        if (skip.Visibility != Visibility.Collapsed || allDone.Visibility != Visibility.Collapsed ||
+            next.Visibility != Visibility.Collapsed || footer?.Visibility != Visibility.Collapsed)
+            Fail("replay next-section prompt shows skip or action buttons");
+        var replayNextTitle = title.Text;
+        Click(allDone);
+        Click(skip);
+        Click(next);
+        window.OpenTapeTab();
+        Arrange();
+        if (layer.Visibility != Visibility.Visible || title.Text != replayNextTitle)
+            Fail("buttons or wrong tab bypassed the replay next-section prompt");
+        window.OpenAppsTab();
+        Arrange();
+        CheckTitle("replay-apps-0", apps.Steps[0].Title);
+        if (allDone.Visibility != Visibility.Collapsed) Fail("all-done visible on a replay section step");
         end.Invoke(window, new object[] { false });
         if (layer.Visibility != Visibility.Collapsed) Fail("replay did not close cleanly");
 

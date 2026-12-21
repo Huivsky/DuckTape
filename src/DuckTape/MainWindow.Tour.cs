@@ -67,6 +67,7 @@ public partial class MainWindow
     private TourCategory? _tourCategory;
     private int _tourCategoryStep;
     private string? _tourSwitchPane;
+    private bool _tourAskOpenTape;
     private readonly Dictionary<string, int> _tourProgress = new(StringComparer.OrdinalIgnoreCase);
     private DispatcherTimer? _tourCheckTimer;
 
@@ -92,6 +93,7 @@ public partial class MainWindow
         _tourCategory = null;
         _tourCategoryStep = 0;
         _tourSwitchPane = null;
+        _tourAskOpenTape = false;
         StopTourCheckTimer();
         if (_tourMascotPlacement != TourMascotPlacement.Sidebar) TourMascotReturnToSidebar();
         ResetTourMascotState();
@@ -240,6 +242,7 @@ public partial class MainWindow
         _tourCategory = null;
         _tourCategoryStep = 0;
         _tourSwitchPane = null;
+        _tourAskOpenTape = false;
         TourLayer.Visibility = Visibility.Collapsed;
         TourFrame.Opacity = 0;
         TourCalloutHost.BeginAnimation(OpacityProperty, null);
@@ -279,6 +282,7 @@ public partial class MainWindow
         _tourCategory = category;
         _tourCategoryStep = progress;
         _tourSwitchPane = null;
+        _tourAskOpenTape = false;
         _tourMascotPendingReaction = TourMascotReaction.Nod;
         ShowTourStep(animate: true);
     }
@@ -327,11 +331,19 @@ public partial class MainWindow
 
             case TourPhase.Switch:
                 var nextCategory = _tourSwitchPane == null ? null : OnboardingTour.CategoryForPane(_tourSwitchPane);
-                TourTitle.Text = Loc.T("Продолжим обучение");
-                TourBody.Text = nextCategory == null
-                    ? Loc.T("Обучение")
-                    : Loc.F("На этой вкладке мы всё разобрали. Нажмите «{0}» в меню слева, чтобы продолжить обучение: там нас ждут новые шаги.",
-                        Loc.T(nextCategory.Title));
+                if (_tourAskOpenTape)
+                {
+                    TourTitle.Text = Loc.T("Начнём с «Ленты»");
+                    TourBody.Text = Loc.T("Обучение начинается с главной вкладки: нажмите «Лента» в меню слева, там нас ждут первые шаги.");
+                }
+                else
+                {
+                    TourTitle.Text = Loc.T("Продолжим обучение");
+                    TourBody.Text = nextCategory == null
+                        ? Loc.T("Обучение")
+                        : Loc.F("На этой вкладке мы всё разобрали. Нажмите «{0}» в меню слева, чтобы продолжить обучение: там нас ждут новые шаги.",
+                            Loc.T(nextCategory.Title));
+                }
                 break;
 
             case TourPhase.Category:
@@ -680,20 +692,49 @@ public partial class MainWindow
 
     private void Tour_ScrollChanged(object sender, ScrollChangedEventArgs e) => LayoutTour();
 
+    /// <summary>Родитель в визуальном дереве, а для текстовых Run и других ContentElement — в логическом.</summary>
+    private static DependencyObject? VisualOrLogicalParent(DependencyObject node)
+    {
+        if (node is ContentElement content)
+        {
+            var parent = ContentOperations.GetParent(content);
+            if (parent != null) return parent;
+            return content is FrameworkContentElement element ? element.Parent : null;
+        }
+        if (node is Visual || node is System.Windows.Media.Media3D.Visual3D)
+            return VisualTreeHelper.GetParent(node);
+        return LogicalTreeHelper.GetParent(node);
+    }
+
+    /// <summary>
+    /// Лежит ли узел внутри предка. Клик по надписи кнопки приходит как Run (ContentElement),
+    /// а не Visual, поэтому поднимаемся и по логическому дереву.
+    /// </summary>
+    private static bool IsInsideElement(DependencyObject? ancestor, DependencyObject? node)
+    {
+        if (ancestor == null || node == null) return false;
+        for (var current = node; current != null; current = VisualOrLogicalParent(current))
+        {
+            if (ReferenceEquals(current, ancestor)) return true;
+            if (current is Window) break;
+        }
+        return false;
+    }
+
     /// <summary>Взаимодействовать можно только с карточкой обучения и элементом в жёлтой рамке.</summary>
     private bool IsTourAllowedElement(DependencyObject? node)
     {
         if (node == null) return false;
-        if (ReferenceEquals(node, TourCallout) || TourCallout.IsAncestorOf(node)) return true;
+        if (IsInsideElement(TourCallout, node)) return true;
         if (_tourPhase == TourPhase.Category && _tourCategory != null &&
             _tourCategoryStep >= 0 && _tourCategoryStep < _tourCategory.Steps.Count &&
             _tourCategory.Steps[_tourCategoryStep].Target is { } targetName &&
             FindName(targetName) is FrameworkElement target &&
-            (ReferenceEquals(node, target) || target.IsAncestorOf(node)))
+            IsInsideElement(target, node))
             return true;
         if (_tourPhase == TourPhase.Switch && _tourSwitchPane != null &&
             FindName(TourNavTargetForPane(_tourSwitchPane)) is FrameworkElement nav &&
-            (ReferenceEquals(node, nav) || nav.IsAncestorOf(node)))
+            IsInsideElement(nav, node))
             return true;
         return false;
     }
@@ -749,9 +790,20 @@ public partial class MainWindow
         if (!_tourOpen) return;
         if (_tourPhase == TourPhase.Welcome)
         {
-            // Сразу переходим к шагам текущей вкладки, без промежуточной карточки выбора раздела.
-            _tourPhase = TourPhase.Waiting;
-            TourPaneOpened(CurrentPaneKey());
+            // Сразу переходим к шагам текущей вкладки; если открыта не «Лента», просим сначала открыть её.
+            if (CurrentPaneKey() == OnboardingTour.PaneTape)
+            {
+                _tourPhase = TourPhase.Waiting;
+                TourPaneOpened(OnboardingTour.PaneTape);
+            }
+            else
+            {
+                _tourPhase = TourPhase.Switch;
+                _tourSwitchPane = OnboardingTour.PaneTape;
+                _tourAskOpenTape = true;
+                _tourMascotPendingReaction = TourMascotReaction.Nod;
+                ShowTourStep(animate: true);
+            }
         }
         else if (_tourPhase == TourPhase.Done)
         {
@@ -811,6 +863,7 @@ public partial class MainWindow
                     // Раздел пройден: утка просит открыть следующую вкладку, пока всё остальное заблокировано.
                     _tourPhase = TourPhase.Switch;
                     _tourSwitchPane = nextCategory.Pane;
+                    _tourAskOpenTape = false;
                     _tourMascotPendingReaction = skipped ? TourMascotReaction.Sad : TourMascotReaction.Nod;
                     ShowTourStep(animate: true);
                 }
@@ -905,6 +958,7 @@ public partial class MainWindow
         _tourCategory = null;
         _tourCategoryStep = 0;
         _tourSwitchPane = null;
+        _tourAskOpenTape = false;
         _tourProgress.Clear();
         StopTourCheckTimer();
         TourMascotReturnToSidebar();
