@@ -42,11 +42,13 @@ public partial class MainWindow
     /// <summary>Показать окно по глобальной горячей клавише, даже если оно скрыто в трее.</summary>
     public void ShowFromExternal()
     {
+        var wasHidden = !IsVisible || WindowState == WindowState.Minimized;
+        var reduceMotion = _settingsStore.Current.ReduceMotion;
+        if (wasHidden) WindowReveal.Prepare(this, reduceMotion);
         Show();
         WindowState = WindowState.Normal;
         Activate();
-        var fade = new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromSeconds(0.16));
-        BeginAnimation(OpacityProperty, fade);
+        if (wasHidden) WindowReveal.Play(this, reduceMotion);
     }
 
     /// <summary>Открыть окно по горячей клавише или скрыть его, если оно уже открыто.</summary>

@@ -283,13 +283,13 @@ internal static class Program
             var icon = window.FindName("WhatsNewIcon") as System.Windows.Shapes.Path;
             var iconOk = icon?.Data != null &&
                          ReferenceEquals(icon.Data, Application.Current.FindResource("IconSparkles"));
-            var changelog = buttons.FirstOrDefault(b => ButtonLabel(b).Contains("changelog", StringComparison.Ordinal));
+            var changeLog = buttons.FirstOrDefault(b => ButtonLabel(b).Contains("Change Log", StringComparison.Ordinal));
             var gotIt = buttons.FirstOrDefault(b => ButtonLabel(b).Contains(Loc.T("Понятно"), StringComparison.Ordinal));
-            var gap = changelog != null && gotIt != null
+            var gap = changeLog != null && gotIt != null
                 ? gotIt.TranslatePoint(new Point(0, 0), root).X -
-                  (changelog.TranslatePoint(new Point(0, 0), root).X + changelog.ActualWidth)
+                  (changeLog.TranslatePoint(new Point(0, 0), root).X + changeLog.ActualWidth)
                 : -1;
-            var buttonsOk = changelog != null && gotIt != null && buttons.Count == 3 && gap >= 8 &&
+            var buttonsOk = changeLog != null && gotIt != null && buttons.Count == 3 && gap >= 8 &&
                             !labels.Any(l => l.Contains("История на GitHub", StringComparison.Ordinal)) &&
                             !labels.Any(l => l.Contains("GitHub", StringComparison.Ordinal));
             if (!iconOk || !buttonsOk)
@@ -298,7 +298,7 @@ internal static class Program
                 Console.WriteLine($"WHATSNEW FAIL [{lang} update={update}] icon={iconOk} buttons='{string.Join(" | ", labels)}' gap={gap:F1}");
             }
             Console.WriteLine($"WHATSNEW {lang} update={update} {size.Width}x{size.Height} checked={count} " +
-                              $"icon=sparkles changelog-gap={gap:F0} buttons=2");
+                              $"icon=sparkles change-log-gap={gap:F0} buttons=2");
             if (count < 8)
             {
                 Console.WriteLine($"WHATSNEW FAIL [{lang} update={update}] empty content");
@@ -1417,7 +1417,7 @@ internal static class Program
         var ok = links == 2 &&
                  bottomText.Contains("DuckTape", StringComparison.Ordinal) &&
                  bottomText.Contains(Loc.T("Что нового"), StringComparison.Ordinal) &&
-                 !bottomText.Contains("changelog", StringComparison.Ordinal) &&
+                 !bottomText.Contains("changelog", StringComparison.OrdinalIgnoreCase) &&
                  bottomText.Contains(SettingsStore.SettingsPath, StringComparison.Ordinal) &&
                  !bottomText.Contains(Loc.T("Как это работает"), StringComparison.Ordinal) &&
                  !bottomText.Contains(Loc.T("История на GitHub"), StringComparison.Ordinal);

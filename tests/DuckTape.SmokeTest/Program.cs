@@ -1353,6 +1353,11 @@ internal static class Program
             ReleaseNotes.OldestKnownVersion("0.4.0", "0.5.0", "0.5.0") == "0.4.0" &&
             ReleaseNotes.OldestKnownVersion(null, "", "") == null &&
             ReleaseNotes.OldestKnownVersion("bad", "", "") == null &&
+            ReleaseNotes.IsUpdate("0.4.0", "0.5.0") &&
+            !ReleaseNotes.IsUpdate("0.5.0", "0.5.0") &&
+            !ReleaseNotes.IsUpdate("0.6.0", "0.5.0") &&
+            !ReleaseNotes.IsUpdate(null, "0.5.0") &&
+            !ReleaseNotes.IsUpdate("bad", "0.5.0") &&
             ReleaseNotes.UpdatesSince(ReleaseNotes.OldestKnownVersion("0.5.0", "0.5.0", "0.4.0"), "0.5.0") is [ { Version: "0.5.0" } ],
             string.Join(", ", skipped.Select(n => n.Version)));
 

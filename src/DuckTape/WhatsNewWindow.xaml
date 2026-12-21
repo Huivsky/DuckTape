@@ -49,7 +49,7 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Button Grid.Column="0" Content="changelog" Style="{StaticResource GhostButton}" Click="OpenChangelog_Click" VerticalAlignment="Center" Margin="0,0,16,0" />
+                    <Button Grid.Column="0" Content="Change Log" Style="{StaticResource GhostButton}" Click="OpenChangelog_Click" VerticalAlignment="Center" Margin="0,0,16,0" />
                     <Button Grid.Column="2" Content="Понятно" Style="{StaticResource PrimaryButton}" Padding="22,8" Click="Close_Click" />
                 </Grid>
             </Border>

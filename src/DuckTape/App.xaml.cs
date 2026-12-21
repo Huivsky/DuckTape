@@ -199,6 +199,7 @@ public partial class App : Application
         // Чистая установка не показывает «Что нового».
         if (isCleanInstall) Store.Current.SeenVersion = AppVersion;
         var firstRunUpdate = newReleases.Count > 0 && ReleaseNotes.HasUnseen(Store.Current.SeenVersion, AppVersion);
+        var isUpdate = !isCleanInstall && ReleaseNotes.IsUpdate(previousVersion, AppVersion);
         Store.Current.LastRunVersion = AppVersion;
         Store.Save();
 
@@ -218,11 +219,16 @@ public partial class App : Application
             _tray?.ShowInfo(message);
         });
 
-        // Обновление показывает главное окно и «Что нового», даже если приложение запущено в трей:
-        // пользователь должен увидеть изменения новой версии.
-        var silentStart = (Store.Current.StartMinimized || options.Tray) && !firstRunUpdate;
+        // После обновления главное окно открывается в любом случае, даже если приложение запущено
+        // в трей; «Что нового» показывается один раз на версию, когда есть непросмотренные изменения.
+        var silentStart = (Store.Current.StartMinimized || options.Tray) && !isUpdate;
         if (!silentStart)
+        {
+            var reduceMotion = Store.Current.ReduceMotion;
+            WindowReveal.Prepare(window, reduceMotion);
             window.Show();
+            WindowReveal.Play(window, reduceMotion);
+        }
 
         if (firstRunUpdate)
             RunWhatsNew(window, newReleases, previousVersion!);

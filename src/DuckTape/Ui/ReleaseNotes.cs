@@ -111,6 +111,13 @@ public static class ReleaseNotes
         return oldest;
     }
 
+    /// <summary>Идёт ли обновление с более старой установленной версии на текущую.</summary>
+    public static bool IsUpdate(string? previousVersion, string currentVersion)
+    {
+        if (!TryParse(previousVersion, out _) || !TryParse(currentVersion, out _)) return false;
+        return CompareVersions(previousVersion, currentVersion) < 0;
+    }
+
     /// <summary>
     /// Версии новее установленной у пользователя и не новее текущей, от новых к старым.
     /// Пустая или неизвестная прошлая версия ничего не показывает: чистая установка без «Что нового».

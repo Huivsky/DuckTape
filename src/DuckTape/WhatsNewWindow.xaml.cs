@@ -34,6 +34,7 @@ public partial class WhatsNewWindow : Window
     private readonly IReadOnlyList<ReleaseNote> _notes;
     private readonly string _currentVersion;
     private readonly string? _previousVersion;
+    private readonly bool _reduceMotion;
 
     public WhatsNewWindow(IReadOnlyList<ReleaseNote> notes, string currentVersion, string? previousVersion = null)
     {
@@ -46,6 +47,9 @@ public partial class WhatsNewWindow : Window
         Closed += (_, _) => Loc.LanguageChanged -= OnLanguageChanged;
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
         BuildContent();
+        _reduceMotion = App.Store.Current.ReduceMotion;
+        WindowReveal.Prepare(this, _reduceMotion);
+        Loaded += (_, _) => WindowReveal.Play(this, _reduceMotion);
     }
 
     private void OnLanguageChanged()

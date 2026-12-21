@@ -320,12 +320,17 @@ public sealed class TrayIconHost : IDisposable
     private void ShowWindow()
     {
         var wasHidden = !_window.IsVisible;
+        var reduceMotion = _store.Current.ReduceMotion;
         if (wasHidden)
+        {
             CenterWindowOnCursorMonitor();
+            WindowReveal.Prepare(_window, reduceMotion);
+        }
 
         _window.Show();
         _window.WindowState = WindowState.Normal;
         _window.Activate();
+        if (wasHidden) WindowReveal.Play(_window, reduceMotion);
     }
 
     private void CenterWindowOnCursorMonitor()
