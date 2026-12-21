@@ -90,7 +90,8 @@ public partial class MainWindow
         _tourCategory = null;
         _tourCategoryStep = 0;
         StopTourCheckTimer();
-        ResetTourMascotAnimation();
+        if (_tourMascotPlacement != TourMascotPlacement.Sidebar) TourMascotReturnToSidebar();
+        ResetTourMascotState();
         _tourMascotPendingReaction = TourMascotReaction.Greet;
 
         TourLayer.Visibility = Visibility.Visible;
@@ -110,6 +111,7 @@ public partial class MainWindow
             scroll.ScrollChanged -= Tour_ScrollChanged;
             scroll.ScrollChanged += Tour_ScrollChanged;
         }
+        CaptureTourMascotCorner();
         ShowTourStep(animate: true);
     }
 
@@ -203,7 +205,7 @@ public partial class MainWindow
     private void WaitForNextCategory()
     {
         StopTourCheckTimer();
-        StopTourMascot();
+        TourMascotReturnToSidebar();
         _tourPhase = TourPhase.Waiting;
         _tourCategory = null;
         _tourCategoryStep = 0;
@@ -308,7 +310,7 @@ public partial class MainWindow
             ? Visibility.Visible
             : Visibility.Collapsed;
 
-        SetTourMascotMode();
+        SetTourCardMode();
         var pendingReaction = _tourMascotPendingReaction;
         _tourMascotPendingReaction = TourMascotReaction.None;
         if (pendingReaction != TourMascotReaction.None)
@@ -318,10 +320,10 @@ public partial class MainWindow
                 ? TourMascotReaction.Greet
                 : TourMascotReaction.Nod);
         if (animate) TourMascotSpeak(_tourPhase is TourPhase.Welcome or TourPhase.Done ? 0.8 : 0.6);
-        StartTourMascot();
 
         UpdateLayout();
         LayoutTour();
+        TourMascotStartCardFlight();
         FocusTourCard();
         if (animate) AnimateTourCallout();
     }
@@ -334,6 +336,7 @@ public partial class MainWindow
     {
         if (!TourBlocking) return;
         if (TourLayer.Visibility != Visibility.Visible) return;
+        SyncTourMascotCorner();
         var layerW = TourLayer.ActualWidth;
         var layerH = TourLayer.ActualHeight;
         if (layerW <= 0 || layerH <= 0) return;
@@ -507,6 +510,8 @@ public partial class MainWindow
         }
 
         var obstacles = target is null ? new List<Rect>() : CollectTourObstacles(target, hole);
+        var mascotCorner = TourMascotCornerRect();
+        if (!mascotCorner.IsEmpty) obstacles.Add(mascotCorner);
         double ObstacleOverlap(Rect r)
         {
             var area = 0d;
@@ -831,7 +836,7 @@ public partial class MainWindow
         _tourCategoryStep = 0;
         _tourProgress.Clear();
         StopTourCheckTimer();
-        StopTourMascot();
+        TourMascotReturnToSidebar();
         _tourMascotPendingReaction = TourMascotReaction.None;
         SizeChanged -= Tour_SizeChanged;
         PreviewKeyDown -= Tour_PreviewKeyDown;

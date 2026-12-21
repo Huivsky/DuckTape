@@ -351,19 +351,27 @@ internal static class Program
         var checkRow = (FrameworkElement)window.FindName("TourCheckRow");
         var navTape = (FrameworkElement)window.FindName("NavTape");
         var navApps = (FrameworkElement)window.FindName("NavApps");
-        var mascotFrame = window.FindName("TourMascotFrame") as FrameworkElement;
-        var mascotDuck = window.FindName("TourMascotDuck") as FrameworkElement;
-        var mascotWater = window.FindName("TourMascotWater") as FrameworkElement;
-        var mascotClip = window.FindName("TourMascotClip") as FrameworkElement;
+        var mascotCard = window.FindName("MascotCard") as Border;
+        var mascotScene = window.FindName("MascotScene") as Grid;
+        var mascotCanvas = window.FindName("MascotCanvas") as Canvas;
+        var mascotOverlay = window.FindName("MascotOverlay") as Canvas;
+        var mascotInfo = window.FindName("MascotInfoCard") as Border;
+        var mascotHost = window.FindName("TourMascotHost") as Grid;
+        var waterClip = window.FindName("WaterClip") as Canvas;
+        var water1 = window.FindName("WaterPath1") as System.Windows.Shapes.Path;
+        var water2 = window.FindName("WaterPath2") as System.Windows.Shapes.Path;
         var tail = window.FindName("TourCalloutTail") as FrameworkElement;
         var tailLayer = window.FindName("TourCalloutTailLayer") as Canvas;
-        var gaze = window.FindName("TourMascotGaze") as TranslateTransform;
-        var eyeBlink = window.FindName("TourMascotEyeBlink") as ScaleTransform;
-        var beakOpen = window.FindName("TourMascotBeakOpen") as RotateTransform;
-        var wingRotate = window.FindName("TourMascotWingRotate") as RotateTransform;
-        var crestRotate = window.FindName("TourMascotCrestRotate") as RotateTransform;
-        var waterShift = window.FindName("TourWaterShift") as TranslateTransform;
-        var waterShift2 = window.FindName("TourWaterShift2") as TranslateTransform;
+        var gaze = window.FindName("MascotGaze") as TranslateTransform;
+        var eyeBlink = window.FindName("MascotEyeBlink") as ScaleTransform;
+        var beakOpen = window.FindName("MascotBeakOpen") as RotateTransform;
+        var wingRotate = window.FindName("MascotWingRotate") as RotateTransform;
+        var crestRotate = window.FindName("MascotCrestRotate") as RotateTransform;
+        var waterShift = window.FindName("WaterShift") as TranslateTransform;
+        var waterShift2 = window.FindName("WaterShift2") as TranslateTransform;
+        if (window.FindName("TourMascotFrame") != null || window.FindName("TourMascotDuck") != null ||
+            window.FindName("TourMascotWater") != null)
+            Fail("tour still draws a separate mascot copy instead of the real one");
 
         bool IsAllowed(DependencyObject? node) => allowed.Invoke(window, new object?[] { node }) is true;
 
@@ -437,37 +445,70 @@ internal static class Program
             Console.WriteLine($"TOUR {lang} {size.Width}x{size.Height} {label} checked={count} " +
                               $"callout={callout.ActualWidth:F0}x{callout.ActualHeight:F0}");
             if (count < minTexts) Fail(label + " empty card");
-            if (mascotFrame == null || mascotDuck == null || mascotWater == null || mascotClip == null ||
+            if (mascotCard == null || mascotScene == null || mascotCanvas == null || mascotOverlay == null ||
+                mascotHost == null || waterClip == null || water1 == null || water2 == null ||
                 tail == null || tailLayer == null || gaze == null || eyeBlink == null || beakOpen == null ||
                 wingRotate == null || crestRotate == null || waterShift == null || waterShift2 == null)
             {
-                Fail(label + " tour mascot parts missing");
+                Fail(label + " real mascot parts missing");
                 return;
             }
-            if (mascotFrame.Visibility != Visibility.Visible || mascotDuck.Visibility != Visibility.Visible ||
-                mascotWater.Visibility != Visibility.Visible)
-                Fail(label + " mascot hidden");
-            var frameOnCard = mascotFrame.TranslatePoint(new Point(0, 0), callout);
-            if (frameOnCard.X < -0.5 || frameOnCard.Y < -0.5 ||
-                frameOnCard.X + mascotFrame.ActualWidth > callout.ActualWidth + 0.5 ||
-                frameOnCard.Y + mascotFrame.ActualHeight > callout.ActualHeight + 0.5)
-                Fail($"{label} mascot outside card: {frameOnCard.X:F1},{frameOnCard.Y:F1} " +
-                     $"{mascotFrame.ActualWidth:F1}x{mascotFrame.ActualHeight:F1}");
-            var largeMode = label is "welcome" or "done" or "replay-welcome";
-            if (largeMode != mascotFrame.ActualWidth >= 280)
-                Fail($"{label} wrong mascot mode: width={mascotFrame.ActualWidth:F1}");
-            if (largeMode && Math.Abs(mascotFrame.ActualHeight - 132) > 0.6)
-                Fail($"{label} big mascot height={mascotFrame.ActualHeight:F1}");
-            if (!largeMode && (Math.Abs(mascotFrame.ActualWidth - 76) > 0.6 || Math.Abs(mascotFrame.ActualHeight - 58) > 0.6))
-                Fail($"{label} compact mascot size={mascotFrame.ActualWidth:F1}x{mascotFrame.ActualHeight:F1}");
-            if (!mascotFrame.IsAncestorOf(mascotDuck) || mascotDuck.ActualWidth <= 0 || mascotDuck.ActualHeight <= 0)
-                Fail(label + " duck is missing in the mascot scene");
-            if (mascotClip.Clip is not RectangleGeometry { RadiusX: 9, RadiusY: 9 })
-                Fail(label + " mascot scene is not clipped to the rounded frame");
+            var largeMode = label is "welcome" or "replay-welcome";
+            var inCard = callout.IsAncestorOf(mascotCard);
+            if (largeMode)
+            {
+                if (!inCard || !mascotHost.IsAncestorOf(mascotCard) || mascotHost.Visibility != Visibility.Visible)
+                    Fail(label + " real mascot is not in the welcome card");
+                if (mascotInfo != null && mascotInfo.Visibility != Visibility.Collapsed)
+                    Fail(label + " status plate covers the water on the welcome card");
+            }
+            else
+            {
+                if (inCard || !ReferenceEquals(mascotCard.Parent, layer))
+                    Fail(label + " real mascot is not in its corner above the dim");
+                if (mascotInfo == null || mascotInfo.Visibility != Visibility.Visible)
+                    Fail(label + " corner mascot lost its status plate");
+                if (mascotCard.IsHitTestVisible)
+                    Fail(label + " corner mascot intercepts clicks during a step");
+                var mascotPos = mascotCard.TranslatePoint(new Point(0, 0), layer);
+                var mascotRect = new Rect(mascotPos.X, mascotPos.Y, mascotCard.ActualWidth, mascotCard.ActualHeight);
+                if (mascotRect.Left > 40 || mascotRect.Bottom < layer.ActualHeight - 80)
+                    Fail($"{label} mascot is not in the bottom-left corner: {mascotRect}");
+                var cardPos = calloutHost!.TranslatePoint(new Point(0, 0), layer);
+                var cardRect = new Rect(cardPos.X, cardPos.Y, calloutHost.ActualWidth, calloutHost.ActualHeight);
+                if (!Rect.Intersect(mascotRect, cardRect).IsEmpty)
+                    Fail($"{label} callout covers the corner mascot: mascot={mascotRect} card={cardRect}");
+            }
+            if (mascotScene.Height != 152)
+                Fail($"{label} real mascot scene height={mascotScene.Height:F1}");
+            if (mascotScene.Clip is not RectangleGeometry { RadiusX: 12 })
+                Fail(label + " real mascot scene is not clipped to the rounded frame");
+            if (mascotCanvas.Parent != mascotScene)
+                Fail(label + " duck canvas is not the real one from the corner");
+            var duckIndex = mascotScene.Children.IndexOf(mascotCanvas);
+            var waterIndex = mascotScene.Children.IndexOf(waterClip);
+            if (duckIndex < 0 || waterIndex < 0 || duckIndex > waterIndex)
+                Fail(label + " water is not drawn in front of the duck");
+            if (water1.Parent != waterClip || water2.Parent != waterClip)
+                Fail(label + " water waves are not in the clipped water layer");
+            if (Math.Abs(mascotCanvas.Margin.Left - 16) > 0.5 || Math.Abs(mascotCanvas.Margin.Top - 30) > 0.5)
+                Fail($"{label} duck canvas moved: {mascotCanvas.Margin}");
+            // Утка утоплена по пояс: тело (низ 66 в Canvas на 30) уходит ниже линии воды (81).
+            var waterLine = water1.Margin.Top + 6;
+            if (Math.Abs(waterLine - 81) > 1.0 || Math.Abs(water2.Margin.Top - 82) > 1.0)
+                Fail($"{label} water surface changed: {waterLine:F1} / {water2.Margin.Top:F1}");
+            if (30 + 66 <= waterLine + 4)
+                Fail($"{label} duck is not submerged as deep as the corner mascot");
+            if (water1.Height < 70 || water2.Height < 22)
+                Fail($"{label} water lacks depth: {water1.Height:F1} / {water2.Height:F1}");
+            if (water1.Width < mascotScene.ActualWidth || water2.Width < mascotScene.ActualWidth)
+                Fail($"{label} waves do not span the scene width");
+            if (!mascotOverlay.IsDescendantOf(mascotScene) || mascotOverlay.ActualWidth <= 0)
+                Fail(label + " bubbles and ripples are missing from the real scene");
             if (waterShift.X > 0.01 || waterShift2.X > 0.01)
                 Fail($"{label} water shifted the wrong way: {waterShift.X:F1},{waterShift2.X:F1}");
-            if (!IsAllowed(mascotDuck))
-                Fail(label + " mascot is not part of the allowed card");
+            if (largeMode && !IsAllowed(mascotCanvas))
+                Fail(label + " welcome mascot is not part of the allowed card");
             if (largeMode && tail.Visibility != Visibility.Collapsed)
                 Fail(label + " speech tail visible on a centered card");
         }
@@ -596,10 +637,14 @@ internal static class Program
                     }
                 }
             }
-            if (gaze != null)
+            if (gaze != null && mascotCard != null)
             {
-                var dx = (holeRect.X + holeRect.Width / 2) - (cardRect.X + cardRect.Width / 2);
-                var dy = (holeRect.Y + holeRect.Height / 2) - (cardRect.Y + cardRect.Height / 2);
+                // Взгляд настоящей утки из угла идёт к рамке относительно её собственного положения.
+                var duckPos = mascotCard.TranslatePoint(new Point(0, 0), layer);
+                var duckCx = duckPos.X + mascotCard.ActualWidth / 2;
+                var duckCy = duckPos.Y + mascotCard.ActualHeight / 2;
+                var dx = (holeRect.X + holeRect.Width / 2) - duckCx;
+                var dy = (holeRect.Y + holeRect.Height / 2) - duckCy;
                 if (dx > 120 && gaze.X <= 0.05) Fail($"{label} duck does not look right: {gaze.X:F2}");
                 if (dx < -120 && gaze.X >= -0.05) Fail($"{label} duck does not look left: {gaze.X:F2}");
                 if (dy > 120 && gaze.Y <= 0.05) Fail($"{label} duck does not look down: {gaze.Y:F2}");

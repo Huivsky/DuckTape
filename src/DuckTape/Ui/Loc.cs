@@ -605,7 +605,7 @@ public static class Loc
         ["Проверяем: цели становятся тише на две секунды."] = "Testing: targets get quieter for two seconds.",
         ["Готово: громкость вернулась."] = "Done: the volume is back.",
         ["Знакомство"] = "Welcome",
-        ["Пройдите короткое обучение по шагам: на каждом шаге выполните простое действие в интерфейсе. Шаги появятся на вкладках, которые вы откроете."] = "Take the short step-by-step tour: each step asks you to do one simple action in the interface. Steps appear on the tabs you open.",
+        ["Привет! Я утка DuckTape. Я живу в левом нижнем углу и слежу за музыкой: когда в голосовом чате начинают говорить, я приглушаю её, а после тишины возвращаю. Давайте я покажу, как всё устроено: на каждом шаге выполните простое действие, а шаги появятся на вкладках, которые вы откроете. Потом я вернусь в свой угол и продолжу следить."] = "Hi! I'm the DuckTape duck. I live in the bottom-left corner and keep an eye on the music: when someone starts talking in voice chat, I lower it, and after the silence I bring it back. Let me show you around: each step asks you to do one simple action, and the steps appear on the tabs you open. After that I'll go back to my corner and keep watching.",
         ["Включение"] = "Power",
         ["Нажмите на переключатель питания. Пока он включён, утка слушает голосовой чат и приглушает музыку; выключите — и музыка перестанет уступать голосу."] = "Click the power switch. While it is on, the duck listens to voice chat and lowers the music; turn it off and the music stops making room for voice.",
         ["Слева голос, справа музыка. Потяните ползунок DUCK LEVEL — он задаёт, насколько тихой станет музыка во время разговора."] = "Voice on the left, music on the right. Drag the DUCK LEVEL slider: it sets how quiet the music gets during a conversation.",
@@ -616,7 +616,7 @@ public static class Loc
         ["Нажмите «Проверить на пару секунд» — громкость целей опустится на две секунды, а затем вернётся. Так слышно, как работает приглушение."] = "Click “Test for a couple of seconds”: target volume drops for two seconds and then returns. This lets you hear how ducking works.",
         ["Справка"] = "Help",
         ["Нажмите на значок вопроса в заголовке настроек — откроется справка с пояснениями и схемами. Такой значок есть на каждой вкладке."] = "Click the question mark in the Settings header to open help with explanations and diagrams. Every tab has this icon.",
-        ["Настройки можно менять в любой момент. DuckTape живёт в трее: нажмите на утку, чтобы открыть окно."] = "You can change the settings at any time. DuckTape lives in the tray: click the duck to open the window.",
+        ["Готово! Теперь я возвращаюсь в свой угол и продолжаю следить за музыкой. Настройки можно менять в любой момент. DuckTape живёт в трее: нажмите на утку, чтобы открыть окно."] = "Done! Now I'm going back to my corner and will keep watching the music. You can change the settings at any time. DuckTape lives in the tray: click the duck to open the window.",
 
         // справка «Как это работает»
         ["Как это работает"] = "How it works",

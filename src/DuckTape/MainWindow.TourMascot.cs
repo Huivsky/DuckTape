@@ -19,14 +19,14 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Threading;
+using System.Windows.Media.Animation;
 
 namespace DuckTape;
 
 /// <summary>
-/// Утка-рассказчица в карточке обучения: на приветствии и в финале — большая сцена на воде,
-/// в шагах — маленький аквариум в шапке. Утка смотрит в сторону рамки, «говорит» клювом
-/// при смене реплики, машет крылом после выполненного действия и опускает хохолок на «Пропустить».
+/// Утка-рассказчица — это тот же маскот из левого нижнего угла, а не отдельная копия.
+/// На приветствии он переезжает в центр карточки обучения, затем аккуратно возвращается
+/// в угол и оттуда смотрит на шаг, кивает, говорит клювом и реагирует на действия.
 /// </summary>
 public partial class MainWindow
 {
@@ -40,298 +40,496 @@ public partial class MainWindow
         Nod
     }
 
-    private DispatcherTimer? _tourMascotTimer;
-    private readonly Random _tourMascotRandom = new();
-    private DateTime _tourMascotLastTickUtc = DateTime.UtcNow;
-    private bool _tourMascotReduceMotion;
-    private double _tourMascotTime;
-    private double _tourMascotNextBlinkAt = 2.0;
-    private double _tourMascotBlinkStart = -10;
-    private double _tourMascotSpeakStart = -10;
-    private double _tourMascotSpeakDuration = 0.6;
-    private TourMascotReaction _tourMascotReaction = TourMascotReaction.None;
-    private double _tourMascotReactionStart = double.NegativeInfinity;
-    private double _tourMascotReactionDuration = 0.75;
+    private enum TourMascotPlacement
+    {
+        Sidebar,
+        Card,
+        Corner
+    }
+
+    private TourMascotPlacement _tourMascotPlacement = TourMascotPlacement.Sidebar;
+    private Rect _tourMascotCorner;
+    private Size _tourMascotSize = new(179, 154);
+    private Border? _tourMascotPlaceholder;
+    private bool _tourMascotAnimating;
+    private bool _tourMascotCardFlightPending;
+    private bool _tourMascotAwake;
+    private double _tourSpeakStart = -10;
+    private double _tourSpeakUntil = -10;
+    private double _tourSpeakDuration = 0.8;
+    private double _tourShakeStart = -10;
+    private double _tourShakeDuration = 0.5;
+    private double _tourLookTargetX;
+    private double _tourLookTargetY;
+    private double _tourLookX;
+    private double _tourLookY;
     private TourMascotReaction _tourMascotPendingReaction = TourMascotReaction.None;
-    private double _tourMascotLookTargetX;
-    private double _tourMascotLookTargetY;
-    private double _tourMascotLookX;
-    private double _tourMascotLookY;
 
-    /// <summary>Готовит утку к новому показу обучения: сбрасывает реакцию и таймеры.</summary>
-    private void ResetTourMascotAnimation()
+    /// <summary>Сбрасывает речь, взгляд и реакции перед новым показом обучения.</summary>
+    private void ResetTourMascotState()
     {
-        _tourMascotTime = 0;
-        _tourMascotNextBlinkAt = 2.0 + _tourMascotRandom.NextDouble() * 1.2;
-        _tourMascotBlinkStart = -10;
-        _tourMascotSpeakStart = -10;
-        _tourMascotReaction = TourMascotReaction.None;
-        _tourMascotReactionStart = double.NegativeInfinity;
-        _tourMascotLookTargetX = 0;
-        _tourMascotLookTargetY = 0;
-        _tourMascotLookX = 0;
-        _tourMascotLookY = 0;
-    }
-
-    /// <summary>Приветствие и финал показывают большую сцену с уткой, шаги — компактную утку в шапке.</summary>
-    private void SetTourMascotMode()
-    {
-        if (TourMascotFrame == null || TourMascotColumn == null || TourTextColumn == null) return;
-        var large = _tourPhase is TourPhase.Welcome or TourPhase.Done;
-
-        TourMascotFrame.Width = large ? double.NaN : 76;
-        TourMascotFrame.Height = large ? 132 : 58;
-        TourMascotFrame.HorizontalAlignment = large ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
-        TourMascotFrame.VerticalAlignment = VerticalAlignment.Top;
-        TourMascotFrame.Margin = large ? new Thickness(0, 0, 0, 10) : new Thickness(0, 0, 12, 0);
-        Grid.SetRow(TourMascotFrame, 0);
-        Grid.SetColumn(TourMascotFrame, 0);
-        Grid.SetColumnSpan(TourMascotFrame, large ? 2 : 1);
-        Grid.SetRowSpan(TourMascotFrame, large ? 1 : 2);
-
-        TourMascotColumn.Width = large ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
-        TourTextColumn.Width = large ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
-
-        Grid.SetRow(TourCounter, large ? 1 : 0);
-        Grid.SetColumn(TourCounter, large ? 0 : 1);
-        Grid.SetColumnSpan(TourCounter, large ? 2 : 1);
-        Grid.SetRow(TourTitle, large ? 2 : 1);
-        Grid.SetColumn(TourTitle, large ? 0 : 1);
-        Grid.SetColumnSpan(TourTitle, large ? 2 : 1);
-        TourTitle.Margin = large ? new Thickness(0, 4, 0, 0) : new Thickness(0, 6, 0, 0);
-        TourClose.Margin = large ? new Thickness(0, 8, 8, 0) : new Thickness(0);
-
-        if (TourMascotLayoutScale != null)
-            TourMascotLayoutScale.ScaleX = TourMascotLayoutScale.ScaleY = large ? 1.2 : 0.64;
-        if (TourMascotDuck != null)
-            TourMascotDuck.Margin = large ? new Thickness(0, 20, 0, 0) : new Thickness(0, 4, 0, 0);
-        if (TourMascotWater != null)
-            TourMascotWater.Height = large ? 42 : 18;
-        UpdateTourMascotClip();
-    }
-
-    private void TourMascotFrame_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateTourMascotClip();
-
-    private void UpdateTourMascotClip()
-    {
-        if (TourMascotClip == null) return;
-        var w = TourMascotClip.ActualWidth;
-        var h = TourMascotClip.ActualHeight;
-        TourMascotClip.Clip = w > 0 && h > 0
-            ? new RectangleGeometry(new Rect(0, 0, w, h), 9, 9)
-            : null;
-    }
-
-    /// <summary>Запускает анимацию утки; при уменьшении движения оставляет статичную позу.</summary>
-    private void StartTourMascot()
-    {
-        if (TourMascotDuck == null) return;
-        _tourMascotReduceMotion = _settingsStore.Current.ReduceMotion;
-        if (_tourMascotReduceMotion)
+        _tourMascotPendingReaction = TourMascotReaction.None;
+        _tourMascotCardFlightPending = false;
+        _tourMascotAnimating = false;
+        _tourSpeakStart = -10;
+        _tourSpeakUntil = -10;
+        _tourShakeStart = -10;
+        _tourLookTargetX = 0;
+        _tourLookTargetY = 0;
+        _tourLookX = 0;
+        _tourLookY = 0;
+        _tourMascotAwake = false;
+        if (MascotGaze != null)
         {
-            _tourMascotTimer?.Stop();
-            UpdateTourMascotPose(0, snap: true);
+            MascotGaze.X = 0;
+            MascotGaze.Y = 0;
+        }
+    }
+
+    /// <summary>Запоминает место настоящего маскота в углу до того, как он переедет в карточку.</summary>
+    private void CaptureTourMascotCorner()
+    {
+        if (MascotCard == null || TourLayer == null) return;
+        if (_tourMascotPlacement != TourMascotPlacement.Sidebar) return;
+        if (MascotCard.ActualWidth > 1 && MascotCard.ActualHeight > 1)
+        {
+            _tourMascotSize = new Size(MascotCard.ActualWidth, MascotCard.ActualHeight);
+            var origin = MascotCard.TranslatePoint(new Point(0, 0), TourLayer);
+            _tourMascotCorner = new Rect(origin.X, origin.Y, _tourMascotSize.Width, _tourMascotSize.Height);
+        }
+    }
+
+    private Rect TourMascotCornerOrDefault()
+    {
+        if (!_tourMascotCorner.IsEmpty && _tourMascotCorner.Width > 1 && _tourMascotCorner.Height > 1)
+            return _tourMascotCorner;
+        var layerHeight = TourLayer != null && TourLayer.ActualHeight > 1 ? TourLayer.ActualHeight : 867;
+        return new Rect(12, Math.Max(12, layerHeight - 18 - _tourMascotSize.Height),
+            _tourMascotSize.Width, _tourMascotSize.Height);
+    }
+
+    /// <summary>Достаёт маскота из текущего родителя, оставляя в боковой панели невидимую заглушку её размера.</summary>
+    private void DetachTourMascot()
+    {
+        if (MascotCard?.Parent is not Panel panel) return;
+        if (ReferenceEquals(panel, MascotDock))
+        {
+            var index = MascotDock.Children.IndexOf(MascotCard);
+            var width = MascotCard.ActualWidth > 1 ? MascotCard.ActualWidth : _tourMascotSize.Width;
+            var height = MascotCard.ActualHeight > 1 ? MascotCard.ActualHeight : _tourMascotSize.Height;
+            _tourMascotPlaceholder = new Border
+            {
+                Width = width,
+                Height = height,
+                Background = Brushes.Transparent,
+                IsHitTestVisible = false
+            };
+            MascotDock.Children.Remove(MascotCard);
+            if (index < 0 || index > MascotDock.Children.Count) index = MascotDock.Children.Count;
+            MascotDock.Children.Insert(index, _tourMascotPlaceholder);
             return;
         }
-        if (_tourMascotTimer == null)
-        {
-            _tourMascotTimer = new DispatcherTimer(DispatcherPriority.Render)
-            {
-                Interval = TimeSpan.FromMilliseconds(33)
-            };
-            _tourMascotTimer.Tick += TourMascotTimer_Tick;
-        }
-        _tourMascotLastTickUtc = DateTime.UtcNow;
-        if (!_tourMascotTimer.IsEnabled) _tourMascotTimer.Start();
-        UpdateTourMascotPose(0, snap: true);
+        panel.Children.Remove(MascotCard);
     }
 
-    private void StopTourMascot()
+    /// <summary>Кладёт настоящего маскота в слой обучения в заданном прямоугольнике, поверх затемнения.</summary>
+    private void PlaceTourMascotInLayer(Rect target)
     {
-        _tourMascotTimer?.Stop();
+        if (MascotCard == null || TourLayer == null) return;
+        if (!TourLayer.Children.Contains(MascotCard)) TourLayer.Children.Add(MascotCard);
+        MascotCard.BeginAnimation(WidthProperty, null);
+        MascotCard.BeginAnimation(HeightProperty, null);
+        MascotCard.BeginAnimation(MarginProperty, null);
+        MascotCard.RenderTransform = Transform.Identity;
+        MascotCard.Width = target.Width;
+        MascotCard.Height = target.Height;
+        MascotCard.Margin = new Thickness(target.X, target.Y, 0, 0);
+        MascotCard.HorizontalAlignment = HorizontalAlignment.Left;
+        MascotCard.VerticalAlignment = VerticalAlignment.Top;
+        MascotCard.IsHitTestVisible = false;
+        Panel.SetZIndex(MascotCard, 1);
+        if (MascotInfoCard != null) MascotInfoCard.Visibility = Visibility.Visible;
+        _mascotHovered = false;
+    }
+
+    /// <summary>Приветствие: настоящий маскот переезжает в центр карточки обучения.</summary>
+    private void TourMascotShowInCard()
+    {
+        if (MascotCard == null || TourMascotHost == null) return;
+        TourMascotHost.Visibility = Visibility.Visible;
+        if (_tourMascotPlacement == TourMascotPlacement.Card) return;
+        if (_tourMascotPlacement == TourMascotPlacement.Sidebar) CaptureTourMascotCorner();
+
+        DetachTourMascot();
+        TourMascotHost.Children.Clear();
+        TourMascotHost.Children.Add(MascotCard);
+        MascotCard.BeginAnimation(WidthProperty, null);
+        MascotCard.BeginAnimation(HeightProperty, null);
+        MascotCard.BeginAnimation(MarginProperty, null);
+        MascotCard.RenderTransform = Transform.Identity;
+        MascotCard.Width = _tourMascotSize.Width;
+        MascotCard.Height = _tourMascotSize.Height;
+        MascotCard.Margin = new Thickness(0);
+        MascotCard.HorizontalAlignment = HorizontalAlignment.Center;
+        MascotCard.VerticalAlignment = VerticalAlignment.Top;
+        MascotCard.IsHitTestVisible = true;
+        Panel.SetZIndex(MascotCard, 0);
+        if (MascotInfoCard != null) MascotInfoCard.Visibility = Visibility.Collapsed;
+        _mascotHovered = false;
+        _tourMascotPlacement = TourMascotPlacement.Card;
+        _tourMascotAwake = true;
+        ClearMascotOverlay();
+        _tourMascotCardFlightPending = true;
+    }
+
+    /// <summary>Плавно выводит утку из угла в центр карточки; без движения — оставляет сразу на месте.</summary>
+    private void TourMascotStartCardFlight()
+    {
+        if (!_tourMascotCardFlightPending) return;
+        _tourMascotCardFlightPending = false;
+        if (MascotCard == null || _tourMascotPlacement != TourMascotPlacement.Card) return;
+        if (!IsLoaded || _mascotReduceMotion) return;
+
+        var corner = TourMascotCornerOrDefault();
+        var slot = MascotCard.TranslatePoint(new Point(0, 0), TourLayer);
+        var dx = corner.X - slot.X;
+        var dy = corner.Y - slot.Y;
+        if (Math.Abs(dx) < 2 && Math.Abs(dy) < 2) return;
+
+        var translate = new TranslateTransform(dx, dy);
+        MascotCard.RenderTransform = translate;
+        var duration = TimeSpan.FromMilliseconds(560);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
+        var moveX = new DoubleAnimation(dx, 0, duration) { EasingFunction = ease };
+        var moveY = new DoubleAnimation(dy, 0, duration) { EasingFunction = ease };
+        moveX.Completed += (_, _) =>
+        {
+            if (MascotCard != null && _tourMascotPlacement == TourMascotPlacement.Card)
+                MascotCard.RenderTransform = Transform.Identity;
+        };
+        translate.BeginAnimation(TranslateTransform.XProperty, moveX);
+        translate.BeginAnimation(TranslateTransform.YProperty, moveY);
+    }
+
+    /// <summary>Утка возвращается в угол и оттуда следит за шагами; при желании — плавно.</summary>
+    private void TourMascotShowInCorner(bool animate)
+    {
+        if (MascotCard == null || TourLayer == null) return;
+        if (_tourMascotPlacement == TourMascotPlacement.Corner)
+        {
+            if (TourMascotHost != null) TourMascotHost.Visibility = Visibility.Collapsed;
+            SyncTourMascotCorner();
+            return;
+        }
+        if (_tourMascotPlacement == TourMascotPlacement.Sidebar) CaptureTourMascotCorner();
+        var target = TourMascotCornerOrDefault();
+
+        if (_tourMascotPlacement == TourMascotPlacement.Card && animate && IsLoaded && !_mascotReduceMotion)
+        {
+            TourMascotFlyToCorner(target);
+            return;
+        }
+
+        DetachTourMascot();
+        PlaceTourMascotInLayer(target);
+        if (TourMascotHost != null)
+        {
+            TourMascotHost.Children.Clear();
+            TourMascotHost.Visibility = Visibility.Collapsed;
+        }
+        _mascotHovered = false;
+        _tourMascotPlacement = TourMascotPlacement.Corner;
+        _tourMascotAwake = true;
+        _tourMascotCardFlightPending = false;
+        ClearMascotOverlay();
+    }
+
+    /// <summary>Карточка с уткой уезжает из центра обучения в свой угол между приветствием и шагами.</summary>
+    private void TourMascotFlyToCorner(Rect target)
+    {
+        if (MascotCard == null || TourLayer == null) return;
+        var start = MascotCard.TranslatePoint(new Point(0, 0), TourLayer);
+        DetachTourMascot();
+        if (TourMascotHost != null)
+        {
+            TourMascotHost.Children.Clear();
+            TourMascotHost.Visibility = Visibility.Collapsed;
+        }
+        PlaceTourMascotInLayer(target);
+        _mascotHovered = false;
+        _tourMascotPlacement = TourMascotPlacement.Corner;
+        _tourMascotAwake = true;
+        ClearMascotOverlay();
+
+        var dx = start.X - target.X;
+        var dy = start.Y - target.Y;
+        if (Math.Abs(dx) < 2 && Math.Abs(dy) < 2)
+        {
+            if (MascotInfoCard != null) MascotInfoCard.Visibility = Visibility.Visible;
+            return;
+        }
+
+        _tourMascotAnimating = true;
+        if (MascotInfoCard != null) MascotInfoCard.Visibility = Visibility.Collapsed;
+        var translate = new TranslateTransform(dx, dy);
+        MascotCard.RenderTransform = translate;
+        var duration = TimeSpan.FromMilliseconds(560);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
+        var moveX = new DoubleAnimation(dx, 0, duration) { EasingFunction = ease };
+        var moveY = new DoubleAnimation(dy, 0, duration) { EasingFunction = ease };
+        moveX.Completed += (_, _) => FinishTourMascotCornerFlight();
+        translate.BeginAnimation(TranslateTransform.XProperty, moveX);
+        translate.BeginAnimation(TranslateTransform.YProperty, moveY);
+    }
+
+    private void FinishTourMascotCornerFlight()
+    {
+        if (MascotCard == null || _tourMascotPlacement != TourMascotPlacement.Corner) return;
+        MascotCard.RenderTransform = Transform.Identity;
+        MascotCard.BeginAnimation(WidthProperty, null);
+        MascotCard.BeginAnimation(HeightProperty, null);
+        MascotCard.BeginAnimation(MarginProperty, null);
+        if (MascotInfoCard != null) MascotInfoCard.Visibility = Visibility.Visible;
+        _tourMascotAnimating = false;
+    }
+
+    /// <summary>Возвращает маскота на его обычное место в боковой панели.</summary>
+    private void TourMascotReturnToSidebar()
+    {
+        if (MascotCard == null) return;
+        _tourMascotCardFlightPending = false;
+        _tourMascotAnimating = false;
+        MascotCard.BeginAnimation(WidthProperty, null);
+        MascotCard.BeginAnimation(HeightProperty, null);
+        MascotCard.BeginAnimation(MarginProperty, null);
+        MascotCard.RenderTransform = Transform.Identity;
+
+        var index = -1;
+        if (MascotDock != null && _tourMascotPlaceholder != null)
+        {
+            index = MascotDock.Children.IndexOf(_tourMascotPlaceholder);
+            if (index >= 0) MascotDock.Children.RemoveAt(index);
+            else index = -1;
+            _tourMascotPlaceholder = null;
+        }
+        DetachTourMascot();
+        if (MascotDock != null && !MascotDock.Children.Contains(MascotCard))
+        {
+            if (index < 0 || index > MascotDock.Children.Count) index = MascotDock.Children.Count;
+            MascotDock.Children.Insert(index, MascotCard);
+        }
+        MascotCard.Width = double.NaN;
+        MascotCard.Height = double.NaN;
+        MascotCard.Margin = new Thickness(0);
+        MascotCard.HorizontalAlignment = HorizontalAlignment.Stretch;
+        MascotCard.VerticalAlignment = VerticalAlignment.Stretch;
+        MascotCard.IsHitTestVisible = true;
+        Panel.SetZIndex(MascotCard, 0);
+        if (MascotInfoCard != null) MascotInfoCard.Visibility = Visibility.Visible;
+        if (TourMascotHost != null)
+        {
+            TourMascotHost.Children.Clear();
+            TourMascotHost.Visibility = Visibility.Collapsed;
+        }
+        _mascotHovered = false;
+        _tourMascotPlacement = TourMascotPlacement.Sidebar;
+        _tourMascotAwake = false;
+        _tourSpeakStart = -10;
+        _tourSpeakUntil = -10;
+        _tourShakeStart = -10;
+        _tourLookTargetX = 0;
+        _tourLookTargetY = 0;
+        _tourLookX = 0;
+        _tourLookY = 0;
+        if (MascotGaze != null)
+        {
+            MascotGaze.X = 0;
+            MascotGaze.Y = 0;
+        }
+        ClearMascotOverlay();
+    }
+
+    /// <summary>При изменении размера окна держит утку в углу на месте её заглушки в боковой панели.</summary>
+    private void SyncTourMascotCorner()
+    {
+        if (_tourMascotAnimating) return;
+        if (_tourMascotPlacement != TourMascotPlacement.Corner || MascotCard?.Parent != TourLayer) return;
+        Rect rect;
+        if (_tourMascotPlaceholder?.Parent != null && _tourMascotPlaceholder.ActualWidth > 1 &&
+            _tourMascotPlaceholder.ActualHeight > 1)
+        {
+            var p = _tourMascotPlaceholder.TranslatePoint(new Point(0, 0), TourLayer);
+            rect = new Rect(p.X, p.Y, _tourMascotPlaceholder.ActualWidth, _tourMascotPlaceholder.ActualHeight);
+            _tourMascotCorner = rect;
+        }
+        else
+        {
+            rect = TourMascotCornerOrDefault();
+        }
+        if (Math.Abs(MascotCard.Margin.Left - rect.X) < 0.01 &&
+            Math.Abs(MascotCard.Margin.Top - rect.Y) < 0.01 &&
+            Math.Abs(MascotCard.Width - rect.Width) < 0.01 &&
+            Math.Abs(MascotCard.Height - rect.Height) < 0.01) return;
+        MascotCard.BeginAnimation(WidthProperty, null);
+        MascotCard.BeginAnimation(HeightProperty, null);
+        MascotCard.BeginAnimation(MarginProperty, null);
+        MascotCard.Width = rect.Width;
+        MascotCard.Height = rect.Height;
+        MascotCard.Margin = new Thickness(rect.X, rect.Y, 0, 0);
+    }
+
+    private void SetTourCardMode()
+    {
+        var large = _tourPhase == TourPhase.Welcome;
+        if (large) TourMascotShowInCard();
+        else TourMascotShowInCorner(animate: _tourMascotPlacement == TourMascotPlacement.Card);
+        Grid.SetRow(TourCounter, large ? 1 : 0);
+        Grid.SetRow(TourTitle, large ? 2 : 1);
+        TourClose.Margin = large ? new Thickness(0, 6, 6, 0) : new Thickness(0);
+        TourTitle.Margin = large ? new Thickness(0, 4, 0, 0) : new Thickness(0, 6, 0, 0);
     }
 
     /// <summary>Настройка «Уменьшить движение» поменялась прямо во время обучения.</summary>
     private void OnTourMascotSettingsChanged()
     {
-        if (!_tourOpen || TourLayer.Visibility != Visibility.Visible) return;
-        var reduce = _settingsStore.Current.ReduceMotion;
-        if (reduce == _tourMascotReduceMotion) return;
-        _tourMascotReduceMotion = reduce;
-        if (reduce)
+        if (!_tourOpen) return;
+        if (_settingsStore.Current.ReduceMotion)
         {
-            _tourMascotTimer?.Stop();
-            UpdateTourMascotPose(0, snap: true);
-            return;
+            _tourMascotCardFlightPending = false;
+            _tourMascotAnimating = false;
+            if (MascotCard != null) MascotCard.RenderTransform = Transform.Identity;
+            _tourSpeakStart = -10;
+            _tourSpeakUntil = -10;
+            _tourShakeStart = -10;
+            _tourLookTargetX = 0;
+            _tourLookTargetY = 0;
+            _tourLookX = 0;
+            _tourLookY = 0;
+            if (MascotGaze != null)
+            {
+                MascotGaze.X = 0;
+                MascotGaze.Y = 0;
+            }
         }
-        StartTourMascot();
-    }
-
-    private void TourMascotTimer_Tick(object? sender, EventArgs e)
-    {
-        if (!_tourOpen || !TourBlocking || TourLayer.Visibility != Visibility.Visible || _tourMascotReduceMotion) return;
-        var now = DateTime.UtcNow;
-        var dt = (now - _tourMascotLastTickUtc).TotalSeconds;
-        _tourMascotLastTickUtc = now;
-        if (dt <= 0) return;
-        if (!IsVisible || WindowState == WindowState.Minimized) return;
-        if (dt > 0.12) dt = 0.12;
-        _tourMascotTime += dt;
-        if (_tourMascotTime >= _tourMascotNextBlinkAt)
-        {
-            _tourMascotBlinkStart = _tourMascotTime;
-            _tourMascotNextBlinkAt = _tourMascotTime + 2.4 + _tourMascotRandom.NextDouble() * 2.8;
-        }
-        UpdateTourMascotPose(dt, snap: false);
+        if (MascotInfoCard != null && _tourMascotPlacement == TourMascotPlacement.Corner)
+            MascotInfoCard.Visibility = Visibility.Visible;
     }
 
     /// <summary>Короткая реакция утки на событие шага.</summary>
     private void TourMascotReact(TourMascotReaction reaction)
     {
-        if (reaction == TourMascotReaction.None || TourMascotDuck == null) return;
-        if (_tourMascotReduceMotion || _settingsStore.Current.ReduceMotion) return;
-        _tourMascotReaction = reaction;
-        _tourMascotReactionStart = _tourMascotTime;
-        _tourMascotReactionDuration = reaction switch
+        if (reaction == TourMascotReaction.None || MascotCard == null) return;
+        if (!_mascotInitialized || _mascotReduceMotion) return;
+        switch (reaction)
         {
-            TourMascotReaction.Greet => 0.9,
-            TourMascotReaction.Happy => 0.8,
-            TourMascotReaction.Sad => 0.7,
-            TourMascotReaction.Shake => 0.45,
-            TourMascotReaction.Nod => 0.4,
-            _ => 0.4
-        };
+            case TourMascotReaction.Greet:
+                TourMascotGreet();
+                break;
+            case TourMascotReaction.Happy:
+                _mascotPulseSpring.Kick(1.3);
+                _mascotLiftSpring.Kick(80);
+                _mascotWingSpring.Kick(180);
+                _mascotCrestSpring.Kick(190);
+                _mascotHeadSpring.Kick(-25);
+                TourMascotSpeak(0.6);
+                TriggerBlink(false);
+                SpawnBubblesAroundDuck(4);
+                break;
+            case TourMascotReaction.Sad:
+                _mascotCrestSpring.Kick(-95);
+                _mascotHeadSpring.Kick(-60);
+                _mascotLeanSpring.Kick(-40);
+                _mascotLiftSpring.Kick(-12);
+                break;
+            case TourMascotReaction.Shake:
+                _tourShakeStart = _mascotTime;
+                _tourShakeDuration = 0.5;
+                _mascotCrestSpring.Kick(-55);
+                _mascotHeadSpring.Kick(-30);
+                break;
+            case TourMascotReaction.Nod:
+                _mascotHeadSpring.Kick(75);
+                _mascotCrestSpring.Kick(45);
+                TourMascotSpeak(0.35);
+                break;
+        }
     }
 
-    /// <summary>Утка открывает клюв, будто произносит новую реплику.</summary>
-    private void TourMascotSpeak(double duration = 0.6)
+    private void TourMascotGreet()
     {
-        if (TourMascotDuck == null) return;
-        if (_tourMascotReduceMotion || _settingsStore.Current.ReduceMotion) return;
-        _tourMascotSpeakStart = _tourMascotTime;
-        _tourMascotSpeakDuration = duration;
+        if (!_mascotInitialized || _mascotReduceMotion) return;
+        _mascotPulseSpring.Kick(0.9);
+        _mascotLiftSpring.Kick(60);
+        _mascotWingSpring.Kick(150);
+        _mascotCrestSpring.Kick(170);
+        _mascotHeadSpring.Kick(35);
+        _mascotLeanSpring.Kick(30);
+        TourMascotSpeak(1.2);
+        TriggerBlink(false);
+        SpawnBubblesAroundDuck(3);
     }
 
-    /// <summary>Направляет взгляд утки к рамке: аргументы — куда смотрит карточка относительно выреза.</summary>
+    /// <summary>Утка открывает клюв, будто произносит реплику шага.</summary>
+    private void TourMascotSpeak(double duration = 0.7)
+    {
+        if (!_mascotInitialized || _mascotReduceMotion) return;
+        _tourSpeakStart = _mascotTime;
+        _tourSpeakDuration = Math.Max(0.2, duration);
+        _tourSpeakUntil = _mascotTime + _tourSpeakDuration;
+    }
+
+    /// <summary>Направляет взгляд настоящего маскота к янтарной рамке шага.</summary>
     private void SetTourMascotLook(Rect hole, Point spot, Size card)
     {
-        if (hole.IsEmpty)
+        if (!_tourMascotAwake || MascotScene == null || TourLayer == null)
         {
-            _tourMascotLookTargetX = 0;
-            _tourMascotLookTargetY = 0;
+            _tourLookTargetX = 0;
+            _tourLookTargetY = 0;
+            return;
+        }
+
+        if (hole.IsEmpty || hole.Width < 4 || hole.Height < 4)
+        {
+            _tourLookTargetX = 0;
+            _tourLookTargetY = 0;
         }
         else
         {
-            var cardCx = spot.X + card.Width / 2;
-            var cardCy = spot.Y + card.Height / 2;
-            _tourMascotLookTargetX = Math.Clamp((hole.Left + hole.Width / 2 - cardCx) / 320, -1, 1);
-            _tourMascotLookTargetY = Math.Clamp((hole.Top + hole.Height / 2 - cardCy) / 280, -1, 1);
+            var center = new Point(hole.Left + hole.Width / 2, hole.Top + hole.Height / 2);
+            Point local;
+            try
+            {
+                local = TourLayer.TranslatePoint(center, MascotScene);
+            }
+            catch
+            {
+                local = center;
+            }
+            var eyeX = MascotCanvasInsetX + MascotEyeCanvasX;
+            var eyeY = MascotEyeCanvasY;
+            _tourLookTargetX = Math.Clamp((local.X - eyeX) / 210, -1, 1);
+            _tourLookTargetY = Math.Clamp((local.Y - eyeY) / 170, -1, 1);
         }
-        UpdateTourMascotPose(0, snap: true);
+
+        // Для тестов и первого кадра взгляд применяется сразу, дальше его плавно ведёт таймер маскота.
+        _tourLookX = _tourLookTargetX;
+        _tourLookY = _tourLookTargetY;
+        _mascotGazeX = Math.Clamp(_tourLookX * 2.6, -3.2, 3.2);
+        _mascotGazeY = Math.Clamp(_tourLookY * 1.8, -2.2, 2.4);
+        if (MascotGaze != null)
+        {
+            MascotGaze.X = _mascotGazeX;
+            MascotGaze.Y = _mascotGazeY;
+        }
     }
 
-    private static double TourMascotEnvelope(double age, double duration) =>
-        age >= 0 && age < duration && duration > 0 ? Math.Sin(Math.PI * age / duration) : 0;
-
-    /// <summary>Считает и применяет позу утки: покой, взгляд, речь, реакция и волны.</summary>
-    private void UpdateTourMascotPose(double dt, bool snap)
+    /// <summary>Прямоугольник маскота в углу, чтобы карточка шага его не перекрывала.</summary>
+    private Rect TourMascotCornerRect()
     {
-        if (TourMascotDuck == null || TourMascotHeadTilt == null || TourMascotGaze == null) return;
-        var reduce = _tourMascotReduceMotion;
-        var lookEase = snap ? 1 : 1 - Math.Exp(-dt * 8);
-        _tourMascotLookX += (_tourMascotLookTargetX - _tourMascotLookX) * lookEase;
-        _tourMascotLookY += (_tourMascotLookTargetY - _tourMascotLookY) * lookEase;
-        var lookX = Math.Clamp(_tourMascotLookX, -1, 1);
-        var lookY = Math.Clamp(_tourMascotLookY, -1, 1);
-
-        var t = reduce ? 0 : _tourMascotTime;
-        var sway = reduce ? 0 : Math.Sin(t * 1.5) * 1.5 + Math.Sin(t * 0.7) * 0.4;
-        var breath = reduce ? 0 : Math.Sin(t * 2.2);
-
-        double hop = 0, wingExtra = 0, crestExtra = 0, headExtra = 0, beakExtra = 0, tiltExtra = 0, blushExtra = 0;
-        var blinkMood = 1.0;
-        var reactionEnv = 0.0;
-        if (!reduce && _tourMascotReaction != TourMascotReaction.None)
-        {
-            var age = t - _tourMascotReactionStart;
-            if (age >= 0 && age < _tourMascotReactionDuration)
-            {
-                var u = age / _tourMascotReactionDuration;
-                reactionEnv = Math.Sin(Math.PI * u);
-                switch (_tourMascotReaction)
-                {
-                    case TourMascotReaction.Greet:
-                    case TourMascotReaction.Happy:
-                        hop = -10 * reactionEnv;
-                        wingExtra = (_tourMascotReaction == TourMascotReaction.Happy ? 34 : 24) * reactionEnv
-                                    + 8 * reactionEnv * Math.Sin(u * Math.PI * 3);
-                        crestExtra = 14 * reactionEnv;
-                        headExtra = -5 * reactionEnv;
-                        beakExtra = 6 * reactionEnv;
-                        blushExtra = 0.16 * reactionEnv;
-                        break;
-                    case TourMascotReaction.Sad:
-                        crestExtra = -16 * reactionEnv;
-                        headExtra = 9 * reactionEnv;
-                        wingExtra = -7 * reactionEnv;
-                        hop = 1.5 * reactionEnv;
-                        blinkMood = 1 - 0.22 * reactionEnv;
-                        break;
-                    case TourMascotReaction.Shake:
-                        headExtra = Math.Sin(u * Math.PI * 4) * 9 * (1 - u * 0.5);
-                        tiltExtra = Math.Sin(u * Math.PI * 4) * 2.5 * (1 - u * 0.5);
-                        break;
-                    case TourMascotReaction.Nod:
-                        headExtra = 10 * reactionEnv;
-                        hop = 1.0 * reactionEnv;
-                        break;
-                }
-            }
-        }
-
-        var speakOpen = 0.0;
-        if (!reduce)
-        {
-            var age = t - _tourMascotSpeakStart;
-            if (age >= 0 && age < _tourMascotSpeakDuration)
-            {
-                var env = TourMascotEnvelope(age, _tourMascotSpeakDuration);
-                speakOpen = env * (4.5 + 3.5 * Math.Abs(Math.Sin(age * 21)));
-            }
-        }
-
-        var blink = 1.0;
-        if (!reduce)
-        {
-            var age = t - _tourMascotBlinkStart;
-            if (age > 0 && age < 0.15)
-                blink = 1 - 0.9 * Math.Pow(Math.Sin(Math.PI * age / 0.15), 0.65);
-        }
-        var eyeScale = Math.Clamp(blinkMood * blink, 0.06, 1.1);
-        TourMascotEyeBlink.ScaleX = 1;
-        TourMascotEyeBlink.ScaleY = eyeScale;
-        TourMascotEyeGlint.Opacity = Math.Clamp((eyeScale - 0.35) / 0.45, 0, 1);
-
-        var headTilt = sway * 0.9 + lookX * 5.2 + headExtra + (reduce ? 0 : Math.Sin(t * 2.6) * 1.2);
-        TourMascotHeadTilt.Angle = Math.Clamp(headTilt, -11, 11);
-        TourMascotHeadMove.X = lookX * 1.4;
-        TourMascotHeadMove.Y = lookY * 0.9 + headExtra * 0.12;
-        TourMascotGaze.X = Math.Clamp(lookX * 2.4, -2.8, 2.8);
-        TourMascotGaze.Y = Math.Clamp(lookY * 1.7, -2.0, 2.2);
-
-        var beakOpen = Math.Clamp(2 + speakOpen + beakExtra, 0, 24);
-        TourMascotBeakOpen.Angle = beakOpen;
-        TourMascotBeakUpperOpen.Angle = -Math.Clamp(beakOpen * 0.6, 0, 16);
-
-        TourMascotSquash.ScaleX = 1 - 0.012 * breath + 0.01 * reactionEnv;
-        TourMascotSquash.ScaleY = 1 + 0.022 * breath - 0.012 * reactionEnv;
-        TourMascotTilt.Angle = Math.Clamp(sway + tiltExtra, -7, 7);
-        TourMascotLift.X = 0;
-        TourMascotLift.Y = (reduce ? 0 : -0.8 - 0.8 * Math.Sin(t * 1.8)) + hop;
-        TourMascotWingRotate.Angle = Math.Clamp((reduce ? 0 : Math.Sin(t * 2.4) * 3) + wingExtra, -12, 36);
-        TourMascotCrestRotate.Angle = Math.Clamp((reduce ? 0 : Math.Sin(t * 2.8 + 0.8) * 2.2) + crestExtra, -18, 18);
-        TourMascotBlush.Opacity = Math.Clamp(0.34 + blushExtra + (reduce ? 0 : 0.03 * Math.Sin(t * 4)), 0, 0.75);
-        TourWaterShift.X = reduce ? 0 : -((t * 12.5) % 40);
-        TourWaterShift2.X = reduce ? 0 : -((t * (32.0 / 2.4)) % 32);
+        if (_tourMascotPlacement != TourMascotPlacement.Corner || _tourMascotCorner.IsEmpty)
+            return Rect.Empty;
+        var rect = _tourMascotCorner;
+        rect.Inflate(TourCalloutObstacleGap, TourCalloutObstacleGap);
+        return rect;
     }
 }

@@ -904,6 +904,17 @@ public partial class MainWindow
                 break;
         }
 
+        if (_tourMascotAwake)
+        {
+            // Обучение ведёт настоящая утка: взгляд идёт к янтарной рамке, а не за курсором.
+            var lookEase = 1 - Math.Exp(-dt * 7);
+            _tourLookX += (_tourLookTargetX - _tourLookX) * lookEase;
+            _tourLookY += (_tourLookTargetY - _tourLookY) * lookEase;
+            gazeTargetX = _tourLookX * 2.6;
+            gazeTargetY = _tourLookY * 1.8;
+            headTiltExtra += _tourLookX * 1.8;
+        }
+
         double microGazeX = 0, microGazeY = 0, microHeadTilt = 0, microHeadMoveX = 0, microHeadMoveY = 0;
         double microCrest = 0, microBeak = 0, microYawn = 0, microEyeSquint = 1, microHeadPose = 0;
         double microStretch = 0;
@@ -986,6 +997,13 @@ public partial class MainWindow
         var clickAge = _mascotTime - (_mascotClickBeakUntil - 0.32);
         if (clickAge >= 0 && clickAge < 0.32) clickBeak = Math.Sin(Math.PI * clickAge / 0.32) * 8;
         var beakOpen = Math.Clamp(_mascotBeakBaseCurrent + voiceBeak + beakFlutter + microBeak + clickBeak, 0, 26);
+        if (_tourMascotAwake && _mascotTime >= _tourSpeakStart && _mascotTime < _tourSpeakUntil)
+        {
+            // Реплика обучения: клюв открывается и подрагивает, пока утка «говорит».
+            var speakU = Math.Clamp((_mascotTime - _tourSpeakStart) / Math.Max(0.2, _tourSpeakDuration), 0, 1);
+            var speakFlap = 6 + 5 * Math.Sin(_mascotTime * 17);
+            beakOpen = Math.Clamp(beakOpen + Math.Sin(Math.PI * speakU) * speakFlap, 0, 26);
+        }
         var yawnOpen = Math.Clamp(microYawn, 0, 20);
         MascotBeakOpen.Angle = beakOpen;
         MascotBeakYawn.Angle = yawnOpen;
@@ -1021,7 +1039,15 @@ public partial class MainWindow
 
         var sway = Math.Sin(_mascotTime * (mood == MascotMood.Sleeping ? 1.1 : 1.6)) * (mood == MascotMood.Sleeping ? 1.0 : 1.8)
                    + Math.Sin(_mascotTime * 0.73) * 0.5;
-        MascotTilt.Angle = Math.Clamp(sway + _mascotStageTilt - _mascotTabKick * _mascotTabDirection * 1.5, -11, 11);
+        var tourShake = 0.0;
+        var shakeAge = _mascotTime - _tourShakeStart;
+        if (_tourMascotAwake && shakeAge >= 0 && shakeAge < _tourShakeDuration)
+        {
+            // Клик мимо разрешённой области: утка качает головой, показывая, что так нельзя.
+            var shakeU = shakeAge / Math.Max(0.1, _tourShakeDuration);
+            tourShake = Math.Sin(shakeU * Math.PI * 6) * 4.5 * (1 - shakeU);
+        }
+        MascotTilt.Angle = Math.Clamp(sway + _mascotStageTilt + tourShake - _mascotTabKick * _mascotTabDirection * 1.5, -11, 11);
         MascotBodyLean.AngleX = Math.Clamp(_mascotLeanBaseCurrent + _mascotLeanSpring.Value * 0.4 + _mascotTabKick * _mascotTabDirection * 1.5, -5.5, 5.5);
         MascotBodyLean.AngleY = 0;
 
