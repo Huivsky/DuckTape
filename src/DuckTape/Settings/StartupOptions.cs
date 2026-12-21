@@ -84,7 +84,7 @@ public sealed record StartupOptions(bool Exit, bool Tray, string? Language, stri
         return lang is "ru" or "en" ? lang : null;
     }
 
-    /// <summary>Версия из установщика должна быть короткой строкой вида 0.4.0.</summary>
+    /// <summary>Версия из установщика должна быть короткой строкой вида 0.5.0.</summary>
     private static string? NormalizeVersion(string? value)
     {
         var version = (value ?? "").Trim();

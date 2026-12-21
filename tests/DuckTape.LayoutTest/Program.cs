@@ -252,8 +252,8 @@ internal static class Program
         var ok = true;
         foreach (var update in new[] { false, true })
         {
-            var notes = update ? ReleaseNotes.UpdatesSince("0.3.0", "0.4.0") : ReleaseNotes.All;
-            var window = new WhatsNewWindow(notes, "0.4.0", update ? "0.3.0" : null);
+            var notes = update ? ReleaseNotes.UpdatesSince("0.4.0", "0.5.0") : ReleaseNotes.All;
+            var window = new WhatsNewWindow(notes, "0.5.0", update ? "0.4.0" : null);
             var root = (FrameworkElement)window.Content;
             var size = new Size(window.Width, window.Height);
             root.Measure(size);

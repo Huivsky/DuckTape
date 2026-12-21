@@ -1336,16 +1336,17 @@ internal static class Program
     private static int RunWhatsNewTests()
     {
         var failures = 0;
-        var skipped = ReleaseNotes.UpdatesSince("0.2.0", "0.4.0");
-        var one = ReleaseNotes.UpdatesSince("0.3.0", "0.4.0");
-        var clean = ReleaseNotes.UpdatesSince("", "0.4.0");
-        var same = ReleaseNotes.UpdatesSince("0.4.0", "0.4.0");
-        var future = ReleaseNotes.UpdatesSince("0.4.1", "0.4.0");
+        var skipped = ReleaseNotes.UpdatesSince("0.2.0", "0.5.0");
+        var one = ReleaseNotes.UpdatesSince("0.4.0", "0.5.0");
+        var clean = ReleaseNotes.UpdatesSince("", "0.5.0");
+        var same = ReleaseNotes.UpdatesSince("0.5.0", "0.5.0");
+        var future = ReleaseNotes.UpdatesSince("0.5.1", "0.5.0");
         failures += Check("93. «Что нового» включает пропущенные версии и молчит после чистой установки",
-            skipped.Count == 2 && skipped[0].Version == "0.4.0" && skipped[1].Version == "0.3.0" &&
-            one.Count == 1 && one[0].Version == "0.4.0" &&
+            skipped.Count == 3 && skipped[0].Version == "0.5.0" && skipped[1].Version == "0.4.0" &&
+            skipped[2].Version == "0.3.0" &&
+            one.Count == 1 && one[0].Version == "0.5.0" &&
             clean.Count == 0 && same.Count == 0 && future.Count == 0 &&
-            ReleaseNotes.CompareVersions("0.4", "0.4.0") == 0 &&
+            ReleaseNotes.CompareVersions("0.5", "0.5.0") == 0 &&
             ReleaseNotes.CompareVersions("0.10.0", "0.9.9") > 0,
             string.Join(", ", skipped.Select(n => n.Version)));
 
@@ -1359,8 +1360,8 @@ internal static class Program
         }
         failures += Check("94. Заметки версий: 3–5 пунктов с переводом, точка гаснет после просмотра",
             pointsOk && missing.Count == 0 &&
-            ReleaseNotes.HasUnseen("", "0.4.0") && ReleaseNotes.HasUnseen("0.3.0", "0.4.0") &&
-            !ReleaseNotes.HasUnseen("0.4.0", "0.4.0") && !ReleaseNotes.HasUnseen("0.5.0", "0.4.0"),
+            ReleaseNotes.HasUnseen("", "0.5.0") && ReleaseNotes.HasUnseen("0.4.0", "0.5.0") &&
+            !ReleaseNotes.HasUnseen("0.5.0", "0.5.0") && !ReleaseNotes.HasUnseen("0.6.0", "0.5.0"),
             "версий: " + ReleaseNotes.All.Count + ", без перевода: " + missing.Count);
         return failures;
     }

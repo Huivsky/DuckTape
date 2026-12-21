@@ -261,7 +261,7 @@ public partial class App : Application
     }
 
     public static string AppVersion =>
-        typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.4.0";
+        typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.5.0";
 
     /// <summary>Окно «Что нового» после обновления; после показа версия считается просмотренной.</summary>
     private void RunWhatsNew(MainWindow window, IReadOnlyList<ReleaseNote> notes, string previousVersion)

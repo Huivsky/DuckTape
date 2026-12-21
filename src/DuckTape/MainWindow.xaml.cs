@@ -172,7 +172,7 @@ public partial class MainWindow : Window
     /// <summary>Футер «Настроек»: версия, ссылка «Что нового» и кликабельный путь к файлу настроек.</summary>
     private void BuildFooter()
     {
-        var version = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.4.0";
+        var version = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.5.0";
         FooterText.Inlines.Clear();
         FooterText.Inlines.Add(new Run("DuckTape " + version + " · "));
 
