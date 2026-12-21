@@ -617,6 +617,8 @@ public static class Loc
         ["Справка"] = "Help",
         ["Нажмите на значок вопроса в заголовке настроек — откроется справка с пояснениями и схемами. Такой значок есть на каждой вкладке."] = "Click the question mark in the Settings header to open help with explanations and diagrams. Every tab has this icon.",
         ["Готово! Теперь я возвращаюсь в свой угол и продолжаю следить за музыкой. Настройки можно менять в любой момент. DuckTape живёт в трее: нажмите на утку, чтобы открыть окно."] = "Done! Now I'm going back to my corner and will keep watching the music. You can change the settings at any time. DuckTape lives in the tray: click the duck to open the window.",
+        ["Продолжим обучение"] = "Let's keep going",
+        ["На этой вкладке мы всё разобрали. Нажмите «{0}» в меню слева, чтобы продолжить обучение: там нас ждут новые шаги."] = "We've covered this tab. Click “{0}” in the menu on the left to continue the tour: new steps are waiting there.",
 
         // справка «Как это работает»
         ["Как это работает"] = "How it works",

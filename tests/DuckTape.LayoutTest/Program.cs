@@ -312,8 +312,8 @@ internal static class Program
     /// <summary>
     /// Интерактивное обучение: приветствие с двумя ровными кнопками без выбора языка, шаги разделов
     /// появляются только после открытия вкладки, действие продвигает только совпавший шаг,
-    /// «Пропустить» снимает один шаг, после раздела карточка прячется до открытия следующей вкладки,
-    /// «Я уже проходил обучение» есть только в начале, а вне выреза и карточки ввод заблокирован.
+    /// «Пропустить» снимает один шаг, после раздела утка просит открыть следующую вкладку и не даёт
+    /// пропустить этот переход, «Я уже проходил обучение» есть только в начале, а вне выреза и карточки ввод заблокирован.
     /// </summary>
     private static bool CheckTour(MainWindow window, FrameworkElement root, Size size, string lang)
     {
@@ -345,12 +345,16 @@ internal static class Program
         var frame = (FrameworkElement)window.FindName("TourFrame");
         var dim = (System.Windows.Shapes.Path)window.FindName("TourDim");
         var title = (TextBlock)window.FindName("TourTitle");
+        var body = (TextBlock)window.FindName("TourBody");
         var next = (Button)window.FindName("TourNext");
         var skip = (Button)window.FindName("TourSkip");
         var allDone = (Button)window.FindName("TourAllDone");
         var checkRow = (FrameworkElement)window.FindName("TourCheckRow");
-        var navTape = (FrameworkElement)window.FindName("NavTape");
-        var navApps = (FrameworkElement)window.FindName("NavApps");
+        var footer = window.FindName("TourFooter") as FrameworkElement;
+        var navTape = window.FindName("NavTape") as FrameworkElement;
+        var navApps = window.FindName("NavApps") as FrameworkElement;
+        var navSettings = window.FindName("NavSettings") as FrameworkElement;
+        var masterSwitch = window.FindName("MasterSwitch") as FrameworkElement;
         var mascotCard = window.FindName("MascotCard") as Border;
         var mascotScene = window.FindName("MascotScene") as Grid;
         var mascotCanvas = window.FindName("MascotCanvas") as Canvas;
@@ -522,9 +526,10 @@ internal static class Program
                 if (frame.Opacity > 0.01) Fail(label + " frame visible on a centered card");
                 if (dim.Data is not RectangleGeometry rectangle || !rectangle.FillContains(new Point(5, 5)))
                     Fail(label + " dim is not a full-window blocker on a centered card");
-                if (IsAllowed(navTape) || IsAllowed(navApps) || !IsAllowed(callout) || !IsAllowed(next))
+                if (IsAllowed(navTape) || IsAllowed(navApps) || (navSettings != null && IsAllowed(navSettings)) ||
+                    !IsAllowed(callout) || !IsAllowed(next))
                     Fail(label + " centered card allows only the card");
-                CheckFocusDenied(label, navTape, next);
+                CheckFocusDenied(label, navTape!, next);
                 return;
             }
 
@@ -602,9 +607,14 @@ internal static class Program
                      $"target={targetRect} viewport={viewport} fills={dim.Data.FillContains(holePoint)}");
             if (!dim.Data.FillContains(new Point(3, layerSize.Height - 3)))
                 Fail($"{label} dim does not block outside the hole");
-            if (!IsAllowed(target) || !IsAllowed(callout) || IsAllowed(navTape) || IsAllowed(navApps))
+            if (!IsAllowed(target) || !IsAllowed(callout) ||
+                (masterSwitch != null && !ReferenceEquals(masterSwitch, target) && IsAllowed(masterSwitch)) ||
+                (navTape != null && !ReferenceEquals(navTape, target) && IsAllowed(navTape)) ||
+                (navApps != null && !ReferenceEquals(navApps, target) && IsAllowed(navApps)) ||
+                (navSettings != null && !ReferenceEquals(navSettings, target) && IsAllowed(navSettings)))
                 Fail(label + " interaction is not limited to the target and card");
-            CheckFocusDenied(label, navTape, target);
+            var deniedNav = ReferenceEquals(target, navApps) ? navTape : navApps;
+            if (deniedNav != null) CheckFocusDenied(label, deniedNav, target);
 
             // Карточка обучения не перекрывает кликабельные элементы текущего шага в рамке.
             var cardPos = calloutHost!.TranslatePoint(new Point(0, 0), layer);
@@ -746,16 +756,30 @@ internal static class Program
         var fader = (Slider)window.FindName("DuckFaderSlider");
         fader.Value = Math.Abs(fader.Value - 37) > 0.5 ? 37 : 63;
         Arrange();
-        // Раздел пройден: карточка скрывается и ждёт открытия другой вкладки, а не показывает выбор раздела.
-        if (layer.Visibility != Visibility.Collapsed) Fail("card stays visible after finishing a section");
-        if (App.Store.Current.OnboardingCompleted) Fail("tour completed too early");
-        window.OpenTapeTab();
-        Arrange();
-        if (layer.Visibility != Visibility.Collapsed) Fail("finished section opens again on its own tab");
-
-        // «Приложения»: открываем вкладку и выполняем действия шагов.
+        // Раздел пройден: утка просит перейти на следующую вкладку, остальное заблокировано, «Пропустить» нет.
         var apps = OnboardingTour.CategoryForPane(OnboardingTour.PaneApps)
             ?? throw new InvalidOperationException("Apps category not found");
+        if (layer.Visibility != Visibility.Visible) Fail("next-section prompt hidden after finishing tape");
+        CheckTitle("tape-next", "Продолжим обучение");
+        CheckCard("tape-next", 3);
+        CheckTarget("tape-next", "NavApps");
+        if (body.Text != Loc.F("На этой вкладке мы всё разобрали. Нажмите «{0}» в меню слева, чтобы продолжить обучение: там нас ждут новые шаги.", Loc.T(apps.Title)))
+            Fail($"next-section body '{body.Text}'");
+        if (skip.Visibility != Visibility.Collapsed || next.Visibility != Visibility.Collapsed ||
+            allDone.Visibility != Visibility.Collapsed || checkRow.Visibility != Visibility.Collapsed ||
+            footer?.Visibility != Visibility.Collapsed)
+            Fail("next-section prompt shows skip or action buttons");
+        if (App.Store.Current.OnboardingCompleted) Fail("tour completed too early");
+        Click(skip);
+        Arrange();
+        if (title.Text != Loc.T("Продолжим обучение") || layer.Visibility != Visibility.Visible)
+            Fail("skip bypassed the next-section prompt");
+        window.OpenTapeTab();
+        Arrange();
+        if (layer.Visibility != Visibility.Visible || title.Text != Loc.T("Продолжим обучение"))
+            Fail("finished section opens again on its own tab");
+
+        // «Приложения»: переходим по просьбе утки и выполняем действия шагов.
         window.OpenAppsTab();
         Arrange();
         CheckTitle("apps-0", apps.Steps[0].Title);
@@ -795,12 +819,23 @@ internal static class Program
         });
         Arrange();
         if (advancedDuringTargets) Fail("tour advanced while the target picker was open");
-        if (layer.Visibility != Visibility.Collapsed) Fail("card stays visible after finishing apps");
+        var settings = OnboardingTour.CategoryForPane(OnboardingTour.PaneSettings)
+            ?? throw new InvalidOperationException("Settings category not found");
+        if (layer.Visibility != Visibility.Visible) Fail("next-section prompt hidden after finishing apps");
+        CheckTitle("apps-next", "Продолжим обучение");
+        CheckCard("apps-next", 3);
+        CheckTarget("apps-next", "NavSettings");
+        if (body.Text != Loc.F("На этой вкладке мы всё разобрали. Нажмите «{0}» в меню слева, чтобы продолжить обучение: там нас ждут новые шаги.", Loc.T(settings.Title)))
+            Fail($"apps next-section body '{body.Text}'");
+        if (skip.Visibility != Visibility.Collapsed || next.Visibility != Visibility.Collapsed ||
+            allDone.Visibility != Visibility.Collapsed)
+            Fail("apps next-section prompt shows skip or action buttons");
+        Click(skip);
+        Arrange();
+        if (title.Text != Loc.T("Продолжим обучение")) Fail("skip bypassed the apps next-section prompt");
 
         // «Настройки»: карточка приглушения открыта сама, рамка обрезана видимой областью прокрутки,
         // проверка — кнопкой в карточке обучения, справка — кнопкой «?» в заголовке.
-        var settings = OnboardingTour.CategoryForPane(OnboardingTour.PaneSettings)
-            ?? throw new InvalidOperationException("Settings category not found");
         window.OpenSettingsTab();
         Arrange();
         CheckTitle("settings-0", settings.Steps[0].Title);
@@ -931,12 +966,21 @@ internal static class Program
         if (layer.Visibility != Visibility.Visible) Fail("second skip closed the whole tour");
         Click(skip);
         Arrange();
-        if (layer.Visibility != Visibility.Collapsed) Fail("finished replay section stays open without another tab");
+        CheckTitle("replay-next", "Продолжим обучение");
+        CheckCard("replay-next", 3);
+        CheckTarget("replay-next", "NavTape");
+        if (skip.Visibility != Visibility.Collapsed || allDone.Visibility != Visibility.Collapsed ||
+            next.Visibility != Visibility.Collapsed)
+            Fail("replay next-section prompt shows skip or action buttons");
         var tapeTitle = title.Text;
         Click(allDone);
         Arrange();
-        if (layer.Visibility != Visibility.Collapsed || title.Text != tapeTitle)
+        if (layer.Visibility != Visibility.Visible || title.Text != tapeTitle)
             Fail("all-done worked outside the start card");
+        Click(skip);
+        Arrange();
+        if (title.Text != tapeTitle || layer.Visibility != Visibility.Visible)
+            Fail("skip bypassed the replay next-section prompt");
         window.OpenTapeTab();
         Arrange();
         CheckTitle("replay-tape-0", tape.Steps[0].Title);

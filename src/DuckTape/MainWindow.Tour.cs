@@ -56,6 +56,7 @@ public partial class MainWindow
     {
         Welcome,
         Category,
+        Switch,
         Waiting,
         Done
     }
@@ -65,6 +66,7 @@ public partial class MainWindow
     private TourPhase _tourPhase = TourPhase.Welcome;
     private TourCategory? _tourCategory;
     private int _tourCategoryStep;
+    private string? _tourSwitchPane;
     private readonly Dictionary<string, int> _tourProgress = new(StringComparer.OrdinalIgnoreCase);
     private DispatcherTimer? _tourCheckTimer;
 
@@ -89,6 +91,7 @@ public partial class MainWindow
         _tourPhase = TourPhase.Welcome;
         _tourCategory = null;
         _tourCategoryStep = 0;
+        _tourSwitchPane = null;
         StopTourCheckTimer();
         if (_tourMascotPlacement != TourMascotPlacement.Sidebar) TourMascotReturnToSidebar();
         ResetTourMascotState();
@@ -201,6 +204,33 @@ public partial class MainWindow
         return OnboardingTour.PaneTape;
     }
 
+    /// <summary>Кнопка в боковом меню, которая открывает вкладку раздела.</summary>
+    private static string TourNavTargetForPane(string pane) => pane switch
+    {
+        OnboardingTour.PaneApps => "NavApps",
+        OnboardingTour.PaneSettings => "NavSettings",
+        _ => "NavTape"
+    };
+
+    /// <summary>Следующий раздел с непройденными шагами после текущего, по кругу.</summary>
+    private TourCategory? NextTourCategoryAfter(TourCategory? current)
+    {
+        var categories = OnboardingTour.Categories;
+        var start = 0;
+        if (current != null)
+        {
+            var index = categories.ToList().FindIndex(category =>
+                string.Equals(category.Pane, current.Pane, StringComparison.OrdinalIgnoreCase));
+            start = index >= 0 ? index + 1 : 0;
+        }
+        for (var offset = 0; offset < categories.Count; offset++)
+        {
+            var category = categories[(start + offset) % categories.Count];
+            if (TourProgress(category.Pane) < category.Steps.Count) return category;
+        }
+        return null;
+    }
+
     /// <summary>Ждёт, пока пользователь сам откроет вкладку с оставшимися шагами; интерфейс при этом свободен.</summary>
     private void WaitForNextCategory()
     {
@@ -209,6 +239,7 @@ public partial class MainWindow
         _tourPhase = TourPhase.Waiting;
         _tourCategory = null;
         _tourCategoryStep = 0;
+        _tourSwitchPane = null;
         TourLayer.Visibility = Visibility.Collapsed;
         TourFrame.Opacity = 0;
         TourCalloutHost.BeginAnimation(OpacityProperty, null);
@@ -223,6 +254,11 @@ public partial class MainWindow
         if (_tourPhase is TourPhase.Welcome or TourPhase.Done) return;
         var category = OnboardingTour.CategoryForPane(pane);
         if (category == null) return;
+
+        // Переход к следующему разделу засчитывается только по нужной вкладке из подсказки.
+        if (_tourPhase == TourPhase.Switch &&
+            !string.Equals(pane, _tourSwitchPane, StringComparison.OrdinalIgnoreCase))
+            return;
 
         var progress = TourProgress(category.Pane);
         if (_tourPhase == TourPhase.Category && _tourCategory != null &&
@@ -242,6 +278,7 @@ public partial class MainWindow
         _tourPhase = TourPhase.Category;
         _tourCategory = category;
         _tourCategoryStep = progress;
+        _tourSwitchPane = null;
         _tourMascotPendingReaction = TourMascotReaction.Nod;
         ShowTourStep(animate: true);
     }
@@ -286,6 +323,15 @@ public partial class MainWindow
                 TourBody.Text = Loc.T(OnboardingTour.Done.Body);
                 TourNext.Visibility = Visibility.Visible;
                 TourNext.Content = Loc.T("Завершить");
+                break;
+
+            case TourPhase.Switch:
+                var nextCategory = _tourSwitchPane == null ? null : OnboardingTour.CategoryForPane(_tourSwitchPane);
+                TourTitle.Text = Loc.T("Продолжим обучение");
+                TourBody.Text = nextCategory == null
+                    ? Loc.T("Обучение")
+                    : Loc.F("На этой вкладке мы всё разобрали. Нажмите «{0}» в меню слева, чтобы продолжить обучение: там нас ждут новые шаги.",
+                        Loc.T(nextCategory.Title));
                 break;
 
             case TourPhase.Category:
@@ -345,6 +391,8 @@ public partial class MainWindow
         if (_tourPhase == TourPhase.Category && _tourCategory != null &&
             _tourCategoryStep >= 0 && _tourCategoryStep < _tourCategory.Steps.Count)
             targetName = _tourCategory.Steps[_tourCategoryStep].Target;
+        else if (_tourPhase == TourPhase.Switch && _tourSwitchPane != null)
+            targetName = TourNavTargetForPane(_tourSwitchPane);
 
         FrameworkElement? target = null;
         if (targetName != null) target = FindName(targetName) as FrameworkElement;
@@ -643,6 +691,10 @@ public partial class MainWindow
             FindName(targetName) is FrameworkElement target &&
             (ReferenceEquals(node, target) || target.IsAncestorOf(node)))
             return true;
+        if (_tourPhase == TourPhase.Switch && _tourSwitchPane != null &&
+            FindName(TourNavTargetForPane(_tourSwitchPane)) is FrameworkElement nav &&
+            (ReferenceEquals(node, nav) || nav.IsAncestorOf(node)))
+            return true;
         return false;
     }
 
@@ -684,7 +736,12 @@ public partial class MainWindow
         {
             EndTour(openTape: false);
             e.Handled = true;
+            return;
         }
+        // В подсказке «Продолжим обучение» стрелки не должны переключать соседние вкладки RadioButton.
+        if (_tourPhase == TourPhase.Switch &&
+            e.Key is Key.Up or Key.Down or Key.Left or Key.Right)
+            e.Handled = true;
     }
 
     private void TourNext_Click(object sender, RoutedEventArgs e)
@@ -732,6 +789,7 @@ public partial class MainWindow
     {
         StopTourCheckTimer();
         if (_tourPhase != TourPhase.Category || _tourCategory == null) return;
+        var finished = _tourCategory;
         var next = _tourCategoryStep + 1;
         _tourProgress[_tourCategory.Pane] = next;
         if (next >= _tourCategory.Steps.Count)
@@ -747,7 +805,19 @@ public partial class MainWindow
             }
             else
             {
-                WaitForNextCategory();
+                var nextCategory = NextTourCategoryAfter(finished);
+                if (nextCategory != null)
+                {
+                    // Раздел пройден: утка просит открыть следующую вкладку, пока всё остальное заблокировано.
+                    _tourPhase = TourPhase.Switch;
+                    _tourSwitchPane = nextCategory.Pane;
+                    _tourMascotPendingReaction = skipped ? TourMascotReaction.Sad : TourMascotReaction.Nod;
+                    ShowTourStep(animate: true);
+                }
+                else
+                {
+                    WaitForNextCategory();
+                }
             }
             return;
         }
@@ -834,6 +904,7 @@ public partial class MainWindow
         _tourPhase = TourPhase.Welcome;
         _tourCategory = null;
         _tourCategoryStep = 0;
+        _tourSwitchPane = null;
         _tourProgress.Clear();
         StopTourCheckTimer();
         TourMascotReturnToSidebar();
