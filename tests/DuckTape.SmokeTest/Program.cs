@@ -1347,7 +1347,13 @@ internal static class Program
             one.Count == 1 && one[0].Version == "0.5.0" &&
             clean.Count == 0 && same.Count == 0 && future.Count == 0 &&
             ReleaseNotes.CompareVersions("0.5", "0.5.0") == 0 &&
-            ReleaseNotes.CompareVersions("0.10.0", "0.9.9") > 0,
+            ReleaseNotes.CompareVersions("0.10.0", "0.9.9") > 0 &&
+            ReleaseNotes.OldestKnownVersion("0.5.0", "0.5.0", "0.4.0") == "0.4.0" &&
+            ReleaseNotes.OldestKnownVersion(null, "0.4.0", "") == "0.4.0" &&
+            ReleaseNotes.OldestKnownVersion("0.4.0", "0.5.0", "0.5.0") == "0.4.0" &&
+            ReleaseNotes.OldestKnownVersion(null, "", "") == null &&
+            ReleaseNotes.OldestKnownVersion("bad", "", "") == null &&
+            ReleaseNotes.UpdatesSince(ReleaseNotes.OldestKnownVersion("0.5.0", "0.5.0", "0.4.0"), "0.5.0") is [ { Version: "0.5.0" } ],
             string.Join(", ", skipped.Select(n => n.Version)));
 
         var pointsOk = true;

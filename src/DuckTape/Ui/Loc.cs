@@ -665,7 +665,6 @@ public static class Loc
         // встроенное «Что нового»
         ["DuckTape обновлён с {0} до {1}"] = "DuckTape updated from {0} to {1}",
         ["История версий DuckTape до {0}"] = "DuckTape release history up to {0}",
-        ["DuckTape обновлён до {0}. Список изменений — по ссылке «Что нового» в настройках."] = "DuckTape updated to {0}. See “What’s new” in Settings.",
         ["Первый запуск ведёт по шагам обучения: нужные элементы обводятся янтарной рамкой, а действия нужно выполнить самому. Приветствие и шаги ведёт настоящая утка-маскот из левого нижнего угла."] = "First launch walks you through the tour: the needed elements are outlined in amber and you perform each action yourself. A real duck mascot from the bottom-left corner leads the welcome and the steps.",
         ["Если обучение открыто не на «Ленте», утка сначала просит открыть её, а после раздела — перейти на следующую вкладку. Пропустить эти переходы нельзя."] = "If the tour is opened outside the Tape tab, the duck first asks you to open it and then to switch to the next tab after a section. These transitions cannot be skipped.",
         ["Справка «Как это работает» показывает векторные схемы и пояснения для открытой страницы без прокрутки. Из справки можно запустить обучение заново."] = "The “How it works” help shows vector diagrams and explanations for the open page without scrolling. You can restart the tour from the help window.",

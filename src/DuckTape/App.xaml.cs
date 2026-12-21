@@ -188,9 +188,11 @@ public partial class App : Application
         // До создания главного окна: при обновлении отметить, показывать ли «Что нового».
         // Первый запуск с чистыми настройками: подставить найденные приложения в обучение.
         var preselectDetected = !Store.Current.OnboardingCompleted && string.IsNullOrEmpty(Store.Current.LastRunVersion);
-        // Прошлая версия приходит от установщика; без неё остаётся прежнее значение из настроек.
-        var previousVersion = options.PreviousVersion ?? Store.Current.LastRunVersion;
-        var isCleanInstall = string.IsNullOrWhiteSpace(previousVersion);
+        // Прошлая версия приходит от установщика, но учитываем и прошлый запуск, и SeenVersion:
+        // так непросмотренное «Что нового» не теряется после тихого старта в трей.
+        var previousVersion = ReleaseNotes.OldestKnownVersion(
+            options.PreviousVersion, Store.Current.LastRunVersion, Store.Current.SeenVersion);
+        var isCleanInstall = previousVersion == null;
         var newReleases = isCleanInstall
             ? Array.Empty<ReleaseNote>()
             : ReleaseNotes.UpdatesSince(previousVersion, AppVersion);
@@ -216,19 +218,14 @@ public partial class App : Application
             _tray?.ShowInfo(message);
         });
 
-        var silentStart = Store.Current.StartMinimized || options.Tray;
+        // Обновление показывает главное окно и «Что нового», даже если приложение запущено в трей:
+        // пользователь должен увидеть изменения новой версии.
+        var silentStart = (Store.Current.StartMinimized || options.Tray) && !firstRunUpdate;
         if (!silentStart)
             window.Show();
 
-        // «Что нового» при обновлении: окно показывается один раз на версию, а при старте в трей
-        // не всплывает — вместо него уведомление со ссылкой «Что нового» в настройках.
         if (firstRunUpdate)
-        {
-            if (silentStart)
-                _tray?.ShowInfo(Loc.F("DuckTape обновлён до {0}. Список изменений — по ссылке «Что нового» в настройках.", AppVersion));
-            else
-                RunWhatsNew(window, newReleases, previousVersion!);
-        }
+            RunWhatsNew(window, newReleases, previousVersion!);
 
         if (!Store.Current.OnboardingCompleted)
         {

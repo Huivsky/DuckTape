@@ -95,6 +95,23 @@ public static class ReleaseNotes
     }
 
     /// <summary>
+    /// Самая старая известная установленная версия: из подсказки установщика, прошлого запуска
+    /// и просмотренного «Что нового». По ней видны все непросмотренные версии, даже если тихий
+    /// запуск уже записал LastRunVersion. null означает чистую установку без прошлой версии.
+    /// </summary>
+    public static string? OldestKnownVersion(string? installerVersion, string? lastRunVersion, string? seenVersion)
+    {
+        string? oldest = null;
+        foreach (var raw in new[] { installerVersion, lastRunVersion, seenVersion })
+        {
+            var version = (raw ?? "").Trim();
+            if (version.Length == 0 || !TryParse(version, out _)) continue;
+            if (oldest == null || CompareVersions(version, oldest) < 0) oldest = version;
+        }
+        return oldest;
+    }
+
+    /// <summary>
     /// Версии новее установленной у пользователя и не новее текущей, от новых к старым.
     /// Пустая или неизвестная прошлая версия ничего не показывает: чистая установка без «Что нового».
     /// </summary>
