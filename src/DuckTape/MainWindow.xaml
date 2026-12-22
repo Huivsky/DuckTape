@@ -734,7 +734,7 @@
                                         <Grid Margin="0,11,0,0" VerticalAlignment="Top">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="1.35*" />
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
                                                 <TextBlock x:Name="UpdateCurrentVersionText" Style="{StaticResource Caption}" />

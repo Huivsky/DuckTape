@@ -406,8 +406,55 @@ internal static class Program
                                       $"open={openRect.Width:F0}x{openRect.Height:F0} check={checkRect.Width:F0}x{checkRect.Height:F0}");
                 }
             }
+            // Узкое окно (как на экране 1366x768 с масштабом 125%): правая колонка не должна
+            // выдавливать статус в нулевую ширину и растягивать карточку на всю высоту.
+            if (open != null) open.Visibility = Visibility.Collapsed;
+            var narrow = new Size(Math.Min(size.Width, 1092), Math.Min(size.Height, 614));
+            root.Measure(narrow);
+            root.Arrange(new Rect(narrow));
+            root.UpdateLayout();
+            var scroll = (ScrollViewer)window.FindName("SettingsScroll");
+            var rows = (FrameworkElement)window.FindName("UpdateRows");
+            var versionText = (TextBlock)window.FindName("UpdateCurrentVersionText");
+            var rowsRect = InCard(rows);
+            var versionRect = InCard(versionText);
+            var statusRect = InCard(status!);
+            var switchesInside = true;
+            void CheckSwitches(DependencyObject node)
+            {
+                if (node is UIElement el && el.Visibility != Visibility.Visible) return;
+                if (node is CheckBox box)
+                {
+                    var rect = InCard(box);
+                    if (rect.Left < 0 || rect.Right > card!.ActualWidth + 0.5 ||
+                        rect.Top < 0 || rect.Bottom > card.ActualHeight + 0.5)
+                        switchesInside = false;
+                }
+                for (var i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+                    CheckSwitches(VisualTreeHelper.GetChild(node, i));
+            }
+            CheckSwitches(rows);
+            var contentHeight = card!.DesiredSize.Height - card.Margin.Top - card.Margin.Bottom;
+            var narrowOk = card.Visibility == Visibility.Visible &&
+                           Math.Abs(card.ActualHeight - contentHeight) <= 1.5 &&
+                           card.ActualHeight < scroll.ViewportHeight &&
+                           card.ActualHeight < 400 &&
+                           versionRect.Width > 40 && statusRect.Width > 40 && statusRect.Height < 100 &&
+                           rowsRect.Right <= card.ActualWidth - 8 && switchesInside;
+            if (!narrowOk)
+            {
+                ok = false;
+                Console.WriteLine($"UPDATES FAIL [{lang}] narrow card={card.ActualWidth:F0}x{card.ActualHeight:F0} " +
+                                  $"content={contentHeight:F0} viewport={scroll.ViewportHeight:F0} " +
+                                  $"version={versionRect.Width:F0}x{versionRect.Height:F0} " +
+                                  $"status={statusRect.Width:F0}x{statusRect.Height:F0} " +
+                                  $"rowsRight={rowsRect.Right:F0}/{card.ActualWidth:F0} switchesInside={switchesInside}");
+            }
             if (buttons.FirstOrDefault(b => b.Tag as string == "SettingsCardDuck") is Button first)
                 first.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            root.Measure(size);
+            root.Arrange(new Rect(size));
+            root.UpdateLayout();
         }
         if (checkedCount < 5) ok = false;
         var linkBlock = new TextBlock();
