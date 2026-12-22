@@ -38,10 +38,8 @@ public partial class MainWindow : Window
     private bool _closeRunningConsent;
     private bool _wasRunningBefore;
     private bool _launchTrayMode;
-    private bool _launched;
-    private string? _launchError;
+    private bool _launchOnClose;
     private string _currentTarget = InstallerEngine.DefaultInstallDir;
-    private InstallOptions? _lastOptions;
     private CancellationTokenSource? _cts;
     private bool _isUpdate;
     private string? _installedVersion;
@@ -83,7 +81,7 @@ public partial class MainWindow : Window
         AutoStartTitle.Text = Loc.T("Запускать вместе с Windows");
         AutoStartSub.Text = Loc.T("DuckTape будет тихо стартовать в трее.");
         LaunchTitle.Text = Loc.T("Запустить DuckTape после установки");
-        LaunchSub.Text = Loc.T("Открыть приложение сразу после завершения установки.");
+        LaunchSub.Text = Loc.T("Открыть приложение после закрытия установщика.");
         CancelBtn.Content = Loc.T("Отмена");
         InstallBtn.Content = Loc.T("Установить");
 
@@ -265,8 +263,7 @@ public partial class MainWindow : Window
     {
         if (_installing) return;
         _installing = true;
-        _launched = false;
-        _launchError = null;
+        _launchOnClose = false;
         _wasRunningBefore = InstallerEngine.IsAnyRunning();
         _launchTrayMode = _wasRunningBefore;
         _currentTarget = target;
@@ -284,7 +281,6 @@ public partial class MainWindow : Window
             CreateShortcuts = true,
             CloseRunning = _closeRunningConsent
         };
-        _lastOptions = options;
         // Согласие действует на одну попытку; при новой ошибке и повторном запуске спросим снова.
         _closeRunningConsent = false;
 
@@ -307,7 +303,9 @@ public partial class MainWindow : Window
                 Close();
                 return;
             }
-            if (options.LaunchAfterInstall) TryLaunch();
+            // Запуск откладывается до закрытия окна установщика, чтобы DuckTape
+            // не открывался поверх ещё не закрытого установщика.
+            _launchOnClose = options.LaunchAfterInstall;
             ShowDone(target, options);
         }
         catch (OperationCanceledException)
@@ -341,47 +339,38 @@ public partial class MainWindow : Window
         }
     }
 
-    private void TryLaunch()
+    private void LaunchInstalled()
     {
         try
         {
             var previousVersion = _isUpdate ? _installedVersion : null;
             InstallerEngine.LaunchInstalled(_currentTarget, _launchTrayMode, App.Arguments.Language, previousVersion);
-            _launched = true;
-            _launchError = null;
         }
         catch (Exception ex)
         {
-            _launched = false;
-            _launchError = ex.Message;
             SetupLog.Write("launch error: " + ex);
         }
     }
 
+    protected override void OnClosed(EventArgs e)
+    {
+        base.OnClosed(e);
+        if (!_launchOnClose) return;
+        _launchOnClose = false;
+        LaunchInstalled();
+    }
+
     private void ShowDone(string target, InstallOptions options)
     {
-        if (_isUpdate)
-            DoneTitle.Text = Loc.T(_launched ? "DuckTape обновлён и запущен" : "DuckTape обновлён");
-        else
-            DoneTitle.Text = Loc.T(_launched ? "DuckTape установлен и запущен" : "DuckTape установлен");
-        if (_launchError != null)
-        {
-            DoneSubtitle.Text = Loc.F(_isUpdate
-                ? "Приложение обновлено, но не удалось запустить DuckTape: {0}"
-                : "Приложение установлено, но не удалось запустить DuckTape: {0}", _launchError);
-            DoneSubtitle.Foreground = (Brush)FindResource("Danger");
-        }
-        else
-        {
-            DoneSubtitle.Text = Loc.T(_isUpdate
-                ? (_launched
-                    ? "Обновление завершено. DuckTape запущен, при желании загляните в трей."
-                    : "Обновление завершено. Настройки и профили сохранены.")
-                : (_launched
-                    ? "Установка завершена. DuckTape запущен, при желании загляните в трей."
-                    : "Всё готово. Настройки и профили можно менять в самом приложении."));
-            DoneSubtitle.Foreground = (Brush)FindResource("TextSoft");
-        }
+        DoneTitle.Text = Loc.T(_isUpdate ? "DuckTape обновлён" : "DuckTape установлен");
+        DoneSubtitle.Text = Loc.T(_isUpdate
+            ? (_launchOnClose
+                ? "Обновление завершено. DuckTape запустится после закрытия установщика."
+                : "Обновление завершено. Настройки и профили сохранены.")
+            : (_launchOnClose
+                ? "Установка завершена. DuckTape запустится после закрытия установщика."
+                : "Всё готово. Настройки и профили можно менять в самом приложении."));
+        DoneSubtitle.Foreground = (Brush)FindResource("TextSoft");
         DoneFolderValue.Text = target;
         DoneFolderValue.ToolTip = target;
         DoneShortcutsValue.Text = Loc.T(options.DesktopShortcut
@@ -392,7 +381,7 @@ public partial class MainWindow : Window
                                 !string.Equals(_installedVersion, InstallerEngine.Version, StringComparison.OrdinalIgnoreCase)
             ? _installedVersion + " → " + InstallerEngine.Version
             : InstallerEngine.Version;
-        LaunchAgainBtn.Visibility = _launched ? Visibility.Collapsed : Visibility.Visible;
+        LaunchAgainBtn.Visibility = _launchOnClose ? Visibility.Collapsed : Visibility.Visible;
         ShowOnly(DonePage);
         DoneBtn.Focus();
     }
@@ -553,7 +542,6 @@ public partial class MainWindow : Window
     {
         if (_loading) return;
         ValidateFolder();
-        _lastOptions = null;
     }
 
     private void Options_Changed(object sender, RoutedEventArgs e)
@@ -631,9 +619,9 @@ public partial class MainWindow : Window
 
     private void LaunchAgainBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (_lastOptions == null) return;
-        TryLaunch();
-        ShowDone(_currentTarget, _lastOptions);
+        // Запуск произойдёт сразу после закрытия установщика.
+        _launchOnClose = true;
+        Close();
     }
 
     private void DoneBtn_Click(object sender, RoutedEventArgs e) => Close();
