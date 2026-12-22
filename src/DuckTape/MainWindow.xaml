@@ -554,7 +554,7 @@
                             </Grid>
                             <TextBlock x:Name="FooterText" Grid.Row="3" Grid.ColumnSpan="2" Style="{StaticResource Caption}" Margin="2,10,0,12" TextWrapping="Wrap" />
                             <ScrollViewer x:Name="SettingsScroll" Grid.Row="2" Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
-                                <StackPanel>
+                                <StackPanel VerticalAlignment="Top">
                                     <!-- подсказка «Настроек» (Hints.Settings) -->
                                     <Border x:Name="SettingsHint" Visibility="Collapsed" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="12" Padding="14,9" Margin="0,0,0,14">
                                         <Grid>
