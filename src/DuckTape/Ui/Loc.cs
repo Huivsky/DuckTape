@@ -750,6 +750,7 @@ public static class Loc
         ["Сборка DuckTape и установщика проходит без предупреждений компилятора."] = "Building DuckTape and the installer no longer produces compiler warnings.",
         ["Проверка обновлений надёжнее определяет путь к однофайловой сборке DuckTape."] = "Update checks detect the path to the single-file DuckTape build more reliably.",
         ["Публикация релиза использует актуальные версии действий GitHub Actions."] = "Release publishing uses current versions of the GitHub Actions.",
+        ["Окно обновления и карточка «Обновления» стали компактнее: утка-маскот рядом с версией и статусом, кнопки занимают всю ширину карточки."] = "The update window and the Updates card are more compact: the duck mascot sits next to the version and status, and the buttons span the full card width.",
         ["Имя duck.log в сообщении об ошибке проверки или загрузки обновления стало ссылкой: журнал открывается по нажатию."] = "The duck.log name in update check or download errors is now a link that opens the log when clicked.",
         ["Ссылка есть в карточке «Обновления» в настройках и в окне обновления."] = "The link is available in the Updates card in Settings and in the update window.",
         ["Если открыть журнал не удалось, DuckTape показывает сообщение с причиной."] = "If the log cannot be opened, DuckTape shows a message with the reason.",

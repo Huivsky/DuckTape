@@ -31,6 +31,18 @@
             <GradientStop Color="#002C7A8F" Offset="1" />
         </LinearGradientBrush>
         <SolidColorBrush x:Key="Blush" Color="#FF8F5A" />
+        <SolidColorBrush x:Key="DuckEye" Color="#17202A" />
+        <SolidColorBrush x:Key="DuckGlint" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="DuckMouth" Color="#7A2C1D" />
+        <SolidColorBrush x:Key="DuckBeakLower" Color="#E86F2C" />
+        <SolidColorBrush x:Key="DuckBeakLowerEdge" Color="#C9542A" />
+        <SolidColorBrush x:Key="DuckBeakUpper" Color="#FF9A3D" />
+        <SolidColorBrush x:Key="DuckBeakUpperEdge" Color="#D9612E" />
+        <RadialGradientBrush x:Key="AmberGlow" Center="0.5,0.5" GradientOrigin="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
+            <GradientStop Color="#55F0AD42" Offset="0" />
+            <GradientStop Color="#1FF0AD42" Offset="0.55" />
+            <GradientStop Color="#00F0AD42" Offset="1" />
+        </RadialGradientBrush>
 
         <!-- Иконка приложения (вариант B) для заголовка: упрощённая оптика под 20-24 px, вектор -->
         <DrawingImage x:Key="AppIconImage">

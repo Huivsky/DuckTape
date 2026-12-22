@@ -366,6 +366,8 @@ public partial class MainWindow
         var portable = service != null && !service.IsInstalledCopy;
         UpdatePortableNote.Visibility = portable ? Visibility.Visible : Visibility.Collapsed;
         UpdateOpenButton.Visibility = available != null ? Visibility.Visible : Visibility.Collapsed;
+        // Без доступного обновления кнопка проверки занимает всю строку; с обновлением делит её с янтарной кнопкой.
+        Grid.SetColumnSpan(UpdateCheckButton, available != null ? 1 : 3);
         if (available != null) UpdateOpenButtonText.Text = Loc.F("Обновить до {0}", available.Version);
         UpdateCheckButton.IsEnabled = !_updateChecking && service != null;
 

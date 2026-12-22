@@ -67,6 +67,7 @@ public partial class UpdateWindow : Window
         _setupPath = service.SetupPath(manifest);
         _downloaded = UpdateFeed.VerifyFile(_setupPath, manifest.Setup.Size, manifest.Setup.Sha256, out _);
         BuildContent();
+        UpdateStatus();
         _reduceMotion = App.Store.Current.ReduceMotion;
         WindowReveal.Prepare(this, _reduceMotion);
         Loaded += (_, _) => WindowReveal.Play(this, _reduceMotion);
@@ -87,10 +88,13 @@ public partial class UpdateWindow : Window
         SubtitleText.Text = Loc.F("DuckTape {0} готов обновиться до {1}.", _service.CurrentVersion, _manifest.Version);
         CurrentVersionText.Text = _service.CurrentVersion;
         NewVersionText.Text = _manifest.Version;
+        // Дату и размер форматируем в языке интерфейса, а не в языке Windows: иначе в английском окне
+        // месяц остаётся русским, а десятичная запятая — от системной локали.
+        var culture = CultureInfo.GetCultureInfo(Loc.IsEnglish ? "en-US" : "ru-RU");
         ReleaseDateText.Text = Loc.F("Опубликовано {0}", _manifest.PublishedAt.ToLocalTime()
-            .ToString("d MMMM yyyy", CultureInfo.CurrentCulture));
+            .ToString("d MMMM yyyy", culture));
         SizeText.Text = Loc.F("Размер установщика: {0} МБ", (Math.Max(1, _manifest.Setup.Size) / (1024.0 * 1024.0))
-            .ToString("0.0", CultureInfo.CurrentCulture));
+            .ToString("0.0", culture));
 
         NotesPanel.Children.Clear();
         foreach (var point in _manifest.NotesFor(Loc.IsEnglish))
@@ -121,6 +125,8 @@ public partial class UpdateWindow : Window
         }
 
         PortableNote.Visibility = Portable ? Visibility.Visible : Visibility.Collapsed;
+        // В portable-режиме то же самое уже написано в янтарной плашке, поэтому строка статуса не дублирует её.
+        StatusPanel.Visibility = Portable ? Visibility.Collapsed : Visibility.Visible;
         AutoInstallRow.Visibility = Portable ? Visibility.Collapsed : Visibility.Visible;
         UpdateActionText();
     }

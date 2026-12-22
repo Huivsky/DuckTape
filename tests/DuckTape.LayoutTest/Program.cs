@@ -337,11 +337,17 @@ internal static class Program
             ok = card!.Visibility == Visibility.Visible;
             var status = window.FindName("UpdateStatusText") as TextBlock;
             var check = window.FindName("UpdateCheckButton") as Button;
-            var open = window.FindName("UpdateOpenButton") as FrameworkElement;
+            var open = window.FindName("UpdateOpenButton") as Button;
             if (status == null || string.IsNullOrWhiteSpace(status.Text) || check == null || open == null)
             {
                 ok = false;
                 Console.WriteLine($"UPDATES FAIL [{lang}] missing status/check/open controls");
+            }
+            var mascot = window.FindName("UpdatesMascot") as DuckMascot;
+            if (mascot == null || mascot.Visibility != Visibility.Visible)
+            {
+                ok = false;
+                Console.WriteLine($"UPDATES FAIL [{lang}] missing duck mascot");
             }
             void Visit(DependencyObject node)
             {
@@ -360,6 +366,35 @@ internal static class Program
                     Visit(VisualTreeHelper.GetChild(node, i));
             }
             Visit(card);
+
+            // Состояние доступного обновления: две кнопки в одной строке во всю ширину карточки, без наложений.
+            if (open != null && check != null && window.FindName("UpdateOpenButtonText") is TextBlock openText)
+            {
+                openText.Text = Loc.F("Обновить до {0}", "0.6.3");
+                open.Visibility = Visibility.Visible;
+                Grid.SetColumnSpan(check, 1);
+                root.Measure(size);
+                root.Arrange(new Rect(size));
+                root.UpdateLayout();
+                Visit(card);
+                Rect InCard(FrameworkElement element)
+                {
+                    var p = element.TranslatePoint(new Point(0, 0), card!);
+                    return new Rect(p.X, p.Y, element.ActualWidth, element.ActualHeight);
+                }
+                var openRect = InCard(open);
+                var checkRect = InCard(check);
+                var inside = openRect.Left >= -0.5 && openRect.Top >= -0.5 &&
+                             openRect.Right <= card!.ActualWidth + 0.5 && openRect.Bottom <= card.ActualHeight + 0.5 &&
+                             checkRect.Left >= -0.5 && checkRect.Top >= -0.5 &&
+                             checkRect.Right <= card.ActualWidth + 0.5 && checkRect.Bottom <= card.ActualHeight + 0.5;
+                if (!inside || openRect.IntersectsWith(checkRect) || openRect.Width < 200 || checkRect.Width < 200)
+                {
+                    ok = false;
+                    Console.WriteLine($"UPDATES FAIL [{lang}] action buttons inside={inside} " +
+                                      $"open={openRect.Width:F0}x{openRect.Height:F0} check={checkRect.Width:F0}x{checkRect.Height:F0}");
+                }
+            }
             if (buttons.FirstOrDefault(b => b.Tag as string == "SettingsCardDuck") is Button first)
                 first.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
@@ -398,7 +433,7 @@ internal static class Program
 
             var payload = new byte[12345];
             var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(payload)).ToLowerInvariant();
-            var note = ReleaseNotes.All.First(n => n.Version == "0.6.0");
+            var note = ReleaseNotes.All.First(n => n.Version == "0.6.2");
             var notes = note.Points.Select(Loc.T).ToList();
             var manifest = new UpdateManifest
             {
@@ -449,6 +484,12 @@ internal static class Program
 
                 var portableNote = window.FindName("PortableNote") as FrameworkElement;
                 var autoRow = window.FindName("AutoInstallRow") as FrameworkElement;
+                var mascot = window.FindName("UpdateMascot") as DuckMascot;
+                var mascotOk = mascot != null && mascot.Visibility == Visibility.Visible;
+                // В установленном режиме заметки текущей версии видны целиком, без прокрутки.
+                var notesScroll = window.FindName("NotesScroll") as ScrollViewer;
+                var notesFit = mode != "installed" || notesScroll == null ||
+                               notesScroll.ExtentHeight <= notesScroll.ViewportHeight + 0.5;
                 var modeOk = mode == "installed"
                     ? portableNote?.Visibility == Visibility.Collapsed && autoRow?.Visibility == Visibility.Visible
                     : portableNote?.Visibility == Visibility.Visible && autoRow?.Visibility == Visibility.Collapsed;
@@ -475,15 +516,15 @@ internal static class Program
                         }
                     }
                 }
-                if (!modeOk || outOfBounds || overlap || count < 8)
+                if (!modeOk || !mascotOk || !notesFit || outOfBounds || overlap || count < 8)
                 {
                     ok = false;
-                    Console.WriteLine($"UPDATEWINDOW FAIL [{lang} {mode}] mode={modeOk} bounds={outOfBounds} " +
-                                      $"overlap={overlap} checked={count} buttons=" +
+                    Console.WriteLine($"UPDATEWINDOW FAIL [{lang} {mode}] mode={modeOk} mascot={mascotOk} notes-fit={notesFit} " +
+                                      $"bounds={outOfBounds} overlap={overlap} checked={count} buttons=" +
                                       string.Join(" | ", buttons.Select(ButtonLabel)));
                 }
                 Console.WriteLine($"UPDATEWINDOW {lang} {mode} {size.Width}x{size.Height} checked={count} " +
-                                  $"buttons={buttons.Count} mode-ok={modeOk}");
+                                  $"buttons={buttons.Count} mode-ok={modeOk} mascot={mascotOk} notes-fit={notesFit}");
                 window.Close();
             }
         }

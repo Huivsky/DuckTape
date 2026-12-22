@@ -1,11 +1,13 @@
 {
   "0.6.2": {
     "ru": [
+      "Окно обновления и карточка «Обновления» стали компактнее: утка-маскот рядом с версией и статусом, кнопки занимают всю ширину карточки.",
       "Имя duck.log в сообщении об ошибке проверки или загрузки обновления стало ссылкой: журнал открывается по нажатию.",
       "Ссылка есть в карточке «Обновления» в настройках и в окне обновления.",
       "Если открыть журнал не удалось, DuckTape показывает сообщение с причиной."
     ],
     "en": [
+      "The update window and the Updates card are more compact: the duck mascot sits next to the version and status, and the buttons span the full card width.",
       "The duck.log name in update check or download errors is now a link that opens the log when clicked.",
       "The link is available in the Updates card in Settings and in the update window.",
       "If the log cannot be opened, DuckTape shows a message with the reason."
