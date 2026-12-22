@@ -32,6 +32,12 @@ public static class ReleaseNotes
 {
     public static readonly IReadOnlyList<ReleaseNote> All = new[]
     {
+        new ReleaseNote("0.6.1", "22.12.2026", new[]
+        {
+            "Сборка DuckTape и установщика проходит без предупреждений компилятора.",
+            "Проверка обновлений надёжнее определяет путь к однофайловой сборке DuckTape.",
+            "Публикация релиза использует актуальные версии действий GitHub Actions."
+        }),
         new ReleaseNote("0.6.0", "22.12.2026", new[]
         {
             "DuckTape может сам проверять обновления в GitHub Releases и показывать доступную версию в настройках, футере и меню трея.",

@@ -1,4 +1,16 @@
 {
+  "0.6.1": {
+    "ru": [
+      "Сборка DuckTape и установщика проходит без предупреждений компилятора.",
+      "Проверка обновлений надёжнее определяет путь к однофайловой сборке DuckTape.",
+      "Публикация релиза использует актуальные версии действий GitHub Actions."
+    ],
+    "en": [
+      "Building DuckTape and the installer no longer produces compiler warnings.",
+      "Update checks detect the path to the single-file DuckTape build more reliably.",
+      "Release publishing uses current versions of the GitHub Actions."
+    ]
+  },
   "0.6.0": {
     "ru": [
       "DuckTape может сам проверять обновления в GitHub Releases и показывать доступную версию в настройках, футере и меню трея.",

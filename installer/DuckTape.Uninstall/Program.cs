@@ -32,9 +32,9 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyProduct("DuckTape")]
 [assembly: System.Reflection.AssemblyCompany("Hoovsky")]
 [assembly: System.Reflection.AssemblyCopyright("Copyright (c) 2026 Hoovsky")]
-[assembly: System.Reflection.AssemblyVersion("0.6.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.6.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("0.6.0")]
+[assembly: System.Reflection.AssemblyVersion("0.6.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.6.1.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("0.6.1")]
 
 namespace DuckTape.Uninstall
 {

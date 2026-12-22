@@ -747,6 +747,9 @@ public static class Loc
         ["Проверка обновлений и установка сразу после загрузки включаются в настройках и по умолчанию выключены; версию можно пропустить."] = "Update checks and installing right after download are enabled in Settings and are off by default; a version can be skipped.",
         ["Portable-сборка проверяет обновления и открывает страницу релиза, не заменяя запущенный файл."] = "The portable build checks for updates and opens the release page without replacing the running file.",
         ["Заметки к версии приходят из манифеста обновления на русском и английском."] = "Release notes come from the update manifest in Russian and English.",
+        ["Сборка DuckTape и установщика проходит без предупреждений компилятора."] = "Building DuckTape and the installer no longer produces compiler warnings.",
+        ["Проверка обновлений надёжнее определяет путь к однофайловой сборке DuckTape."] = "Update checks detect the path to the single-file DuckTape build more reliably.",
+        ["Публикация релиза использует актуальные версии действий GitHub Actions."] = "Release publishing uses current versions of the GitHub Actions.",
     };
 
     /// <summary>Для smoke-теста: все ли ключи из списка имеют английский перевод.</summary>

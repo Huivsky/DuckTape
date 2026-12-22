@@ -1,4 +1,4 @@
-﻿// DuckTape: приглушает музыку, когда в голосовом чате говорят.
+// DuckTape: приглушает музыку, когда в голосовом чате говорят.
 // Copyright (C) 2026 Hoovsky
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
@@ -179,7 +179,7 @@ public partial class MainWindow : Window
     /// <summary>Футер «Настроек»: версия, ссылка на обновление (если есть), «Что нового» и путь к файлу настроек.</summary>
     private void BuildFooter()
     {
-        var version = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.6.0";
+        var version = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.6.1";
         FooterText.Inlines.Clear();
         FooterText.Inlines.Add(new Run("DuckTape " + version));
 
