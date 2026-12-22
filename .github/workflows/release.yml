@@ -1,0 +1,95 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Validate tag and version
+        shell: pwsh
+        run: |
+          $projectXml = Get-Content -LiteralPath 'src\DuckTape\DuckTape.csproj' -Raw -Encoding UTF8
+          $match = [regex]::Match($projectXml, '<Version>([^<]+)</Version>')
+          if (-not $match.Success) { throw 'Cannot read <Version> from DuckTape.csproj' }
+          $version = $match.Groups[1].Value.Trim()
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -ne "v$version") { throw "Tag $tag does not match project version v$version" }
+          Write-Host "Building DuckTape $version for $tag"
+
+      - name: Build and run offline smoke
+        shell: pwsh
+        run: |
+          dotnet build DuckTape.slnx -c Release -v q
+          if ($LASTEXITCODE -ne 0) { throw "dotnet build failed with exit code $LASTEXITCODE" }
+          & '.\tests\DuckTape.SmokeTest\bin\Release\net10.0-windows\DuckTape.SmokeTest.exe' --no-audio
+          if ($LASTEXITCODE -ne 0) { throw "Smoke test failed with exit code $LASTEXITCODE" }
+
+      - name: Build installer and update manifest
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-installer.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Installer build failed with exit code $LASTEXITCODE" }
+          foreach ($file in @('dist\DuckTape-Setup.exe', 'dist\update.json')) {
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing release artifact: $file" }
+          }
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $manifest = Get-Content -LiteralPath 'dist\update.json' -Raw -Encoding UTF8 | ConvertFrom-Json
+          $version = $manifest.version
+          $setupHash = (Get-FileHash -LiteralPath 'dist\DuckTape-Setup.exe' -Algorithm SHA256).Hash.ToLowerInvariant()
+          $manifestHash = (Get-FileHash -LiteralPath 'dist\update.json' -Algorithm SHA256).Hash.ToLowerInvariant()
+          $manifestSize = (Get-Item -LiteralPath 'dist\update.json').Length
+
+          $lines = @('## Что нового', '')
+          foreach ($note in $manifest.notes.ru) { $lines += "- $note" }
+          $lines += @('', '## What''s new', '')
+          foreach ($note in $manifest.notes.en) { $lines += "- $note" }
+          $lines += @(
+            '',
+            '### Файлы / Assets',
+            '',
+            '| Файл | Размер | SHA-256 |',
+            '|---|---:|---|',
+            ('| `DuckTape-Setup.exe` | {0} | `{1}` |' -f $manifest.setup.size, $setupHash),
+            ('| `update.json` | {0} | `{1}` |' -f $manifestSize, $manifestHash)
+          )
+          $bodyPath = Join-Path $env:RUNNER_TEMP 'release-body.md'
+          [System.IO.File]::WriteAllText($bodyPath, ($lines -join "`n") + "`n", (New-Object System.Text.UTF8Encoding($false)))
+
+          $releasesJson = & gh release list --limit 100 --json tagName
+          if ($LASTEXITCODE -ne 0) { throw "gh release list failed with exit code $LASTEXITCODE" }
+          $releaseExists = @($releasesJson | ConvertFrom-Json | Where-Object { $_.tagName -eq $tag }).Count -gt 0
+
+          if ($releaseExists) {
+            & gh release upload $tag 'dist\DuckTape-Setup.exe' 'dist\update.json' --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed with exit code $LASTEXITCODE" }
+            & gh release edit $tag --title "DuckTape $version" --notes-file $bodyPath
+            if ($LASTEXITCODE -ne 0) { throw "gh release edit failed with exit code $LASTEXITCODE" }
+          } else {
+            & gh release create $tag 'dist\DuckTape-Setup.exe' 'dist\update.json' --title "DuckTape $version" --notes-file $bodyPath --verify-tag
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed with exit code $LASTEXITCODE" }
+          }

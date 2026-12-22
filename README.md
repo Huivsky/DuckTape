@@ -292,6 +292,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-installer.ps1
 
 Скрипт публикует portable-сборку, компилирует `DuckTapeUninstall.exe`, упаковывает файлы в zip, собирает self-contained single-file `dist\DuckTape-Setup.exe` и формирует `dist\update.json` с версией, заметками `tools\update-notes.json`, размером и SHA-256 установщика. Если portable-сборка уже опубликована, добавьте `-SkipPublish`, чтобы не публиковать её заново.
 
+Релиз публикуется автоматически workflow `.github/workflows/release.yml` при отправке тега `v<версия>` (например, `v0.6.0`). Workflow проверяет, что тег совпадает с `<Version>` в `src\DuckTape\DuckTape.csproj`, собирает решение в Release, запускает офлайн-smoke `--no-audio`, вызывает `tools\build-installer.ps1` и создаёт GitHub Release с файлами `DuckTape-Setup.exe` и `update.json` и заметками RU/EN из манифеста. Используется встроенный `GITHUB_TOKEN` с правом `contents: write`; публиковать вручную те же два файла из `dist` по-прежнему можно. Workflow поддерживает стабильные теги, совпадающие с версией проекта; для предварительных версий его нужно доработать отдельно.
+
+```powershell
+git tag v0.6.0
+git push origin v0.6.0
+```
+
 ## Проверки
 
 ### Smoke-тест аудиодвижка

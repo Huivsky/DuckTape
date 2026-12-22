@@ -12,6 +12,7 @@
 - Схема настроек v9: `AutoUpdateCheck`, `AutoInstallUpdate`, `SkippedUpdateVersion` и `LastUpdateCheckUtc` с миграцией, нормализацией и копированием; проверка обновлений и установка сразу после загрузки по умолчанию выключены.
 - `tools\build-installer.ps1` формирует `dist\update.json` из собранного установщика и заметок `tools\update-notes.json`; установщик понимает `/relaunch`, `/previous-version`, `/noautostart` и `/nodesktop` в тихом режиме.
 - Установщик запускает DuckTape только после закрытия своего окна, если выбрано «Запустить DuckTape после установки», чтобы приложение не открывалось поверх установщика; кнопка «Запустить DuckTape» на странице готовности закрывает установщик и затем запускает приложение.
+- Workflow GitHub Actions `.github/workflows/release.yml`: по тегу `v<версия>` проверяет соответствие версии проекта, собирает Release, запускает офлайн-smoke, собирает установщик и публикует `DuckTape-Setup.exe` и `update.json` в GitHub Release.
 
 ## [0.5.0] (2026-12-21)
 
