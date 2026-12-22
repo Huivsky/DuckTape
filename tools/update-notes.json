@@ -3,12 +3,18 @@
     "ru": [
       "Кнопки в карточке «Обновления» снова компактные и стоят рядом, а не растянуты на всю ширину.",
       "Иконка загрузки обновлена везде: в заголовке раздела, карточке «Обновления» и окне обновления.",
-      "Значок «Проверить сейчас» выровнен по центру строки и больше не съезжает относительно текста."
+      "Значок «Проверить сейчас» выровнен по центру строки и больше не съезжает относительно текста.",
+      "Карточка «Обновления» в узком окне больше не растягивается по высоте.",
+      "Свои уровни, пределы и переключатели приложений теперь сохраняются и в встроенные («Игры», «Работа», «Ночь»), и в обычные профили.",
+      "Версия и статус проверки обновлений оформлены как карточка состояния с цветным значком."
     ],
     "en": [
       "The buttons in the Updates card are compact again and sit side by side instead of stretching across the full width.",
       "The download icon is updated everywhere: in the section header, the Updates card, and the update window.",
-      "The Check now icon is vertically centered and no longer shifts relative to the text."
+      "The Check now icon is vertically centered and no longer shifts relative to the text.",
+      "The Updates card no longer stretches vertically in a narrow window.",
+      "Your per-app levels, limits and switches are now saved in both built-in (Gaming, Work, Night) and custom profiles.",
+      "The version and update status are shown as a status card with a colored icon."
     ]
   },
   "0.6.3": {

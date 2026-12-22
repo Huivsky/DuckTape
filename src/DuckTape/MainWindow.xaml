@@ -730,16 +730,27 @@
                                     <StackPanel VerticalAlignment="Top">
                                         <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconDownload}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Обновления" Style="{StaticResource SectionTitle}" /></StackPanel>
 
-                                        <!-- Слева версия и статус, справа переключатели -->
-                                        <Grid Margin="0,11,0,0" VerticalAlignment="Top">
+                                        <!-- Слева карточка состояния с версией, справа переключатели -->
+                                        <Grid Margin="0,10,0,0" VerticalAlignment="Top">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="1.35*" />
                                             </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
-                                                <TextBlock x:Name="UpdateCurrentVersionText" Style="{StaticResource Caption}" />
-                                                <TextBlock x:Name="UpdateStatusText" Foreground="{StaticResource TextSoft}" FontSize="12" TextWrapping="Wrap" LineHeight="17" Margin="0,3,0,0" />
-                                            </StackPanel>
+                                            <Border x:Name="UpdateStatusCard" Grid.Column="0" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Padding="10,8" Margin="0,0,16,0" VerticalAlignment="Top">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Border x:Name="UpdateStateBadge" Width="30" Height="30" CornerRadius="15" Background="{StaticResource AmberSoft}" VerticalAlignment="Top" Margin="0,1,10,0">
+                                                        <Path x:Name="UpdateStateIcon" Data="{StaticResource IconDownload}" Fill="{StaticResource Amber}" Stretch="Uniform" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    </Border>
+                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                        <TextBlock x:Name="UpdateCurrentVersionText" Foreground="{StaticResource AmberBright}" FontSize="11" FontWeight="SemiBold" />
+                                                        <TextBlock x:Name="UpdateStatusText" Foreground="{StaticResource TextSoft}" FontSize="12" TextWrapping="Wrap" LineHeight="17" Margin="0,2,0,0" />
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Border>
                                             <StackPanel x:Name="UpdateRows" Grid.Column="1" VerticalAlignment="Top" />
                                         </Grid>
 
@@ -790,14 +801,14 @@
                                     <StackPanel>
                                         <Button Content="Назад" Click="BackToSection_Click" HorizontalAlignment="Left" Style="{StaticResource GhostButton}" Margin="0,0,0,10" />
                                         <TextBlock Text="Профили" FontSize="13" FontWeight="SemiBold" />
-                                        <TextBlock Text="Профиль заменяет параметры приглушения, распознавания и возврата. Сценарий представляет собой профиль, который ещё помнит источники и цели и может включаться сам, пока запущено нужное приложение. Встроенные «Игры», «Работа», «Ночь» можно изменить кнопкой «Сохранить» или удалить; переименовывать можно только свои профили. Профили переносятся файлом." Style="{StaticResource Caption}" Margin="0,2,0,8" TextWrapping="Wrap" />
+                                        <TextBlock Text="Профиль заменяет параметры приглушения, распознавания и возврата, а также запоминает свои уровни и пределы для приложений. Сценарий дополнительно помнит источники и может включаться сам, пока запущено нужное приложение. Встроенные «Игры», «Работа», «Ночь» можно изменить кнопкой «Сохранить» или удалить; переименовывать можно только свои профили. Профили переносятся файлом." Style="{StaticResource Caption}" Margin="0,2,0,8" TextWrapping="Wrap" />
                                         <WrapPanel x:Name="ProfilesPanel" Margin="0,0,0,4" />
                                         <Grid Margin="0,4,0,0">
                                             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                             <TextBox x:Name="ProfileNameBox" ToolTip="Имя своего профиля" KeyDown="ProfileNameBox_KeyDown" />
                                             <Button Grid.Column="1" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Click="SaveProfile_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconPlus}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="11" Height="11" Margin="0,0,7,0" /><TextBlock Text="Сохранить как профиль" /></StackPanel></Button>
                                         </Grid>
-                                        <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Margin="0,0,12,0"><TextBlock Text="Запомнить источники и цели" FontSize="12" TextWrapping="Wrap" /><TextBlock Text="Новый профиль станет сценарием и будет переключать и приложения с уровнями, а не только числа" Style="{StaticResource Caption}" TextWrapping="Wrap" /></StackPanel><CheckBox x:Name="ProfileIncludeApps" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" /></Grid>
+                                        <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><StackPanel Margin="0,0,12,0"><TextBlock Text="Запомнить источники голоса" FontSize="12" TextWrapping="Wrap" /><TextBlock Text="Приложения с их уровнями и пределами сохраняются в профиль всегда; переключатель добавит в сценарий ещё и источники" Style="{StaticResource Caption}" TextWrapping="Wrap" /></StackPanel><CheckBox x:Name="ProfileIncludeApps" Grid.Column="1" Style="{StaticResource Switch}" VerticalAlignment="Center" /></Grid>
                                         <WrapPanel Margin="0,8,0,0">
                                             <Button x:Name="RenameProfileButton" Style="{StaticResource GhostButton}" Margin="0,0,8,6" Click="RenameProfile_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconEdit}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="11" Height="11" Margin="0,0,7,0" /><TextBlock Text="Переименовать" /></StackPanel></Button>
                                             <Button x:Name="DeleteProfileButton" Style="{StaticResource GhostButton}" Foreground="{StaticResource Danger}" Margin="0,0,8,6" Click="DeleteProfile_Click"><StackPanel Orientation="Horizontal"><Path Data="{StaticResource IconClose}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="10" Height="10" Margin="0,0,7,0" /><TextBlock Text="Удалить" /></StackPanel></Button>

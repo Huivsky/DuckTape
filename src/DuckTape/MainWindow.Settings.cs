@@ -355,6 +355,16 @@ public partial class MainWindow
             s => s.AutoInstallUpdate, (s, v) => s.AutoInstallUpdate = v, false);
     }
 
+    /// <summary>Окрашивает значок состояния в карточке «Обновления» под текущий результат.</summary>
+    private void SetUpdateState(string iconKey, string fillKey, string badgeKey, string borderKey)
+    {
+        if (UpdateStateIcon == null || UpdateStateBadge == null || UpdateStatusCard == null) return;
+        if (FindResource(iconKey) is Geometry icon) UpdateStateIcon.Data = icon;
+        if (FindResource(fillKey) is Brush fill) UpdateStateIcon.Fill = fill;
+        if (FindResource(badgeKey) is Brush badge) UpdateStateBadge.Background = badge;
+        if (FindResource(borderKey) is Brush border) UpdateStatusCard.BorderBrush = border;
+    }
+
     /// <summary>Карточка «Обновления»: текущая версия, статус последней проверки и кнопка открытия обновления.</summary>
     private void RefreshUpdatesCard()
     {
@@ -371,11 +381,20 @@ public partial class MainWindow
 
         if (_updateChecking)
         {
+            SetUpdateState("IconRefresh", "Amber", "AmberSoft", "Line");
             LogLink.SetText(UpdateStatusText, Loc.T("Проверяем обновления…"));
             return;
         }
         if (_lastUpdateResult is { } result)
         {
+            var upToDate = result.Status == UpdateCheckStatus.UpToDate;
+            var skippedVersion = result.Status == UpdateCheckStatus.Skipped && result.Manifest != null;
+            var hasUpdate = result.Status == UpdateCheckStatus.Available && result.Manifest != null;
+            SetUpdateState(
+                upToDate ? "IconCheck" : hasUpdate || skippedVersion ? "IconDownload" : "IconClose",
+                upToDate ? "Good" : skippedVersion ? "Amber" : hasUpdate ? "AmberBright" : "Danger",
+                upToDate ? "GoodSoft" : skippedVersion || hasUpdate ? "AmberSoft" : "DangerSoft",
+                hasUpdate ? "AmberDark" : "Line");
             LogLink.SetText(UpdateStatusText, result.Status switch
             {
                 UpdateCheckStatus.Available when result.Manifest != null => Loc.F("Доступно обновление {0}.", result.Manifest.Version),
@@ -387,6 +406,7 @@ public partial class MainWindow
         }
         if (available != null)
         {
+            SetUpdateState("IconDownload", "AmberBright", "AmberSoft", "AmberDark");
             LogLink.SetText(UpdateStatusText, Loc.F("Доступно обновление {0}.", available.Version));
             return;
         }
@@ -394,6 +414,7 @@ public partial class MainWindow
         var skipped = (settings.SkippedUpdateVersion ?? "").Trim();
         if (skipped.Length > 0)
         {
+            SetUpdateState("IconCheck", "Amber", "AmberSoft", "Line");
             LogLink.SetText(UpdateStatusText, Loc.F("Версия {0} пропущена.", skipped));
             return;
         }
@@ -401,11 +422,13 @@ public partial class MainWindow
         if (last.Length > 0 && DateTimeOffset.TryParse(last, CultureInfo.InvariantCulture,
                 DateTimeStyles.RoundtripKind, out var when))
         {
+            SetUpdateState("IconCheck", "Good", "GoodSoft", "Line");
             LogLink.SetText(UpdateStatusText, Loc.F("Последняя проверка: {0}",
                 when.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)));
         }
         else
         {
+            SetUpdateState("IconDownload", "Amber", "AmberSoft", "Line");
             LogLink.SetText(UpdateStatusText, Loc.T("Проверка ещё не выполнялась."));
         }
     }
@@ -539,7 +562,8 @@ public partial class MainWindow
             if (preset != null && !string.IsNullOrWhiteSpace(preset.AutoProcess))
                 text.Children.Add(new Path { Data = (Geometry)FindResource("IconRefresh"), Fill = (Brush)FindResource("TextDim"), Stretch = Stretch.Uniform, Width = 10, Height = 10, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
 
-            var tip = builtIn ? Loc.T("Встроенный профиль") : preset?.HasApps == true ? Loc.T("Сценарий: параметры, источники и цели") : Loc.T("Свой профиль");
+            var tip = builtIn ? Loc.T("Встроенный профиль") : preset?.HasSources == true ? Loc.T("Сценарий: параметры, источники и цели")
+                : preset?.HasTargets == true ? Loc.T("Профиль: параметры и приложения") : Loc.T("Свой профиль");
             if (preset != null && !string.IsNullOrWhiteSpace(preset.AutoProcess))
                 tip += "\n" + string.Format(Loc.T("Включается сам, пока запущено {0}"), AppVisuals.DisplayName(preset.AutoProcess));
             if (active && modified)
@@ -623,15 +647,16 @@ public partial class MainWindow
 
         var s = _settingsStore.Current;
         var existing = s.FindProfile(name);
+        // Приложения с уровнями сохраняются всегда; переключатель добавляет источники голоса.
         // Перезапись сценария оставляет его сценарием и сохраняет правило автопереключения.
-        var includeApps = ProfileIncludeApps.IsChecked == true || existing?.HasApps == true;
-        var preset = s.CaptureProfile(name, includeApps);
+        var includeSources = ProfileIncludeApps.IsChecked == true || existing?.HasSources == true;
+        var preset = s.CaptureProfile(name, includeApps: true, includeSources);
         if (existing != null) preset.AutoProcess = existing.AutoProcess;
         s.SaveProfilePreset(preset);
         s.Profile = preset.Name;
         _selectedProfile = name;
         _settingsStore.NotifyChanged();
-        SetProfileStatus((includeApps ? Loc.T("Сценарий сохранён: ") : Loc.T("Профиль сохранён: ")) + name);
+        SetProfileStatus((includeSources ? Loc.T("Сценарий сохранён: ") : Loc.T("Профиль сохранён: ")) + name);
         ProfileNameBox.Clear();
         ProfileIncludeApps.IsChecked = false;
         ReloadFromSettings();

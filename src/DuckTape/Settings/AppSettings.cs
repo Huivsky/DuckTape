@@ -124,9 +124,17 @@ public sealed class ProfilePreset
     /// <summary>Включать профиль самостоятельно, пока запущен этот процесс (шаблон как у целей). Пустое значение означает ручное включение.</summary>
     public string AutoProcess { get; set; } = "";
 
+    /// <summary>Профиль хранит источники голоса (сценарий).</summary>
+    [JsonIgnore]
+    public bool HasSources => Sources != null && Sources.Count > 0;
+
+    /// <summary>Профиль хранит настройки приложений (цели с уровнями, пределами и переключателями).</summary>
+    [JsonIgnore]
+    public bool HasTargets => Targets != null && Targets.Count > 0;
+
     /// <summary>Профиль хранит приложения (источники или цели), то есть является сценарием.</summary>
     [JsonIgnore]
-    public bool HasApps => (Sources != null && Sources.Count > 0) || (Targets != null && Targets.Count > 0);
+    public bool HasApps => HasSources || HasTargets;
 
     public ProfilePreset Clone()
     {
@@ -711,7 +719,8 @@ public sealed class AppSettings
         if (preset != null) return IsPresetModified(preset);
         if (!IsBuiltInProfile(Profile)) return false;
         var v = BuiltInValues(Profile);
-        return DuckLevelPercent != v.DuckLevel || HoldMs != v.Hold || AttackMs != v.Attack || ReleaseMs != v.Release || ThresholdPercent != v.Threshold;
+        return DuckLevelPercent != v.DuckLevel || HoldMs != v.Hold || AttackMs != v.Attack || ReleaseMs != v.Release || ThresholdPercent != v.Threshold ||
+               (Targets ?? new List<TargetRule>()).Any(t => t != null && (!t.Enabled || t.LevelPercent.HasValue || t.LimitPercent.HasValue));
     }
 
     private bool IsPresetModified(ProfilePreset p)
@@ -737,10 +746,13 @@ public sealed class AppSettings
         (t.LevelPercent.HasValue ? t.LevelPercent.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "") + "|" +
         (t.LimitPercent.HasValue ? t.LimitPercent.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "");
 
-    /// <summary>Снимок текущих параметров как свой профиль. С <paramref name="includeApps"/> создаётся сценарий: ещё источники и цели.</summary>
-    public ProfilePreset CaptureProfile(string name, bool includeApps = false) => new ProfilePreset
+    /// <summary>
+    /// Снимок текущих параметров как профиль. С <paramref name="includeApps"/> запоминаются приложения (цели с их
+    /// уровнями, пределами и переключателями), а с <paramref name="includeSources"/> ещё и источники голоса.
+    /// </summary>
+    public ProfilePreset CaptureProfile(string name, bool includeApps = false, bool includeSources = true) => new ProfilePreset
     {
-        Sources = includeApps ? EffectiveSources.ToList() : null,
+        Sources = includeApps && includeSources ? EffectiveSources.ToList() : null,
         Targets = includeApps ? (this.Targets ?? DefaultTargets()).Select(t => t.Clone()).ToList() : null,
         Name = (name ?? "").Trim(),
         ThresholdPercent = ThresholdPercent,
@@ -946,5 +958,14 @@ public sealed class AppSettings
         Profile = canonical ?? profile;
         var v = BuiltInValues(canonical ?? profile);
         DuckLevelPercent = v.DuckLevel; HoldMs = v.Hold; AttackMs = v.Attack; ReleaseMs = v.Release; ThresholdPercent = v.Threshold;
+        // Нетронутый встроенный профиль не хранит свои настройки приложений, поэтому возвращает
+        // приложениям общие уровни и включает их — иначе они остались бы от прошлого профиля.
+        foreach (var target in Targets ?? new List<TargetRule>())
+        {
+            if (target == null) continue;
+            target.Enabled = true;
+            target.LevelPercent = null;
+            target.LimitPercent = null;
+        }
     }
 }

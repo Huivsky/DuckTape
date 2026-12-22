@@ -1110,9 +1110,10 @@ public partial class MainWindow
         var existing = s.FindProfile(s.Profile);
         if (existing != null || builtIn)
         {
-            // Изменённый встроенный или свой профиль обновляется на месте; сценарий сохраняет приложения и автопереключение.
-            var preserveApps = existing?.HasApps == true;
-            var preset = s.CaptureProfile(AppSettings.CanonicalBuiltInName(s.Profile) ?? s.Profile, preserveApps);
+            // Изменённый встроенный или свой профиль обновляется на месте. Приложения с их уровнями
+            // и пределами сохраняются в любой профиль; сценарий дополнительно хранит источники и автопереключение.
+            var includeSources = existing?.HasSources == true;
+            var preset = s.CaptureProfile(AppSettings.CanonicalBuiltInName(s.Profile) ?? s.Profile, includeApps: true, includeSources);
             if (existing != null) preset.AutoProcess = existing.AutoProcess;
             s.SaveProfilePreset(preset);
             s.Profile = preset.Name;

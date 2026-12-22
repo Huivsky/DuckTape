@@ -1099,6 +1099,7 @@ internal static class Program
         scenarioCopy.Targets![0].LevelPercent = 50;
         scenarioCopy.Sources!.Add("Zoom");
         sc.ApplyProfile("Работа");
+        sc.Targets = new List<TargetRule> { new() { Process = "Spotify" } };
         var builtInClean = !sc.IsProfileModified();
         sc.ThresholdPercent += 1;
         var builtInModified = sc.IsProfileModified();
@@ -1299,6 +1300,44 @@ internal static class Program
         var activeRepaired = handEdited.HasProfile("Ночь") && handEdited.DeletedBuiltInProfiles.Count == 0;
         failures += Check("83. Встроенные профили: изменение и удаление сохраняются в файле", persisted && activeRepaired,
             "после чтения " + persisted + ", активный восстановлен " + activeRepaired);
+
+        // Свои настройки приложений (уровень, предел, переключатель) сохраняются и в встроенный, и в обычный профиль.
+        var appProfiles = new AppSettings();
+        appProfiles.ApplyProfile("Игры");
+        appProfiles.Targets = new List<TargetRule>
+        {
+            new() { Process = "Spotify", Enabled = false, LevelPercent = 12, LimitPercent = 65 },
+            new() { Process = "chrome", Enabled = true }
+        };
+        appProfiles.SaveProfilePreset(appProfiles.CaptureProfile("Игры", includeApps: true, includeSources: false));
+        var builtInPreset = appProfiles.FindProfile("Игры");
+        var builtInCaptured = builtInPreset is { Sources: null, Targets: [{ Process: "Spotify", Enabled: false, LevelPercent: 12, LimitPercent: 65 }, { Process: "chrome", Enabled: true }] }
+                              && builtInPreset.HasTargets && !builtInPreset.HasSources && !appProfiles.IsProfileModified();
+
+        // Нетронутый встроенный профиль сбрасывает чужие настройки приложений.
+        appProfiles.ApplyProfile("Работа");
+        var resetOnBuiltIn = appProfiles.Targets.All(t => t.Enabled && !t.LevelPercent.HasValue && !t.LimitPercent.HasValue);
+        appProfiles.ApplyProfile("Игры");
+        var reapplyBuiltIn = appProfiles.Targets is [{ Process: "Spotify", Enabled: false, LevelPercent: 12, LimitPercent: 65 }, { Process: "chrome", Enabled: true }];
+        appProfiles.Targets[0].LevelPercent = 20;
+        var builtInModifiedByApps = appProfiles.IsProfileModified();
+
+        // Обычный профиль тоже всегда запоминает приложения, даже без источников.
+        appProfiles.Targets = new List<TargetRule> { new() { Process = "Spotify", Enabled = true, LevelPercent = 5, LimitPercent = 90 } };
+        var customWithApps = appProfiles.CaptureProfile("Тихий", includeApps: true, includeSources: false);
+        appProfiles.SaveProfilePreset(customWithApps);
+        appProfiles.ApplyProfile("Ночь");
+        var nightReset = appProfiles.Targets.All(t => t.Enabled && !t.LevelPercent.HasValue && !t.LimitPercent.HasValue);
+        appProfiles.ApplyProfile("Тихий");
+        var customApplied = appProfiles.Targets is [{ Process: "Spotify", Enabled: true, LevelPercent: 5, LimitPercent: 90 }]
+                            && !appProfiles.IsProfileModified();
+        appProfiles.Targets[0].LimitPercent = 70;
+        var customModifiedByApps = appProfiles.IsProfileModified();
+        failures += Check("108. Профили: свои настройки приложений сохраняются во встроенный и обычный",
+            builtInCaptured && resetOnBuiltIn && reapplyBuiltIn && builtInModifiedByApps &&
+            nightReset && customApplied && customModifiedByApps,
+            "встроенный " + builtInCaptured + "/" + resetOnBuiltIn + "/" + reapplyBuiltIn + "/" + builtInModifiedByApps +
+            ", обычный " + nightReset + "/" + customApplied + "/" + customModifiedByApps);
 
         return failures;
     }
