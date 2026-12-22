@@ -129,15 +129,15 @@ public partial class UpdateWindow : Window
     {
         if (Portable)
         {
-            StatusText.Text = Loc.T("Portable-сборку нужно скачать вручную: автоматическая замена работающего файла не выполняется.");
+            LogLink.SetText(StatusText, Loc.T("Portable-сборку нужно скачать вручную: автоматическая замена работающего файла не выполняется."));
             return;
         }
         if (_downloaded)
         {
-            StatusText.Text = Loc.T("Установщик загружен и проверен по размеру и SHA-256.");
+            LogLink.SetText(StatusText, Loc.T("Установщик загружен и проверен по размеру и SHA-256."));
             return;
         }
-        StatusText.Text = Loc.T("Установщик будет проверен по размеру и SHA-256 перед запуском.");
+        LogLink.SetText(StatusText, Loc.T("Установщик будет проверен по размеру и SHA-256 перед запуском."));
     }
 
     private void UpdateActionText()
@@ -173,7 +173,7 @@ public partial class UpdateWindow : Window
         ProgressPanel.Visibility = Visibility.Visible;
         DownloadProgress.Value = 0;
         ProgressText.Text = Loc.T("Загрузка…");
-        StatusText.Text = Loc.T("Скачиваем установщик и проверяем контрольные данные.");
+        LogLink.SetText(StatusText, Loc.T("Скачиваем установщик и проверяем контрольные данные."));
         ActionButton.Content = Loc.T("Отмена");
         ActionButton.IsEnabled = true;
         SkipButton.IsEnabled = false;
@@ -201,23 +201,23 @@ public partial class UpdateWindow : Window
                 }
                 else
                 {
-                    StatusText.Text = Loc.T("Установщик загружен и проверен. Можно установить обновление и перезапустить DuckTape.");
+                    LogLink.SetText(StatusText, Loc.T("Установщик загружен и проверен. Можно установить обновление и перезапустить DuckTape."));
                 }
             }
             else if (result.Error == "canceled")
             {
-                StatusText.Text = Loc.T("Загрузка отменена.");
+                LogLink.SetText(StatusText, Loc.T("Загрузка отменена."));
             }
             else
             {
                 Log.Warn("update.download", result.Error ?? "unknown");
-                StatusText.Text = Loc.T("Не удалось скачать обновление. Подробности записаны в duck.log.");
+                LogLink.SetText(StatusText, Loc.T("Не удалось скачать обновление. Подробности записаны в duck.log."));
             }
         }
         catch (Exception ex)
         {
             Log.Warn("update.download", ex);
-            StatusText.Text = Loc.T("Не удалось скачать обновление. Подробности записаны в duck.log.");
+            LogLink.SetText(StatusText, Loc.T("Не удалось скачать обновление. Подробности записаны в duck.log."));
         }
         finally
         {
@@ -237,7 +237,7 @@ public partial class UpdateWindow : Window
         if (_setupPath == null || !UpdateFeed.VerifyFile(_setupPath, _manifest.Setup.Size, _manifest.Setup.Sha256, out error))
         {
             Log.Warn("update.verify", error ?? "missing");
-            StatusText.Text = Loc.T("Файл обновления не прошёл проверку. Скачайте его ещё раз.");
+            LogLink.SetText(StatusText, Loc.T("Файл обновления не прошёл проверку. Скачайте его ещё раз."));
             _downloaded = false;
             UpdateActionText();
             return;
@@ -256,7 +256,7 @@ public partial class UpdateWindow : Window
         catch (Exception ex)
         {
             Log.Warn("update.install", ex);
-            StatusText.Text = Loc.T("Не удалось запустить установщик. Подробности записаны в duck.log.");
+            LogLink.SetText(StatusText, Loc.T("Не удалось запустить установщик. Подробности записаны в duck.log."));
             MessageBox.Show(Loc.T("Не удалось запустить установщик обновления. Подробности записаны в duck.log."),
                 "DuckTape", MessageBoxButton.OK, MessageBoxImage.Warning);
         }

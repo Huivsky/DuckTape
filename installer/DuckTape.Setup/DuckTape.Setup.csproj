@@ -9,7 +9,7 @@
     <RootNamespace>DuckTape.Setup</RootNamespace>
     <ApplicationIcon>..\..\src\DuckTape\Assets\DuckTape.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.6.1</Version>
+    <Version>0.6.2</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>DuckTape</Product>
     <Authors>Hoovsky</Authors>

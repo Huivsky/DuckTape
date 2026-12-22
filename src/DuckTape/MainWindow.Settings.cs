@@ -371,42 +371,42 @@ public partial class MainWindow
 
         if (_updateChecking)
         {
-            UpdateStatusText.Text = Loc.T("Проверяем обновления…");
+            LogLink.SetText(UpdateStatusText, Loc.T("Проверяем обновления…"));
             return;
         }
         if (_lastUpdateResult is { } result)
         {
-            UpdateStatusText.Text = result.Status switch
+            LogLink.SetText(UpdateStatusText, result.Status switch
             {
                 UpdateCheckStatus.Available when result.Manifest != null => Loc.F("Доступно обновление {0}.", result.Manifest.Version),
                 UpdateCheckStatus.UpToDate => Loc.F("Обновлений нет: версия {0} — последняя.", App.AppVersion),
                 UpdateCheckStatus.Skipped when result.Manifest != null => Loc.F("Версия {0} пропущена.", result.Manifest.Version),
                 _ => Loc.T("Не удалось проверить обновления. Подробности записаны в duck.log.")
-            };
+            });
             return;
         }
         if (available != null)
         {
-            UpdateStatusText.Text = Loc.F("Доступно обновление {0}.", available.Version);
+            LogLink.SetText(UpdateStatusText, Loc.F("Доступно обновление {0}.", available.Version));
             return;
         }
         var settings = _settingsStore.Current;
         var skipped = (settings.SkippedUpdateVersion ?? "").Trim();
         if (skipped.Length > 0)
         {
-            UpdateStatusText.Text = Loc.F("Версия {0} пропущена.", skipped);
+            LogLink.SetText(UpdateStatusText, Loc.F("Версия {0} пропущена.", skipped));
             return;
         }
         var last = (settings.LastUpdateCheckUtc ?? "").Trim();
         if (last.Length > 0 && DateTimeOffset.TryParse(last, CultureInfo.InvariantCulture,
                 DateTimeStyles.RoundtripKind, out var when))
         {
-            UpdateStatusText.Text = Loc.F("Последняя проверка: {0}",
-                when.ToLocalTime().ToString("g", CultureInfo.CurrentCulture));
+            LogLink.SetText(UpdateStatusText, Loc.F("Последняя проверка: {0}",
+                when.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)));
         }
         else
         {
-            UpdateStatusText.Text = Loc.T("Проверка ещё не выполнялась.");
+            LogLink.SetText(UpdateStatusText, Loc.T("Проверка ещё не выполнялась."));
         }
     }
 

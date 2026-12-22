@@ -364,6 +364,15 @@ internal static class Program
                 first.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
         if (checkedCount < 5) ok = false;
+        var linkBlock = new TextBlock();
+        LogLink.SetText(linkBlock, Loc.T("Не удалось проверить обновления. Подробности записаны в duck.log."));
+        var logLinks = linkBlock.Inlines.OfType<Hyperlink>()
+            .Where(h => h.Inlines.OfType<Run>().Any(r => r.Text == "duck.log")).Count();
+        if (logLinks != 1)
+        {
+            ok = false;
+            Console.WriteLine($"UPDATES FAIL [{lang}] duck.log link={logLinks}");
+        }
         Console.WriteLine(ok
             ? $"UPDATES [{lang}] card=ok order={updatesIndex} checked={checkedCount}"
             : $"UPDATES FAIL [{lang}] order={uiIndex}/{updatesIndex}/{diagnosticsIndex} checked={checkedCount}");

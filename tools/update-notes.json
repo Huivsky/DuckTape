@@ -1,4 +1,16 @@
 {
+  "0.6.2": {
+    "ru": [
+      "Имя duck.log в сообщении об ошибке проверки или загрузки обновления стало ссылкой: журнал открывается по нажатию.",
+      "Ссылка есть в карточке «Обновления» в настройках и в окне обновления.",
+      "Если открыть журнал не удалось, DuckTape показывает сообщение с причиной."
+    ],
+    "en": [
+      "The duck.log name in update check or download errors is now a link that opens the log when clicked.",
+      "The link is available in the Updates card in Settings and in the update window.",
+      "If the log cannot be opened, DuckTape shows a message with the reason."
+    ]
+  },
   "0.6.1": {
     "ru": [
       "Сборка DuckTape и установщика проходит без предупреждений компилятора.",
