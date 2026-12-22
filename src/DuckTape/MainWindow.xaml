@@ -726,12 +726,12 @@
                                     </StackPanel>
                                 </Border>
                                 <!-- Обновления -->
-                                <Border x:Name="SettingsCardUpdates" Style="{StaticResource Card}" Margin="0,0,0,14">
-                                    <StackPanel>
+                                <Border x:Name="SettingsCardUpdates" Style="{StaticResource Card}" Margin="0,0,0,14" VerticalAlignment="Top">
+                                    <StackPanel VerticalAlignment="Top">
                                         <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconDownload}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Обновления" Style="{StaticResource SectionTitle}" /></StackPanel>
 
                                         <!-- Слева версия и статус, справа переключатели -->
-                                        <Grid Margin="0,11,0,0">
+                                        <Grid Margin="0,11,0,0" VerticalAlignment="Top">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
@@ -740,7 +740,7 @@
                                                 <TextBlock x:Name="UpdateCurrentVersionText" Style="{StaticResource Caption}" />
                                                 <TextBlock x:Name="UpdateStatusText" Foreground="{StaticResource TextSoft}" FontSize="12" TextWrapping="Wrap" LineHeight="17" Margin="0,3,0,0" />
                                             </StackPanel>
-                                            <StackPanel x:Name="UpdateRows" Grid.Column="1" VerticalAlignment="Center" />
+                                            <StackPanel x:Name="UpdateRows" Grid.Column="1" VerticalAlignment="Top" />
                                         </Grid>
 
                                         <Border x:Name="UpdatePortableNote" Visibility="Collapsed" Background="{StaticResource AmberSoft}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="9" Padding="11,8" Margin="0,10,0,0">
