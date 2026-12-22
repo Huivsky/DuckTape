@@ -199,7 +199,8 @@ public partial class App : Application
         try
         {
             var executable = Environment.ProcessPath;
-            if (string.IsNullOrWhiteSpace(executable)) executable = typeof(App).Assembly.Location;
+            if (string.IsNullOrWhiteSpace(executable))
+                executable = Path.Combine(AppContext.BaseDirectory, "DuckTape.exe");
             _updates = new UpdateService(AppVersion, executable);
         }
         catch (Exception ex) { Log.Warn("update.init", ex); }
