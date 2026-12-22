@@ -801,14 +801,14 @@ internal static class Program
         store = Load("""{"SettingsVersion":8,"Targets":[]}""");
         store.Save();
         s = Load().Current;
-        failures += Check("97. v8 → v9: автообновление включено по умолчанию, поля пустые",
-            s.SettingsVersion == 9 && s.AutoUpdateCheck && s.AutoInstallUpdate &&
+        failures += Check("97. v8 → v9: автообновление выключено по умолчанию, поля пустые",
+            s.SettingsVersion == 9 && !s.AutoUpdateCheck && !s.AutoInstallUpdate &&
             s.SkippedUpdateVersion == "" && s.LastUpdateCheckUtc == "", "новые поля версии 9");
-        store = Load("""{"SettingsVersion":8,"AutoUpdateCheck":false,"AutoInstallUpdate":false,"SkippedUpdateVersion":" 0.5.0 ","LastUpdateCheckUtc":" 2026-12-21T10:00:00.0000000+00:00 ","Targets":[]}""");
+        store = Load("""{"SettingsVersion":8,"AutoUpdateCheck":true,"AutoInstallUpdate":true,"SkippedUpdateVersion":" 0.5.0 ","LastUpdateCheckUtc":" 2026-12-21T10:00:00.0000000+00:00 ","Targets":[]}""");
         store.Save();
         s = Load().Current;
-        failures += Check("97б. v8 → v9: выключенные проверки и значения сохраняются",
-            s.SettingsVersion == 9 && !s.AutoUpdateCheck && !s.AutoInstallUpdate &&
+        failures += Check("97б. v8 → v9: включённые проверки и значения сохраняются",
+            s.SettingsVersion == 9 && s.AutoUpdateCheck && s.AutoInstallUpdate &&
             s.SkippedUpdateVersion == "0.5.0" &&
             s.LastUpdateCheckUtc == "2026-12-21T10:00:00.0000000+00:00", "без сброса");
         store = Load("""{"SettingsVersion":8,"SkippedUpdateVersion":"bad","LastUpdateCheckUtc":"вчера","Targets":[]}""");

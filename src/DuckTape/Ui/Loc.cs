@@ -742,9 +742,9 @@ public static class Loc
         ["Проверить обновления"] = "Check for updates",
         ["Доступно обновление {0}"] = "Update {0} is available",
         ["Доступно обновление DuckTape {0}."] = "DuckTape update {0} is available.",
-        ["DuckTape сам проверяет обновления в GitHub Releases и показывает доступную версию в настройках, футере и меню трея."] = "DuckTape checks for updates on GitHub Releases by itself and shows the available version in Settings, the footer and the tray menu.",
+        ["DuckTape может сам проверять обновления в GitHub Releases и показывать доступную версию в настройках, футере и меню трея."] = "DuckTape can check for updates on GitHub Releases by itself and show the available version in Settings, the footer and the tray menu.",
         ["Обновление скачивается в фоне, проверяется по размеру и SHA-256 и устанавливается тихим установщиком с перезапуском DuckTape."] = "The update is downloaded in the background, verified by size and SHA-256 and installed by the silent installer, which restarts DuckTape.",
-        ["В настройках можно отключить автопроверку, включить установку сразу после загрузки или пропустить версию."] = "In Settings you can turn automatic checks off, enable installing right after download, or skip a version.",
+        ["Проверка обновлений и установка сразу после загрузки включаются в настройках и по умолчанию выключены; версию можно пропустить."] = "Update checks and installing right after download are enabled in Settings and are off by default; a version can be skipped.",
         ["Portable-сборка проверяет обновления и открывает страницу релиза, не заменяя запущенный файл."] = "The portable build checks for updates and opens the release page without replacing the running file.",
         ["Заметки к версии приходят из манифеста обновления на русском и английском."] = "Release notes come from the update manifest in Russian and English.",
     };

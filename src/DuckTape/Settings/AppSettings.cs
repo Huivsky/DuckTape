@@ -347,11 +347,11 @@ public sealed class AppSettings
     /// <summary>Версия, для которой пользователь уже видел встроенное «Что нового».</summary>
     public string SeenVersion { get; set; } = "";
 
-    /// <summary>Проверять обновления в фоне не чаще раза в сутки.</summary>
-    public bool AutoUpdateCheck { get; set; } = true;
+    /// <summary>Проверять обновления в фоне не чаще раза в сутки. По умолчанию выключено.</summary>
+    public bool AutoUpdateCheck { get; set; }
 
-    /// <summary>После загрузки сразу установить обновление и перезапустить DuckTape без отдельного вопроса.</summary>
-    public bool AutoInstallUpdate { get; set; } = true;
+    /// <summary>После загрузки сразу установить обновление и перезапустить DuckTape без отдельного вопроса. По умолчанию выключено.</summary>
+    public bool AutoInstallUpdate { get; set; }
 
     /// <summary>Версия, которую пользователь попросил больше не предлагать. Ручная проверка показывает её снова.</summary>
     public string SkippedUpdateVersion { get; set; } = "";

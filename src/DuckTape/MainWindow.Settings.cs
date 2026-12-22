@@ -350,9 +350,9 @@ public partial class MainWindow
     private void BuildUpdateRows()
     {
         AddToggleRow(UpdateRows, "Проверять обновления автоматически", "DuckTape сам проверяет GitHub Releases в фоне, не чаще раза в сутки. Ошибки сети пишутся только в лог.",
-            s => s.AutoUpdateCheck, (s, v) => s.AutoUpdateCheck = v, true);
+            s => s.AutoUpdateCheck, (s, v) => s.AutoUpdateCheck = v, false);
         AddToggleRow(UpdateRows, "Сразу устанавливать после загрузки", "После загрузки установщик проверит размер и SHA-256, установит обновление и перезапустит DuckTape.",
-            s => s.AutoInstallUpdate, (s, v) => s.AutoInstallUpdate = v, true);
+            s => s.AutoInstallUpdate, (s, v) => s.AutoInstallUpdate = v, false);
     }
 
     /// <summary>Карточка «Обновления»: текущая версия, статус последней проверки и кнопка открытия обновления.</summary>

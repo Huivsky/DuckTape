@@ -144,7 +144,7 @@ public sealed class SettingsStore
                 if (loaded.SettingsVersion < 8)
                     loaded.OnboardingCompleted = true;
 
-                // Версия < 9: автообновление. Старые файлы получают проверку и немедленную установку по умолчанию.
+                // Версия < 9: автообновление. Старые файлы получают выключенные проверку и установку по умолчанию.
                 if (loaded.SettingsVersion < 9)
                     Log.Info("settings.migrate", "Добавлены настройки обновлений версии 9");
 
