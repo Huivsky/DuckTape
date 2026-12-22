@@ -152,6 +152,8 @@ internal static class Program
         if (!CheckTour(window, root, size, lang)) issues++;
         if (!CheckHelp(lang)) issues++;
         if (!CheckWhatsNew(lang)) issues++;
+        if (!CheckUpdatesCard(window, root, size, lang)) issues++;
+        if (!CheckUpdateWindow(lang)) issues++;
         Console.WriteLine($"TEXT TOTAL problems={issues}");
         return issues == 0 ? 0 : 4;
     }
@@ -305,6 +307,180 @@ internal static class Program
                 ok = false;
             }
             window.Close();
+        }
+        return ok;
+    }
+
+    /// <summary>Карточка «Обновления» в настройках: оглавление, переключатели, статус и кнопки без обрезки.</summary>
+    private static bool CheckUpdatesCard(MainWindow window, FrameworkElement root, Size size, string lang)
+    {
+        foreach (var id in new[] { "PaneTape", "PaneApps", "QuickPanel" })
+            ((FrameworkElement)window.FindName(id)).Visibility = Visibility.Collapsed;
+        var settings = (FrameworkElement)window.FindName("PaneSettings");
+        settings.Visibility = Visibility.Visible;
+        var list = window.FindName("SectionList") as Panel;
+        var buttons = list?.Children.OfType<Button>().ToList() ?? new List<Button>();
+        var updatesButton = buttons.FirstOrDefault(b => b.Tag as string == "SettingsCardUpdates");
+        var card = window.FindName("SettingsCardUpdates") as FrameworkElement;
+        var order = buttons.Select(b => b.Tag as string).ToList();
+        var uiIndex = order.IndexOf("SettingsCardUi");
+        var updatesIndex = order.IndexOf("SettingsCardUpdates");
+        var diagnosticsIndex = order.IndexOf("SettingsCardDiagnostics");
+        var ok = updatesButton != null && card != null && updatesIndex > uiIndex && updatesIndex < diagnosticsIndex;
+        var checkedCount = 0;
+        if (ok)
+        {
+            updatesButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            root.Measure(size);
+            root.Arrange(new Rect(size));
+            root.UpdateLayout();
+            ok = card!.Visibility == Visibility.Visible;
+            var status = window.FindName("UpdateStatusText") as TextBlock;
+            var check = window.FindName("UpdateCheckButton") as Button;
+            var open = window.FindName("UpdateOpenButton") as FrameworkElement;
+            if (status == null || string.IsNullOrWhiteSpace(status.Text) || check == null || open == null)
+            {
+                ok = false;
+                Console.WriteLine($"UPDATES FAIL [{lang}] missing status/check/open controls");
+            }
+            void Visit(DependencyObject node)
+            {
+                if (node is UIElement el && el.Visibility != Visibility.Visible) return;
+                if (node is TextBlock t && !string.IsNullOrWhiteSpace(t.Text))
+                {
+                    checkedCount++;
+                    var problem = Clipped(t);
+                    if (problem != null)
+                    {
+                        ok = false;
+                        Console.WriteLine($"CLIP-TEXT [updates {lang}] {t.Name} {problem}: {t.Text}");
+                    }
+                }
+                for (var i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+                    Visit(VisualTreeHelper.GetChild(node, i));
+            }
+            Visit(card);
+            if (buttons.FirstOrDefault(b => b.Tag as string == "SettingsCardDuck") is Button first)
+                first.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        if (checkedCount < 5) ok = false;
+        Console.WriteLine(ok
+            ? $"UPDATES [{lang}] card=ok order={updatesIndex} checked={checkedCount}"
+            : $"UPDATES FAIL [{lang}] order={uiIndex}/{updatesIndex}/{diagnosticsIndex} checked={checkedCount}");
+        return ok;
+    }
+
+    /// <summary>Окно обновления: заметки, размер и кнопки помещаются в окно в установленном и portable-режимах.</summary>
+    private static bool CheckUpdateWindow(string lang)
+    {
+        var ok = true;
+        var temp = Directory.CreateTempSubdirectory("ducktape-update-layout-");
+        try
+        {
+            var installedDir = Path.Combine(temp.FullName, "installed");
+            var portableDir = Path.Combine(temp.FullName, "portable");
+            Directory.CreateDirectory(installedDir);
+            Directory.CreateDirectory(portableDir);
+            var installedExe = Path.Combine(installedDir, "DuckTape.exe");
+            var portableExe = Path.Combine(portableDir, "DuckTape.exe");
+            File.WriteAllBytes(installedExe, Array.Empty<byte>());
+            File.WriteAllBytes(portableExe, Array.Empty<byte>());
+            File.WriteAllBytes(Path.Combine(installedDir, UpdateInstaller.UninstallerName), Array.Empty<byte>());
+
+            var payload = new byte[12345];
+            var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(payload)).ToLowerInvariant();
+            var note = ReleaseNotes.All.First(n => n.Version == "0.6.0");
+            var notes = note.Points.Select(Loc.T).ToList();
+            var manifest = new UpdateManifest
+            {
+                Schema = UpdateFeed.CurrentSchema,
+                Version = "0.6.0",
+                PublishedAt = new DateTimeOffset(2026, 12, 22, 10, 0, 0, TimeSpan.Zero),
+                Channel = UpdateFeed.Channel,
+                Notes = new UpdateNotes { Ru = notes, En = notes },
+                Setup = new UpdateSetup
+                {
+                    Url = "https://example.test/DuckTape-Setup.exe",
+                    Size = payload.Length,
+                    Sha256 = sha
+                }
+            };
+
+            foreach (var mode in new[] { "installed", "portable" })
+            {
+                using var service = new UpdateService("0.5.0",
+                    mode == "installed" ? installedExe : portableExe,
+                    "https://updates.test/update.json", Path.Combine(temp.FullName, "updates"));
+                var window = new UpdateWindow(manifest, service);
+                var root = (FrameworkElement)window.Content;
+                var size = new Size(window.Width, window.Height);
+                root.Measure(size);
+                root.Arrange(new Rect(size));
+                root.UpdateLayout();
+                var count = 0;
+                var buttons = new List<Button>();
+                void Visit(DependencyObject node)
+                {
+                    if (node is UIElement el && el.Visibility != Visibility.Visible) return;
+                    if (node is Button button) buttons.Add(button);
+                    if (node is TextBlock t && !string.IsNullOrWhiteSpace(t.Text))
+                    {
+                        count++;
+                        var problem = Clipped(t);
+                        if (problem != null)
+                        {
+                            ok = false;
+                            Console.WriteLine($"CLIP-TEXT [updatewindow {lang} {mode}] {t.Name} {problem}: {t.Text}");
+                        }
+                    }
+                    for (var i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+                        Visit(VisualTreeHelper.GetChild(node, i));
+                }
+                Visit(root);
+
+                var portableNote = window.FindName("PortableNote") as FrameworkElement;
+                var autoRow = window.FindName("AutoInstallRow") as FrameworkElement;
+                var modeOk = mode == "installed"
+                    ? portableNote?.Visibility == Visibility.Collapsed && autoRow?.Visibility == Visibility.Visible
+                    : portableNote?.Visibility == Visibility.Visible && autoRow?.Visibility == Visibility.Collapsed;
+                var outOfBounds = buttons.Any(b =>
+                {
+                    var p = b.TranslatePoint(new Point(0, 0), root);
+                    return p.X < -0.5 || p.Y < -0.5 ||
+                           p.X + b.ActualWidth > root.ActualWidth + 0.5 ||
+                           p.Y + b.ActualHeight > root.ActualHeight + 0.5;
+                });
+                var overlap = false;
+                for (var i = 0; i < buttons.Count && !overlap; i++)
+                {
+                    var a = buttons[i].TranslatePoint(new Point(0, 0), root);
+                    var rectA = new Rect(a.X, a.Y, buttons[i].ActualWidth, buttons[i].ActualHeight);
+                    for (var j = i + 1; j < buttons.Count; j++)
+                    {
+                        var b = buttons[j].TranslatePoint(new Point(0, 0), root);
+                        var rectB = new Rect(b.X, b.Y, buttons[j].ActualWidth, buttons[j].ActualHeight);
+                        if (rectA.IntersectsWith(rectB))
+                        {
+                            overlap = true;
+                            break;
+                        }
+                    }
+                }
+                if (!modeOk || outOfBounds || overlap || count < 8)
+                {
+                    ok = false;
+                    Console.WriteLine($"UPDATEWINDOW FAIL [{lang} {mode}] mode={modeOk} bounds={outOfBounds} " +
+                                      $"overlap={overlap} checked={count} buttons=" +
+                                      string.Join(" | ", buttons.Select(ButtonLabel)));
+                }
+                Console.WriteLine($"UPDATEWINDOW {lang} {mode} {size.Width}x{size.Height} checked={count} " +
+                                  $"buttons={buttons.Count} mode-ok={modeOk}");
+                window.Close();
+            }
+        }
+        finally
+        {
+            try { temp.Delete(true); } catch { }
         }
         return ok;
     }

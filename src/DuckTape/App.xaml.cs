@@ -17,9 +17,13 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Threading;
 using DuckTape.Audio;
 using DuckTape.Diagnostics;
 using DuckTape.Settings;
@@ -38,11 +42,18 @@ public partial class App : Application
     private TrayIconHost? _tray;
     private GlobalHotkeys? _hotkeys;
     private ProfileAutoSwitcher? _autoSwitcher;
+    private UpdateService? _updates;
+    private UpdateWindow? _updateWindow;
+    private DispatcherTimer? _updateTimer;
+    private readonly SemaphoreSlim _updateCheckLock = new(1, 1);
     private bool _onboardingOpen;
 
     public static SettingsStore Store { get; private set; } = new SettingsStore();
     public static AudioDuckingEngine? Engine { get; private set; }
     public static bool IsExiting { get; private set; }
+
+    /// <summary>Проверка обновлений и доступный манифест; в тестах может отсутствовать.</summary>
+    public static UpdateService? Updates => Instance?._updates;
 
     /// <summary>Ошибки последней регистрации горячих клавиш по привязкам, их показывают карточки в «Настройках».</summary>
     public static System.Collections.Generic.IReadOnlyDictionary<HotkeyBinding, string> LastHotkeyErrors { get; private set; } =
@@ -185,6 +196,14 @@ public partial class App : Application
         Engine = new AudioDuckingEngine(Store);
         Engine.Start();
 
+        try
+        {
+            var executable = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(executable)) executable = typeof(App).Assembly.Location;
+            _updates = new UpdateService(AppVersion, executable);
+        }
+        catch (Exception ex) { Log.Warn("update.init", ex); }
+
         // До создания главного окна: при обновлении отметить, показывать ли «Что нового».
         // Первый запуск с чистыми настройками: подставить найденные приложения в обучение.
         var preselectDetected = !Store.Current.OnboardingCompleted && string.IsNullOrEmpty(Store.Current.LastRunVersion);
@@ -256,6 +275,8 @@ public partial class App : Application
             }
         }
 
+        StartUpdateTimer();
+
         DispatcherUnhandledException += (_, args) =>
         {
             LogFatal("dispatcher", args.Exception);
@@ -264,7 +285,121 @@ public partial class App : Application
     }
 
     public static string AppVersion =>
-        typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.5.0";
+        typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.6.0";
+
+    /// <summary>
+    /// Фоновая проверка обновлений: первая попытка после короткой задержки, затем раз в час
+    /// проверяется, не прошли ли сутки с последней. Ошибки сети пишутся только в лог.
+    /// </summary>
+    private void StartUpdateTimer()
+    {
+        if (_updates == null) return;
+        _updateTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(15) };
+        _updateTimer.Tick += OnUpdateTimerTick;
+        _updateTimer.Start();
+    }
+
+    private async void OnUpdateTimerTick(object? sender, EventArgs e)
+    {
+        if (_updateTimer == null) return;
+        if (_updateTimer.Interval < TimeSpan.FromHours(1))
+            _updateTimer.Interval = TimeSpan.FromHours(1);
+        if (!Store.Current.AutoUpdateCheck) return;
+        if (!UpdateFeed.IsCheckDue(Store.Current.LastUpdateCheckUtc, DateTimeOffset.UtcNow)) return;
+        await RunUpdateCheckAsync(manual: false);
+    }
+
+    /// <summary>Ручная или фоновая проверка обновлений с общим замком и сохранением времени попытки.</summary>
+    public static async Task<UpdateCheckResult> CheckForUpdatesAsync(bool manual, CancellationToken cancellationToken = default)
+    {
+        var app = Instance;
+        if (app == null) return new UpdateCheckResult(UpdateCheckStatus.Error, Error: "unavailable");
+        return await app.RunUpdateCheckAsync(manual, cancellationToken);
+    }
+
+    private async Task<UpdateCheckResult> RunUpdateCheckAsync(bool manual, CancellationToken cancellationToken = default)
+    {
+        if (_updates == null) return new UpdateCheckResult(UpdateCheckStatus.Error, Error: "unavailable");
+        await _updateCheckLock.WaitAsync(cancellationToken);
+        try
+        {
+            var result = await _updates.CheckAsync(manual, Store.Current.SkippedUpdateVersion, cancellationToken);
+            if (result.Status == UpdateCheckStatus.Error && result.Error == "canceled") return result;
+
+            Store.Current.LastUpdateCheckUtc = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+            Store.Save();
+
+            if (!manual && result.Status == UpdateCheckStatus.Available && result.Manifest != null)
+            {
+                Log.Info("update.check", "available=" + result.Manifest.Version);
+                _tray?.ShowInfo(Loc.F("Доступно обновление DuckTape {0}.", result.Manifest.Version));
+            }
+            else if (result.Status == UpdateCheckStatus.Error)
+            {
+                Log.Warn("update.check", result.Error ?? "unknown");
+            }
+            return result;
+        }
+        catch (OperationCanceledException)
+        {
+            return new UpdateCheckResult(UpdateCheckStatus.Error, Error: "canceled");
+        }
+        finally
+        {
+            _updateCheckLock.Release();
+        }
+    }
+
+    /// <summary>Открывает окно доступного обновления; для portable-сборки оно ведёт на страницу релиза.</summary>
+    public static void ShowUpdateWindow(UpdateManifest? manifest = null)
+    {
+        var app = Instance;
+        if (app?._updates == null) return;
+        var target = manifest ?? app._updates.Available;
+        if (target == null) return;
+        try
+        {
+            if (app.Dispatcher.CheckAccess()) app.OpenUpdateWindow(target);
+            else app.Dispatcher.BeginInvoke(new Action(() => app.OpenUpdateWindow(target)));
+        }
+        catch (Exception ex) { Log.Warn("update.window", ex); }
+    }
+
+    private void OpenUpdateWindow(UpdateManifest manifest)
+    {
+        if (_updates == null) return;
+        if (_updateWindow != null)
+        {
+            if (_updateWindow.IsVisible) _updateWindow.Activate();
+            return;
+        }
+        try
+        {
+            var window = new UpdateWindow(manifest, _updates);
+            if (MainWindow is { IsVisible: true } owner && !ReferenceEquals(owner, window))
+            {
+                window.Owner = owner;
+                window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            }
+            else
+            {
+                window.ShowInTaskbar = true;
+                window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            }
+            _updateWindow = window;
+            window.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_updateWindow, window)) _updateWindow = null;
+            };
+            window.Show();
+            window.Activate();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("update.window", ex);
+            _updateWindow = null;
+        }
+    }
 
     /// <summary>Окно «Что нового» после обновления; после показа версия считается просмотренной.</summary>
     private void RunWhatsNew(MainWindow window, IReadOnlyList<ReleaseNote> notes, string previousVersion)
@@ -414,6 +549,12 @@ public partial class App : Application
         try
         {
             Store.Changed -= OnSettingsChanged;
+            _updateTimer?.Stop();
+            _updateTimer = null;
+            _updateWindow?.Close();
+            _updateWindow = null;
+            _updates?.Dispose();
+            _updates = null;
             _autoSwitcher?.Dispose();
             _hotkeys?.Dispose();
             Engine?.Dispose();

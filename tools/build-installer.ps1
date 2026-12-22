@@ -2,7 +2,8 @@
 <#
 .SYNOPSIS
     Builds DuckTape-Setup.exe: publishes the portable DuckTape build, compiles the
-    small in-app uninstaller, packs both into the setup payload and embeds it.
+    small in-app uninstaller, packs both into the setup payload, embeds it and
+    writes the update.json manifest next to the setup.
 .PARAMETER SkipPublish
     Reuse the existing dist\DuckTape-win-x64-portable output instead of publishing.
 .PARAMETER Configuration
@@ -26,6 +27,9 @@ $uninstallerSource = Join-Path $repo 'installer\DuckTape.Uninstall\Program.cs'
 $uninstallerManifest = Join-Path $repo 'installer\DuckTape.Uninstall\app.manifest'
 $icon = Join-Path $repo 'src\DuckTape\Assets\DuckTape.ico'
 $distSetup = Join-Path $repo 'dist\DuckTape-Setup.exe'
+$distManifest = Join-Path $repo 'dist\update.json'
+$appProject = Join-Path $repo 'src\DuckTape\DuckTape.csproj'
+$notesFile = Join-Path $repo 'tools\update-notes.json'
 
 function Invoke-Checked {
     param(
@@ -128,6 +132,48 @@ Copy-Item -LiteralPath $builtSetup -Destination $distSetup -Force
 $setupInfo = Get-Item -LiteralPath $distSetup
 $payloadInfo = Get-Item -LiteralPath $setupPayload
 $uninstallerInfo = Get-Item -LiteralPath $uninstallerOut
+
+# Манифест обновления: версия из проекта, заметки RU/EN из tools\update-notes.json,
+# размер и SHA-256 берутся из только что собранного установщика.
+$projectXml = Get-Content -LiteralPath $appProject -Raw -Encoding UTF8
+$versionMatch = [regex]::Match($projectXml, '<Version>([^<]+)</Version>')
+if (-not $versionMatch.Success) {
+    throw "Cannot read <Version> from $appProject"
+}
+$appVersion = $versionMatch.Groups[1].Value.Trim()
+$notesAll = Get-Content -LiteralPath $notesFile -Raw -Encoding UTF8 | ConvertFrom-Json
+$versionNotes = $notesAll.PSObject.Properties[$appVersion]
+if ($null -eq $versionNotes) {
+    throw "No release notes for version $appVersion in $notesFile"
+}
+$notesRu = @($versionNotes.Value.ru | ForEach-Object { [string]$_ } | Where-Object { $_.Trim().Length -gt 0 })
+$notesEn = @($versionNotes.Value.en | ForEach-Object { [string]$_ } | Where-Object { $_.Trim().Length -gt 0 })
+if ($notesRu.Count -eq 0 -or $notesEn.Count -eq 0) {
+    throw "Release notes for version $appVersion must contain ru and en points"
+}
+$setupHash = (Get-FileHash -LiteralPath $distSetup -Algorithm SHA256).Hash.ToLowerInvariant()
+$publishedAt = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture)
+$manifest = [ordered]@{
+    schema = 1
+    version = $appVersion
+    publishedAt = $publishedAt
+    channel = 'stable'
+    notes = [ordered]@{
+        ru = $notesRu
+        en = $notesEn
+    }
+    setup = [ordered]@{
+        url = "https://github.com/Huivsky/DuckTape/releases/download/v$appVersion/DuckTape-Setup.exe"
+        size = [long]$setupInfo.Length
+        sha256 = $setupHash
+    }
+}
+$manifestJson = ($manifest | ConvertTo-Json -Depth 5) -replace "`r`n", "`n"
+[System.IO.File]::WriteAllText($distManifest, $manifestJson + "`n", (New-Object System.Text.UTF8Encoding($false)))
+$manifestHash = (Get-FileHash -LiteralPath $distManifest -Algorithm SHA256).Hash.ToLowerInvariant()
+
 Write-Host ("DuckTapeUninstall.exe: {0:N0} bytes" -f $uninstallerInfo.Length)
 Write-Host ("Payload zip:            {0:N0} bytes" -f $payloadInfo.Length)
 Write-Host ("DuckTape-Setup.exe:     {0:N0} bytes -> {1}" -f $setupInfo.Length, $distSetup)
+Write-Host ("update.json:            version {0}, setup SHA-256 {1} -> {2}" -f $appVersion, $setupHash, $distManifest)
+Write-Host ("update.json SHA-256:    {0}" -f $manifestHash)

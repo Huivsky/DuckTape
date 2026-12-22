@@ -244,6 +244,7 @@ public partial class MainWindow
             AdvancedReturnRows.Children.Clear();
             InterfaceRows.Children.Clear();
             DeviceRows.Children.Clear();
+            UpdateRows.Children.Clear();
 
             // Приглушение
             AddPickerRow(MuteRows, "Показывать", "Как подписывать уровень приглушения в интерфейсе.",
@@ -333,6 +334,9 @@ public partial class MainWindow
                 s => s.NotifyOnError, (s, v) => s.NotifyOnError = v, true);
             AddToggleRow(InterfaceRows, "Уведомление при выключении", "Показывать уведомление, когда DuckTape выключают или ставят на паузу, например горячей клавишей.",
                 s => s.NotifyOnDisable, (s, v) => s.NotifyOnDisable = v, false);
+
+            // Обновления
+            BuildUpdateRows();
         }
         finally
         {
@@ -341,6 +345,99 @@ public partial class MainWindow
         SyncSettingsRows();
         UpdateFirstReaction();
     }
+
+    /// <summary>Переключатели карточки «Обновления»: автопроверка и установка сразу после загрузки.</summary>
+    private void BuildUpdateRows()
+    {
+        AddToggleRow(UpdateRows, "Проверять обновления автоматически", "DuckTape сам проверяет GitHub Releases в фоне, не чаще раза в сутки. Ошибки сети пишутся только в лог.",
+            s => s.AutoUpdateCheck, (s, v) => s.AutoUpdateCheck = v, true);
+        AddToggleRow(UpdateRows, "Сразу устанавливать после загрузки", "После загрузки установщик проверит размер и SHA-256, установит обновление и перезапустит DuckTape.",
+            s => s.AutoInstallUpdate, (s, v) => s.AutoInstallUpdate = v, true);
+    }
+
+    /// <summary>Карточка «Обновления»: текущая версия, статус последней проверки и кнопка открытия обновления.</summary>
+    private void RefreshUpdatesCard()
+    {
+        if (UpdateCurrentVersionText == null || UpdateStatusText == null) return;
+        UpdateCurrentVersionText.Text = Loc.F("Текущая версия: {0}", App.AppVersion);
+
+        var service = App.Updates;
+        var available = service?.Available;
+        var portable = service != null && !service.IsInstalledCopy;
+        UpdatePortableNote.Visibility = portable ? Visibility.Visible : Visibility.Collapsed;
+        UpdateOpenButton.Visibility = available != null ? Visibility.Visible : Visibility.Collapsed;
+        if (available != null) UpdateOpenButtonText.Text = Loc.F("Обновить до {0}", available.Version);
+        UpdateCheckButton.IsEnabled = !_updateChecking && service != null;
+
+        if (_updateChecking)
+        {
+            UpdateStatusText.Text = Loc.T("Проверяем обновления…");
+            return;
+        }
+        if (_lastUpdateResult is { } result)
+        {
+            UpdateStatusText.Text = result.Status switch
+            {
+                UpdateCheckStatus.Available when result.Manifest != null => Loc.F("Доступно обновление {0}.", result.Manifest.Version),
+                UpdateCheckStatus.UpToDate => Loc.F("Обновлений нет: версия {0} — последняя.", App.AppVersion),
+                UpdateCheckStatus.Skipped when result.Manifest != null => Loc.F("Версия {0} пропущена.", result.Manifest.Version),
+                _ => Loc.T("Не удалось проверить обновления. Подробности записаны в duck.log.")
+            };
+            return;
+        }
+        if (available != null)
+        {
+            UpdateStatusText.Text = Loc.F("Доступно обновление {0}.", available.Version);
+            return;
+        }
+        var settings = _settingsStore.Current;
+        var skipped = (settings.SkippedUpdateVersion ?? "").Trim();
+        if (skipped.Length > 0)
+        {
+            UpdateStatusText.Text = Loc.F("Версия {0} пропущена.", skipped);
+            return;
+        }
+        var last = (settings.LastUpdateCheckUtc ?? "").Trim();
+        if (last.Length > 0 && DateTimeOffset.TryParse(last, CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind, out var when))
+        {
+            UpdateStatusText.Text = Loc.F("Последняя проверка: {0}",
+                when.ToLocalTime().ToString("g", CultureInfo.CurrentCulture));
+        }
+        else
+        {
+            UpdateStatusText.Text = Loc.T("Проверка ещё не выполнялась.");
+        }
+    }
+
+    private async void UpdateCheck_Click(object sender, RoutedEventArgs e)
+    {
+        if (_updateChecking) return;
+        if (App.Updates == null)
+        {
+            _lastUpdateResult = new UpdateCheckResult(UpdateCheckStatus.Error, Error: "unavailable");
+            RefreshUpdatesCard();
+            return;
+        }
+        _updateChecking = true;
+        _lastUpdateResult = null;
+        RefreshUpdatesCard();
+        UpdateCheckResult result;
+        try
+        {
+            result = await App.CheckForUpdatesAsync(manual: true);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("update.manual", ex);
+            result = new UpdateCheckResult(UpdateCheckStatus.Error, Error: "ui");
+        }
+        _updateChecking = false;
+        _lastUpdateResult = result;
+        RefreshUpdatesCard();
+    }
+
+    private void UpdateOpen_Click(object sender, RoutedEventArgs e) => App.ShowUpdateWindow();
 
     private static readonly string[] TrayActionNames =
     {
@@ -710,5 +807,6 @@ public partial class MainWindow
         BuildProfilesPanel();
         BuildNeverDuckPanel();
         UpdateFirstReaction();
+        RefreshUpdatesCard();
     }
 }

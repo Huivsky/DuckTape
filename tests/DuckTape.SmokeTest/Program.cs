@@ -20,9 +20,13 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Xml.Linq;
 using DuckTape.Audio;
 using DuckTape.Diagnostics;
@@ -257,8 +261,26 @@ internal static class Program
         failures += RunWhatsNewTests();
         failures += RunHintTests();
         failures += RunInstallerLaunchArgsTests();
+        failures += RunUpdateTests();
         failures += RunLocalizationCoverageTests();
         return failures;
+    }
+
+    private sealed class StubHandler : HttpMessageHandler
+    {
+        private readonly Dictionary<string, Func<HttpResponseMessage>> _routes;
+
+        public StubHandler(Dictionary<string, Func<HttpResponseMessage>> routes) => _routes = routes;
+
+        public int Requests { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests++;
+            if (request.RequestUri != null && _routes.TryGetValue(request.RequestUri.AbsoluteUri, out var factory))
+                return Task.FromResult(factory());
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
     }
 
     // Синтетические сценарии VoiceGate: имитируем тики по 50 мс без звука и COM.
@@ -682,7 +704,7 @@ internal static class Program
         var s = store.Current;
         var saved = s.FindProfile("Игровые цели (2)");
         failures += Check("59. v4 → v5: обычный список активен, игровой сохранён без конфликта имён",
-            s.SettingsVersion == 8 && s.Profile == "Работа" && s.Targets is [{ Process: "Spotify", LevelPercent: 15 }] &&
+            s.SettingsVersion == 9 && s.Profile == "Работа" && s.Targets is [{ Process: "Spotify", LevelPercent: 15 }] &&
             s.FindProfile("Игровые цели")?.HoldMs == 456 && saved is { HoldMs: 1234, Sources: null, AutoProcess: "" } &&
             saved.Targets is [{ Process: "cs2", LevelPercent: 60 }, { Process: "game*", Enabled: false }], "без слияния");
         failures += Check("60. Устаревший хоткей удалён, порядок других действий сохранён",
@@ -733,7 +755,7 @@ internal static class Program
         store.Save();
         s = Load().Current;
         failures += Check("67. v5 → v6: панель профилей остаётся включённой",
-            s.SettingsVersion == 8 && s.ShowProfiles && s.Profile == "Работа", "опция сохранена");
+            s.SettingsVersion == 9 && s.ShowProfiles && s.Profile == "Работа", "опция сохранена");
         store = Load("""{"SettingsVersion":6,"ShowProfiles":false,"Targets":[]}""");
         store.Save();
         s = Load().Current;
@@ -743,13 +765,13 @@ internal static class Program
         store.Save();
         s = Load().Current;
         failures += Check("87. v7 → v8: обучение у старых настроек пройдено, подсказки и версия очищены",
-            s.SettingsVersion == 8 && s.OnboardingCompleted && s.OnboardingStep == OnboardingTour.LastStep &&
+            s.SettingsVersion == 9 && s.OnboardingCompleted && s.OnboardingStep == OnboardingTour.LastStep &&
             s.SeenHints.SequenceEqual(new[] { "sources" }) && s.LastRunVersion == "0.4.0" && s.SeenVersion == "",
             "миграция без потери подсказок");
         File.Delete(path);
         s = Load().Current;
         failures += Check("88. Чистая установка: обучение первого запуска ещё не пройдено",
-            s.SettingsVersion == 8 && !s.OnboardingCompleted && s.OnboardingStep == 0 &&
+            s.SettingsVersion == 9 && !s.OnboardingCompleted && s.OnboardingStep == 0 &&
             s.SeenHints.Count == 0 && s.LastRunVersion == "" && s.SeenVersion == "", "новый settings.json");
         s.ShowProfiles = true;
         s.OnboardingCompleted = true;
@@ -765,6 +787,35 @@ internal static class Program
             copy.ShowProfiles && copy.OnboardingCompleted && copy.SeenVersion == "0.4.0" &&
             s.SeenHints.Count == 1 && s.OnboardingStep == 1 && s.LastRunVersion == "0.4.0" &&
             copy.SeenHints.Count == 2 && copy.OnboardingStep == 2, "исходные поля не изменены");
+        var updatesCopy = new AppSettings
+        {
+            AutoUpdateCheck = false,
+            AutoInstallUpdate = false,
+            SkippedUpdateVersion = "0.5.0",
+            LastUpdateCheckUtc = "2026-12-21T10:00:00.0000000+00:00"
+        }.Clone();
+        failures += Check("98. Clone копирует настройки обновлений",
+            !updatesCopy.AutoUpdateCheck && !updatesCopy.AutoInstallUpdate &&
+            updatesCopy.SkippedUpdateVersion == "0.5.0" &&
+            updatesCopy.LastUpdateCheckUtc == "2026-12-21T10:00:00.0000000+00:00", "поля версии 9");
+        store = Load("""{"SettingsVersion":8,"Targets":[]}""");
+        store.Save();
+        s = Load().Current;
+        failures += Check("97. v8 → v9: автообновление включено по умолчанию, поля пустые",
+            s.SettingsVersion == 9 && s.AutoUpdateCheck && s.AutoInstallUpdate &&
+            s.SkippedUpdateVersion == "" && s.LastUpdateCheckUtc == "", "новые поля версии 9");
+        store = Load("""{"SettingsVersion":8,"AutoUpdateCheck":false,"AutoInstallUpdate":false,"SkippedUpdateVersion":" 0.5.0 ","LastUpdateCheckUtc":" 2026-12-21T10:00:00.0000000+00:00 ","Targets":[]}""");
+        store.Save();
+        s = Load().Current;
+        failures += Check("97б. v8 → v9: выключенные проверки и значения сохраняются",
+            s.SettingsVersion == 9 && !s.AutoUpdateCheck && !s.AutoInstallUpdate &&
+            s.SkippedUpdateVersion == "0.5.0" &&
+            s.LastUpdateCheckUtc == "2026-12-21T10:00:00.0000000+00:00", "без сброса");
+        store = Load("""{"SettingsVersion":8,"SkippedUpdateVersion":"bad","LastUpdateCheckUtc":"вчера","Targets":[]}""");
+        store.Save();
+        s = Load().Current;
+        failures += Check("97в. v9: мусор в версии пропуска и времени проверки очищается",
+            s.SkippedUpdateVersion == "" && s.LastUpdateCheckUtc == "", "Normalize");
         File.Delete(path);
         return failures;
     }
@@ -1372,7 +1423,9 @@ internal static class Program
         failures += Check("94. Заметки версий: 3–5 пунктов с переводом, точка гаснет после просмотра",
             pointsOk && missing.Count == 0 &&
             ReleaseNotes.HasUnseen("", "0.5.0") && ReleaseNotes.HasUnseen("0.4.0", "0.5.0") &&
-            !ReleaseNotes.HasUnseen("0.5.0", "0.5.0") && !ReleaseNotes.HasUnseen("0.6.0", "0.5.0"),
+            !ReleaseNotes.HasUnseen("0.5.0", "0.5.0") && !ReleaseNotes.HasUnseen("0.6.0", "0.5.0") &&
+            ReleaseNotes.UpdatesSince("0.5.0", "0.6.0") is [ { Version: "0.6.0" } ] &&
+            ReleaseNotes.HasUnseen("0.5.0", "0.6.0") && !ReleaseNotes.HasUnseen("0.6.0", "0.6.0"),
             "версий: " + ReleaseNotes.All.Count + ", без перевода: " + missing.Count);
         return failures;
     }
@@ -1409,6 +1462,179 @@ internal static class Program
             garbage == "" &&
             shortVersion == "--previous-version 0.4",
             normal + " | " + update + " | " + garbage + " | " + shortVersion);
+
+        var parsed = DuckTape.Setup.StartupArgs.Parse(new[]
+        {
+            "/silent", "/relaunch", "/dir", "\"C:\\Games\\Duck Tape\"", "/lang", "en",
+            "/previous-version", "v0.5.0", "/noautostart", "/nodesktop", "/from-version=bad!"
+        });
+        failures += Check("99. Аргументы тихой установки: /relaunch, /previous-version и папка с пробелом",
+            parsed.Silent && parsed.Relaunch && parsed.InstallDir == "C:\\Games\\Duck Tape" &&
+            parsed.Language == "en" && parsed.PreviousVersion == "0.5.0" &&
+            parsed.NoAutoStart && parsed.NoDesktop && !parsed.NoLaunch,
+            string.Join(" ", new object?[]
+            {
+                parsed.Silent, parsed.Relaunch, parsed.InstallDir, parsed.Language,
+                parsed.PreviousVersion, parsed.NoAutoStart, parsed.NoDesktop
+            }));
+        return failures;
+    }
+
+    private static int RunUpdateTests()
+    {
+        var failures = 0;
+        var temp = Path.Combine(Path.GetTempPath(), "ducktape-update-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try
+        {
+            var payload = Encoding.UTF8.GetBytes("ducktape-setup-payload");
+            var payloadHash = Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();
+            var manifestUrl = "https://updates.test/update.json";
+            var setupUrl = "https://updates.test/DuckTape-Setup.exe";
+            var json = """
+                {"schema":1,"version":"v0.6.0","publishedAt":"2026-12-22T10:00:00Z",
+                 "channel":"Stable",
+                 "notes":{"ru":[" Первое ","","второе"],"en":["First"," Second ",""]},
+                 "setup":{"url":"SETUP_URL","size":PAYLOAD_SIZE,"sha256":"PAYLOAD_HASH"}}
+                """
+                .Replace("SETUP_URL", setupUrl)
+                .Replace("PAYLOAD_SIZE", payload.Length.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .Replace("PAYLOAD_HASH", payloadHash);
+
+            var ok = UpdateFeed.TryParse(json, out var manifest, out var error) && manifest != null;
+            failures += Check("100. Манифест обновления: схема, канал, заметки RU/EN и установщик",
+                ok && error == null && manifest!.Schema == UpdateFeed.CurrentSchema &&
+                manifest.Version == "0.6.0" && manifest.Channel == UpdateFeed.Channel &&
+                manifest.PublishedAt == new DateTimeOffset(2026, 12, 22, 10, 0, 0, TimeSpan.Zero) &&
+                manifest.Notes.Ru.SequenceEqual(new[] { "Первое", "второе" }) &&
+                manifest.Notes.En.SequenceEqual(new[] { "First", "Second" }) &&
+                manifest.NotesFor(false).SequenceEqual(manifest.Notes.Ru) &&
+                manifest.NotesFor(true).SequenceEqual(manifest.Notes.En) &&
+                manifest.Setup.Url == setupUrl && manifest.Setup.Size == payload.Length &&
+                manifest.Setup.Sha256 == payloadHash &&
+                UpdateFeed.ReleasePageUrl("v0.6.0") == "https://github.com/Huivsky/DuckTape/releases/tag/v0.6.0" &&
+                UpdateFeed.ManifestUrl == "https://github.com/Huivsky/DuckTape/releases/latest/download/update.json",
+                error ?? "ok");
+
+            var bad = new (string Json, string Error)[]
+            {
+                ("", "empty"),
+                ("{", "json"),
+                (json.Replace("\"schema\":1", "\"schema\":2"), "schema"),
+                (json.Replace("\"v0.6.0\"", "\"bad\""), "version"),
+                (json.Replace("https://", "http://"), "setup-url"),
+                (json.Replace(payloadHash, "abc"), "setup-sha256"),
+                (json.Replace("\"size\":" + payload.Length, "\"size\":0"), "setup-size"),
+                (json.Replace("[\" Первое \",\"\",\"второе\"]", "[]"), "notes"),
+                (json.Replace("\"channel\":\"Stable\"", "\"channel\":\" \""), "channel")
+            };
+            var rejected = bad.All(entry => !UpdateFeed.TryParse(entry.Json, out _, out var err) && err == entry.Error);
+            failures += Check("101. Манифест обновления: отклоняются неверная схема, ссылки, размер и заметки",
+                rejected, string.Join(", ", bad.Select(c => c.Error)));
+
+            var now = new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero);
+            var beta = new UpdateManifest
+            {
+                Schema = 1, Version = "0.6.0", Channel = "beta", PublishedAt = manifest!.PublishedAt,
+                Notes = manifest.Notes, Setup = manifest.Setup
+            };
+            failures += Check("102. Сравнение версий, пропуск и суточный интервал проверки",
+                ok && UpdateFeed.IsNewer(manifest, "0.5.0") && !UpdateFeed.IsNewer(manifest, "0.6.0") &&
+                !UpdateFeed.IsNewer(manifest, "0.6.1") &&
+                UpdateFeed.ShouldOffer(manifest, "0.5.0", "0.6.0", manual: false) == false &&
+                UpdateFeed.ShouldOffer(manifest, "0.5.0", "0.6.0", manual: true) &&
+                UpdateFeed.ShouldOffer(manifest, "0.5.0", "", manual: true) &&
+                !UpdateFeed.ShouldOffer(manifest, "0.6.0", "", manual: true) &&
+                !UpdateFeed.ShouldOffer(beta, "0.5.0", "", manual: true) &&
+                UpdateFeed.IsCheckDue("", now) && UpdateFeed.IsCheckDue("вчера", now) &&
+                !UpdateFeed.IsCheckDue("2026-12-22T00:00:00Z", now) &&
+                UpdateFeed.IsCheckDue("2026-12-21T11:00:00Z", now),
+                "0.5.0 → 0.6.0, 25 ч");
+
+            var file = Path.Combine(temp, "downloaded.bin");
+            File.WriteAllBytes(file, payload);
+            var verifyOk = UpdateFeed.VerifyFile(file, payload.Length, payloadHash, out var verifyError);
+            var wrongSize = UpdateFeed.VerifyFile(file, payload.Length + 1, payloadHash, out var sizeError);
+            var wrongSha = UpdateFeed.VerifyFile(file, payload.Length, new string('0', 64), out var shaError);
+            var missing = UpdateFeed.VerifyFile(Path.Combine(temp, "missing.bin"), payload.Length, payloadHash, out var missingError);
+            failures += Check("103. Проверка файла: размер, SHA-256 и отсутствие файла",
+                verifyOk && verifyError == null && !wrongSize && sizeError == "size" &&
+                !wrongSha && shaError == "sha256" && !missing && missingError == "missing",
+                (verifyError ?? "ok") + " / " + sizeError + " / " + shaError + " / " + missingError);
+
+            if (ok && manifest != null)
+            {
+                StubHandler Make(string? body = null)
+                {
+                    var limited = Encoding.UTF8.GetBytes(body ?? "ducktape-setup-payload");
+                    var routes = new Dictionary<string, Func<HttpResponseMessage>>
+                    {
+                        [manifestUrl] = () => new HttpResponseMessage(HttpStatusCode.OK)
+                        {
+                            Content = new StringContent(json, Encoding.UTF8, "application/json")
+                        },
+                        [setupUrl] = () => new HttpResponseMessage(HttpStatusCode.OK)
+                        {
+                            Content = new ByteArrayContent(limited)
+                        }
+                    };
+                    return new StubHandler(routes);
+                }
+
+                var exe = Path.Combine(temp, "portable", "DuckTape.exe");
+                var handler = Make();
+                using var service = new UpdateService("0.5.0", exe, manifestUrl, Path.Combine(temp, "updates"), handler);
+                var changes = 0;
+                service.AvailableChanged += () => changes++;
+
+                var skippedResult = service.CheckAsync(manual: false, "0.6.0", CancellationToken.None).GetAwaiter().GetResult();
+                var skippedHidden = skippedResult.Status == UpdateCheckStatus.Skipped && service.Available == null &&
+                                    skippedResult.Manifest?.Version == "0.6.0" && changes == 0;
+                var availableResult = service.CheckAsync(manual: false, "", CancellationToken.None).GetAwaiter().GetResult();
+                var shown = availableResult.Status == UpdateCheckStatus.Available && service.Available != null &&
+                            changes == 1;
+                var download = service.DownloadAsync(manifest, null, CancellationToken.None).GetAwaiter().GetResult();
+                var downloadedPath = service.SetupPath(manifest);
+                var downloadOk = download.Ok && download.Path == downloadedPath &&
+                                 File.Exists(downloadedPath) &&
+                                 File.ReadAllBytes(downloadedPath).SequenceEqual(payload);
+                var requestsAfterDownload = handler.Requests;
+                var cached = service.DownloadAsync(manifest, null, CancellationToken.None).GetAwaiter().GetResult();
+                var cachedOk = cached.Ok && handler.Requests == requestsAfterDownload;
+
+                using var current = new UpdateService("0.6.0", exe, manifestUrl, Path.Combine(temp, "updates"), Make());
+                var upToDate = current.CheckAsync(manual: true, "", CancellationToken.None).GetAwaiter().GetResult();
+                failures += Check("104. Сервис обновлений: проверка, пропуск, доступная версия и кэш загрузки",
+                    skippedHidden && shown && downloadOk && cachedOk &&
+                    upToDate.Status == UpdateCheckStatus.UpToDate && current.Available == null,
+                    skippedResult.Status + " / " + availableResult.Status + " / " + download.Error + " / " + upToDate.Status);
+
+                var tamperedRoot = Path.Combine(temp, "tampered");
+                using var tampered = new UpdateService("0.5.0", exe, manifestUrl, tamperedRoot, Make("ducktape-setup-payloaX"));
+                var tamperedResult = tampered.DownloadAsync(manifest, null, CancellationToken.None).GetAwaiter().GetResult();
+                var tamperedPath = tampered.SetupPath(manifest);
+                failures += Check("105. Загрузка с неверным SHA-256 отклоняется, файлы удаляются",
+                    !tamperedResult.Ok && tamperedResult.Error == "sha256" &&
+                    !File.Exists(tamperedPath) && !File.Exists(tamperedPath + ".part"),
+                    tamperedResult.Error ?? "ok");
+            }
+
+            var portableDir = Path.Combine(temp, "portable");
+            Directory.CreateDirectory(portableDir);
+            var portableExe = Path.Combine(portableDir, "DuckTape.exe");
+            File.WriteAllBytes(portableExe, Array.Empty<byte>());
+            var detectedPortable = !UpdateInstaller.IsInstalledCopy(portableExe);
+            File.WriteAllBytes(Path.Combine(portableDir, UpdateInstaller.UninstallerName), Array.Empty<byte>());
+            var detectedInstalled = UpdateInstaller.IsInstalledCopy(portableExe);
+            failures += Check("106. Portable-копия определяется по отсутствию установщика рядом с exe",
+                detectedPortable && detectedInstalled && !UpdateInstaller.IsInstalledCopy(null) &&
+                !UpdateInstaller.IsInstalledCopy(""),
+                "portable=" + detectedPortable + ", installed=" + detectedInstalled);
+        }
+        finally
+        {
+            try { Directory.Delete(temp, true); } catch { }
+        }
         return failures;
     }
 

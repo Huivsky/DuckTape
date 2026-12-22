@@ -27,7 +27,10 @@
     <Compile Include="..\..\src\DuckTape\Ui\OnboardingTour.cs" LinkBase="Ui" />
     <Compile Include="..\..\src\DuckTape\Ui\ReleaseNotes.cs" LinkBase="Ui" />
     <Compile Include="..\..\src\DuckTape\Ui\Hints.cs" LinkBase="Ui" />
+    <Compile Include="..\..\src\DuckTape\Ui\UpdateFeed.cs" LinkBase="Ui" />
+    <Compile Include="..\..\src\DuckTape\Ui\UpdateService.cs" LinkBase="Ui" />
     <Compile Include="..\..\installer\DuckTape.Setup\LaunchArgs.cs" LinkBase="Setup" />
+    <Compile Include="..\..\installer\DuckTape.Setup\SetupArgs.cs" LinkBase="Setup" />
   </ItemGroup>
 
   <ItemGroup>

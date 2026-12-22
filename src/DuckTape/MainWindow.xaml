@@ -725,6 +725,35 @@
                                         </StackPanel>
                                     </StackPanel>
                                 </Border>
+                                <!-- Обновления -->
+                                <Border x:Name="SettingsCardUpdates" Style="{StaticResource Card}" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconDownload}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Обновления" Style="{StaticResource SectionTitle}" /></StackPanel>
+                                        <StackPanel Margin="0,12,0,0">
+                                            <TextBlock x:Name="UpdateCurrentVersionText" Style="{StaticResource Caption}" />
+                                            <StackPanel x:Name="UpdateRows" Margin="0,4,0,0" />
+                                            <Border Height="1" Background="{StaticResource Line}" Margin="0,8" />
+                                            <TextBlock x:Name="UpdateStatusText" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                                            <WrapPanel>
+                                                <Button x:Name="UpdateCheckButton" Style="{StaticResource GhostButton}" Margin="0,0,8,6" Click="UpdateCheck_Click">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Path Data="{StaticResource IconRefresh}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="12" Height="12" Margin="0,0,7,0" />
+                                                        <TextBlock Text="Проверить сейчас" />
+                                                    </StackPanel>
+                                                </Button>
+                                                <Button x:Name="UpdateOpenButton" Style="{StaticResource PrimaryButton}" Margin="0,0,8,6" Visibility="Collapsed" Click="UpdateOpen_Click">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Path Data="{StaticResource IconDownload}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="12" Height="12" Margin="0,0,7,0" />
+                                                        <TextBlock x:Name="UpdateOpenButtonText" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </WrapPanel>
+                                            <Border x:Name="UpdatePortableNote" Visibility="Collapsed" Background="{StaticResource AmberSoft}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="9" Padding="12,9" Margin="0,6,0,0">
+                                                <TextBlock Text="Portable-сборку нужно скачать вручную: автоматическая замена работающего файла не выполняется." Foreground="{StaticResource AmberBright}" FontSize="12" TextWrapping="Wrap" />
+                                            </Border>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
                                 <!-- Диагностика -->
                                 <Border x:Name="SettingsCardDiagnostics" Style="{StaticResource Card}" Margin="0,0,0,14">
                                     <StackPanel>

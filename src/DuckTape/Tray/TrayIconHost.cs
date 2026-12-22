@@ -19,6 +19,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Forms;
 using DuckTape.Audio;
@@ -38,6 +39,7 @@ public sealed class TrayIconHost : IDisposable
     private readonly ToolStripMenuItem _pauseItem;
     private readonly ToolStripMenuItem _profileItem;
     private readonly ToolStripMenuItem _forceDuckItem;
+    private readonly ToolStripMenuItem _updateItem;
 
     private Icon? _idleIcon;
     private Icon? _duckIcon;
@@ -112,6 +114,9 @@ public sealed class TrayIconHost : IDisposable
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(Item("Открыть DuckTape", (_, _) => RunOnUi(ShowWindow)));
         menu.Items.Add(Item("Настройки", (_, _) => RunOnUi(() => { ShowWindow(); _window.OpenSettingsTab(); })));
+        _updateItem = Item("Проверить обновления", null);
+        _updateItem.Click += async (_, _) => await RunUpdateItemAsync();
+        menu.Items.Add(_updateItem);
         menu.Items.Add(Item("Открыть лог", (_, _) => Diagnostics.Log.TryOpen(out _)));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(Item("Выход", (_, _) => RunOnUi(App.RequestExit)));
@@ -124,6 +129,7 @@ public sealed class TrayIconHost : IDisposable
         {
             UpdateForceDuckText();
             UpdatePauseText();
+            UpdateUpdateItemText();
         };
 
         _icon = new NotifyIcon
@@ -146,7 +152,47 @@ public sealed class TrayIconHost : IDisposable
 
         _engine.SnapshotChanged += OnSnapshot;
         Loc.LanguageChanged += RetranslateMenu;
+        if (App.Updates != null) App.Updates.AvailableChanged += OnUpdateAvailableChanged;
         UpdatePauseText();
+        UpdateUpdateItemText();
+    }
+
+    /// <summary>Пункт меню трея: открывает окно обновления или запускает ручную проверку и сообщает результат.</summary>
+    private async Task RunUpdateItemAsync()
+    {
+        try
+        {
+            if (App.Updates?.Available is { } ready)
+            {
+                App.ShowUpdateWindow(ready);
+                return;
+            }
+            var result = await App.CheckForUpdatesAsync(manual: true);
+            UpdateUpdateItemText();
+            if (result.Status == UpdateCheckStatus.Available && result.Manifest != null)
+            {
+                App.ShowUpdateWindow(result.Manifest);
+                return;
+            }
+            var message = result.Status switch
+            {
+                UpdateCheckStatus.UpToDate => Loc.F("Обновлений нет: версия {0} — последняя.", App.AppVersion),
+                UpdateCheckStatus.Skipped when result.Manifest != null => Loc.F("Версия {0} пропущена.", result.Manifest.Version),
+                _ => Loc.T("Не удалось проверить обновления. Подробности записаны в duck.log.")
+            };
+            ShowInfo(message);
+        }
+        catch (Exception ex) { Log.Warn("tray.update", ex); }
+    }
+
+    private void OnUpdateAvailableChanged() => RunOnUi(UpdateUpdateItemText);
+
+    private void UpdateUpdateItemText()
+    {
+        if (_updateItem == null) return;
+        _updateItem.Text = App.Updates?.Available is { } update
+            ? Loc.F("Доступно обновление {0}", update.Version)
+            : Loc.T("Проверить обновления");
     }
 
     /// <summary>
@@ -213,6 +259,7 @@ public sealed class TrayIconHost : IDisposable
             if (_icon.ContextMenuStrip != null) Walk(_icon.ContextMenuStrip.Items);
             UpdatePauseText();
             UpdateForceDuckText();
+            UpdateUpdateItemText();
         }
         catch (Exception ex) { Log.Warn("tray.retranslate", ex); }
     }
@@ -550,6 +597,8 @@ public sealed class TrayIconHost : IDisposable
         try
         {
             _engine.SnapshotChanged -= OnSnapshot;
+            Loc.LanguageChanged -= RetranslateMenu;
+            if (App.Updates != null) App.Updates.AvailableChanged -= OnUpdateAvailableChanged;
             _icon.Visible = false;
             _icon.Dispose();
             _idleIcon?.Dispose();

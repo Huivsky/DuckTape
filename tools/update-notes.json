@@ -1,0 +1,18 @@
+{
+  "0.6.0": {
+    "ru": [
+      "DuckTape сам проверяет обновления в GitHub Releases и показывает доступную версию в настройках, футере и меню трея.",
+      "Обновление скачивается в фоне, проверяется по размеру и SHA-256 и устанавливается тихим установщиком с перезапуском DuckTape.",
+      "В настройках можно отключить автопроверку, включить установку сразу после загрузки или пропустить версию.",
+      "Portable-сборка проверяет обновления и открывает страницу релиза, не заменяя запущенный файл.",
+      "Заметки к версии приходят из манифеста обновления на русском и английском."
+    ],
+    "en": [
+      "DuckTape checks for updates on GitHub Releases by itself and shows the available version in Settings, the footer and the tray menu.",
+      "The update is downloaded in the background, verified by size and SHA-256 and installed by the silent installer, which restarts DuckTape.",
+      "In Settings you can turn automatic checks off, enable installing right after download, or skip a version.",
+      "The portable build checks for updates and opens the release page without replacing the running file.",
+      "Release notes come from the update manifest in Russian and English."
+    ]
+  }
+}

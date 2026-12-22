@@ -917,6 +917,7 @@ public partial class MainWindow
         ("Приложения и правила", "SettingsCardRules"),
         ("Горячие клавиши", "SettingsCardHotkeys"),
         ("Интерфейс и запуск", "SettingsCardUi"),
+        ("Обновления", "SettingsCardUpdates"),
         ("Профили", "ProfileManager"),
         ("Диагностика", "SettingsCardDiagnostics"),
     };

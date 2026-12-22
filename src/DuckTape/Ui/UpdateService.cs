@@ -1,0 +1,308 @@
+// DuckTape: приглушает музыку, когда в голосовом чате говорят.
+// Copyright (C) 2026 Hoovsky
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+using System;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace DuckTape.Ui;
+
+public enum UpdateCheckStatus
+{
+    Available,
+    UpToDate,
+    Skipped,
+    Error
+}
+
+public sealed record UpdateCheckResult(UpdateCheckStatus Status, UpdateManifest? Manifest = null, string? Error = null);
+
+public sealed record UpdateDownloadResult(bool Ok, string? Path = null, string? Error = null);
+
+/// <summary>
+/// Проверка update.json и загрузка установщика. Сеть отделена от интерфейса:
+/// фоновая проверка не показывает окон, а ручная получает готовый результат для карточки.
+/// </summary>
+public sealed class UpdateService : IDisposable
+{
+    private readonly HttpClient _client;
+    private readonly bool _ownsClient;
+    private readonly string _manifestUrl;
+
+    public UpdateService(string currentVersion, string executablePath,
+        string? manifestUrl = null, string? updatesRoot = null, HttpMessageHandler? handler = null)
+    {
+        CurrentVersion = (currentVersion ?? "").Trim();
+        ExecutablePath = Path.GetFullPath(executablePath);
+        _manifestUrl = string.IsNullOrWhiteSpace(manifestUrl) ? UpdateFeed.ManifestUrl : manifestUrl.Trim();
+        UpdatesRoot = Path.GetFullPath(updatesRoot ?? DefaultUpdatesRoot);
+        _client = handler == null ? new HttpClient() : new HttpClient(handler, false);
+        _ownsClient = true;
+        _client.Timeout = TimeSpan.FromSeconds(30);
+        _client.DefaultRequestHeaders.UserAgent.ParseAdd("DuckTape/" + CurrentVersion);
+    }
+
+    public string CurrentVersion { get; }
+    public string ExecutablePath { get; }
+    public string UpdatesRoot { get; }
+    public UpdateManifest? Available { get; private set; }
+
+    /// <summary>Доступная версия появилась, пропала или сменилась.</summary>
+    public event Action? AvailableChanged;
+
+    public static string DefaultUpdatesRoot => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DuckTape", "updates");
+
+    public bool IsInstalledCopy => UpdateInstaller.IsInstalledCopy(ExecutablePath);
+
+    public async Task<UpdateCheckResult> CheckAsync(bool manual, string? skippedVersion, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var response = await _client.GetAsync(_manifestUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(false);
+            if (response.StatusCode != HttpStatusCode.OK)
+            {
+                return new UpdateCheckResult(UpdateCheckStatus.Error, Error: "http-" + (int)response.StatusCode);
+            }
+
+            var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            if (!UpdateFeed.TryParse(json, out var manifest, out var parseError) || manifest == null)
+                return new UpdateCheckResult(UpdateCheckStatus.Error, Error: parseError ?? "json");
+
+            if (!string.Equals(manifest.Channel, UpdateFeed.Channel, StringComparison.OrdinalIgnoreCase))
+                return new UpdateCheckResult(UpdateCheckStatus.Error, Error: "channel");
+
+            if (!UpdateFeed.IsNewer(manifest, CurrentVersion))
+            {
+                SetAvailable(null);
+                return new UpdateCheckResult(UpdateCheckStatus.UpToDate);
+            }
+
+            if (!manual && string.Equals(manifest.Version, (skippedVersion ?? "").Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                SetAvailable(null);
+                return new UpdateCheckResult(UpdateCheckStatus.Skipped, manifest);
+            }
+
+            SetAvailable(manifest);
+            return new UpdateCheckResult(UpdateCheckStatus.Available, manifest);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return new UpdateCheckResult(UpdateCheckStatus.Error, Error: "canceled");
+        }
+        catch (TaskCanceledException)
+        {
+            return new UpdateCheckResult(UpdateCheckStatus.Error, Error: "timeout");
+        }
+        catch (HttpRequestException)
+        {
+            return new UpdateCheckResult(UpdateCheckStatus.Error, Error: "network");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new UpdateCheckResult(UpdateCheckStatus.Error, Error: "io");
+        }
+        catch (Exception)
+        {
+            return new UpdateCheckResult(UpdateCheckStatus.Error, Error: "unexpected");
+        }
+    }
+
+    public string SetupPath(UpdateManifest manifest) =>
+        Path.Combine(UpdatesRoot, manifest.Version, UpdateFeed.SetupFileName);
+
+    public async Task<UpdateDownloadResult> DownloadAsync(UpdateManifest manifest,
+        IProgress<double>? progress, CancellationToken cancellationToken)
+    {
+        var target = SetupPath(manifest);
+        if (UpdateFeed.VerifyFile(target, manifest.Setup.Size, manifest.Setup.Sha256, out _))
+        {
+            progress?.Report(1);
+            return new UpdateDownloadResult(true, target);
+        }
+
+        var part = target + ".part";
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            TryDelete(part);
+
+            using var response = await _client.GetAsync(manifest.Setup.Url, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(false);
+            if (response.StatusCode != HttpStatusCode.OK)
+                return new UpdateDownloadResult(false, Error: "http-" + (int)response.StatusCode);
+
+            await using var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            using var sha = SHA256.Create();
+
+            var buffer = new byte[81920];
+            long total = 0;
+            using (var file = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
+            {
+                int read;
+                while ((read = await source.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken).ConfigureAwait(false)) > 0)
+                {
+                    await file.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                    sha.TransformBlock(buffer, 0, read, null, 0);
+                    total += read;
+                    if (manifest.Setup.Size > 0)
+                        progress?.Report(Math.Min(0.99, total / (double)manifest.Setup.Size));
+                }
+                await file.FlushAsync(cancellationToken).ConfigureAwait(false);
+            }
+            sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+
+            if (total != manifest.Setup.Size)
+            {
+                TryDelete(part);
+                return new UpdateDownloadResult(false, Error: "size");
+            }
+            var hash = Convert.ToHexString(sha.Hash ?? Array.Empty<byte>()).ToLowerInvariant();
+            if (!string.Equals(hash, manifest.Setup.Sha256, StringComparison.OrdinalIgnoreCase))
+            {
+                TryDelete(part);
+                return new UpdateDownloadResult(false, Error: "sha256");
+            }
+
+            File.Move(part, target, true);
+            progress?.Report(1);
+            return new UpdateDownloadResult(true, target);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            TryDelete(part);
+            return new UpdateDownloadResult(false, Error: "canceled");
+        }
+        catch (TaskCanceledException)
+        {
+            TryDelete(part);
+            return new UpdateDownloadResult(false, Error: "timeout");
+        }
+        catch (HttpRequestException)
+        {
+            TryDelete(part);
+            return new UpdateDownloadResult(false, Error: "network");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException)
+        {
+            TryDelete(part);
+            return new UpdateDownloadResult(false, Error: "io");
+        }
+        catch (Exception)
+        {
+            TryDelete(part);
+            return new UpdateDownloadResult(false, Error: "unexpected");
+        }
+    }
+
+    public void SkipAvailable()
+    {
+        if (Available != null) SetAvailable(null);
+    }
+
+    private void SetAvailable(UpdateManifest? manifest)
+    {
+        if (ReferenceEquals(Available, manifest)) return;
+        Available = manifest;
+        AvailableChanged?.Invoke();
+    }
+
+    private static void TryDelete(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); } catch { }
+    }
+
+    public void Dispose()
+    {
+        if (_ownsClient) _client.Dispose();
+    }
+}
+
+/// <summary>
+/// Запуск скачанного установщика в тихом режиме. Portable-копия не заменяет себя сама:
+/// у неё нет установщика и прав на запись рядом с запущенным exe.
+/// </summary>
+public static class UpdateInstaller
+{
+    public const string UninstallerName = "DuckTapeUninstall.exe";
+
+    public static bool IsInstalledCopy(string? executablePath)
+    {
+        if (string.IsNullOrWhiteSpace(executablePath)) return false;
+        try
+        {
+            var dir = Path.GetDirectoryName(Path.GetFullPath(executablePath));
+            return !string.IsNullOrEmpty(dir) && File.Exists(Path.Combine(dir, UninstallerName));
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool HasDesktopShortcut()
+    {
+        try
+        {
+            var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            return !string.IsNullOrEmpty(desktop) && File.Exists(Path.Combine(desktop, "DuckTape.lnk"));
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    public static System.Diagnostics.Process? Launch(string setupPath, string installDir,
+        string language, string previousVersion, bool autoStart, bool desktopShortcut)
+    {
+        if (!File.Exists(setupPath))
+            throw new FileNotFoundException("update setup not found", setupPath);
+
+        var info = new System.Diagnostics.ProcessStartInfo(setupPath)
+        {
+            WorkingDirectory = Path.GetDirectoryName(setupPath) ?? string.Empty,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        info.ArgumentList.Add("/silent");
+        info.ArgumentList.Add("/relaunch");
+        info.ArgumentList.Add("/dir");
+        info.ArgumentList.Add(Path.GetFullPath(installDir));
+        var lang = (language ?? "").Trim().ToLowerInvariant();
+        if (lang is "ru" or "en")
+        {
+            info.ArgumentList.Add("/lang");
+            info.ArgumentList.Add(lang);
+        }
+        var previous = (previousVersion ?? "").Trim();
+        if (ReleaseNotes.TryParse(previous, out _))
+        {
+            info.ArgumentList.Add("/previous-version");
+            info.ArgumentList.Add(previous);
+        }
+        if (!autoStart) info.ArgumentList.Add("/noautostart");
+        if (!desktopShortcut) info.ArgumentList.Add("/nodesktop");
+        return System.Diagnostics.Process.Start(info);
+    }
+}

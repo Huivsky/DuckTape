@@ -56,6 +56,8 @@ public partial class MainWindow : Window
     private bool _disabledBannerWanted;
     private bool _echoBannerWanted;
     private bool _autoAddBannerWanted;
+    private UpdateCheckResult? _lastUpdateResult;
+    private bool _updateChecking;
     private readonly SettingsMirror _mirror = new();
 
     public MainWindow()
@@ -83,6 +85,7 @@ public partial class MainWindow : Window
 
         Loc.TranslateTree(this);
         Loc.LanguageChanged += OnLanguageChanged;
+        if (App.Updates != null) App.Updates.AvailableChanged += OnUpdateAvailableChanged;
 
         _engine.SnapshotChanged += OnSnapshot;
 
@@ -92,7 +95,11 @@ public partial class MainWindow : Window
         ApplyFixedWindowSize();
 
         Loaded += (_, _) => StartMascotIdle();
-        Closed += (_, _) => StopMascot();
+        Closed += (_, _) =>
+        {
+            StopMascot();
+            if (App.Updates != null) App.Updates.AvailableChanged -= OnUpdateAvailableChanged;
+        };
         Closing += MainWindow_Closing;
         IsVisibleChanged += MainWindow_IsVisibleChanged;
         StateChanged += MainWindow_StateChanged;
@@ -169,13 +176,26 @@ public partial class MainWindow : Window
 
     private const string ChangelogUrl = "https://github.com/Huivsky/DuckTape/blob/main/CHANGELOG.md";
 
-    /// <summary>Футер «Настроек»: версия, ссылка «Что нового» и кликабельный путь к файлу настроек.</summary>
+    /// <summary>Футер «Настроек»: версия, ссылка на обновление (если есть), «Что нового» и путь к файлу настроек.</summary>
     private void BuildFooter()
     {
-        var version = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.5.0";
+        var version = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.6.0";
         FooterText.Inlines.Clear();
-        FooterText.Inlines.Add(new Run("DuckTape " + version + " · "));
+        FooterText.Inlines.Add(new Run("DuckTape " + version));
 
+        if (App.Updates?.Available is { } update)
+        {
+            FooterText.Inlines.Add(new Run(" · "));
+            var updateLink = new Hyperlink(new Run(Loc.F("Доступно обновление {0}", update.Version)))
+            {
+                Foreground = (Brush)FindResource("Amber"),
+                TextDecorations = TextDecorations.Underline
+            };
+            updateLink.Click += (_, _) => App.ShowUpdateWindow(update);
+            FooterText.Inlines.Add(updateLink);
+        }
+
+        FooterText.Inlines.Add(new Run(" · "));
         var changelog = new Hyperlink(new Run(Loc.T("Что нового")))
         {
             Foreground = (Brush)FindResource("Amber"),
@@ -192,6 +212,20 @@ public partial class MainWindow : Window
         };
         settingsPath.Click += OpenSettingsFolder_Click;
         FooterText.Inlines.Add(settingsPath);
+    }
+
+    /// <summary>Доступность обновления изменилась в фоне: обновляем футер и карточку настроек.</summary>
+    private void OnUpdateAvailableChanged()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(OnUpdateAvailableChanged));
+            return;
+        }
+        if (FooterText == null) return;
+        _lastUpdateResult = null;
+        BuildFooter();
+        RefreshUpdatesCard();
     }
 
     /// <summary>

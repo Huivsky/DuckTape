@@ -84,21 +84,24 @@ public partial class App : Application
                 // Старая версия нужна приложению для «Что нового»; после регистрации реестр уже хранит новую.
                 var installedDir = InstallerEngine.GetInstalledDir();
                 var isUpdate = installedDir != null && InstallerEngine.IsSamePath(installedDir, System.IO.Path.GetFullPath(target));
-                var previousVersion = isUpdate ? InstallerEngine.GetInstalledVersion() : null;
+                var previousVersion = Arguments.PreviousVersion ?? (isUpdate ? InstallerEngine.GetInstalledVersion() : null);
+                // Автообновление запускает установщик уже после выхода приложения. /relaunch гарантирует
+                // возврат DuckTape даже если к моменту старта установщика процесс успел закрыться.
+                var relaunch = wasRunning || Arguments.Relaunch;
                 var options = new InstallOptions
                 {
                     InstallDir = target,
                     DesktopShortcut = !Arguments.NoDesktop,
                     StartMenuShortcut = true,
                     AutoStart = !Arguments.NoAutoStart,
-                    // Тихая установка не открывает окно приложения; если DuckTape уже работал,
-                    // возвращаем его в трей без показа окна.
-                    LaunchAfterInstall = wasRunning && !Arguments.NoLaunch,
+                    // Тихая установка не открывает окно приложения; после обновления DuckTape
+                    // возвращается в трей, а главное окно и «Что нового» покажет уже новая версия.
+                    LaunchAfterInstall = relaunch && !Arguments.NoLaunch,
                     Register = true,
                     CreateShortcuts = true,
                     CloseRunning = true
                 };
-                SetupLog.Write($"silent start dir='{target}' desktop={options.DesktopShortcut} autostart={options.AutoStart} launch={options.LaunchAfterInstall} wasRunning={wasRunning}");
+                SetupLog.Write($"silent start dir='{target}' desktop={options.DesktopShortcut} autostart={options.AutoStart} launch={options.LaunchAfterInstall} wasRunning={wasRunning} relaunch={Arguments.Relaunch}");
                 await InstallerEngine.InstallAsync(options, null, CancellationToken.None).ConfigureAwait(false);
                 if (options.LaunchAfterInstall)
                 {
@@ -107,7 +110,7 @@ public partial class App : Application
                         // Если до установки DuckTape уже работал в трее, возвращаем его туда же без окна.
                         // Язык по умолчанию приложение определит по Windows само; явный /lang передаём как есть,
                         // чтобы обучение первого запуска спросило язык, когда системный ему незнаком.
-                        InstallerEngine.LaunchInstalled(target, wasRunning, Arguments.Language, previousVersion);
+                        InstallerEngine.LaunchInstalled(target, relaunch, Arguments.Language, previousVersion);
                     }
                     catch (Exception ex)
                     {
@@ -141,78 +144,5 @@ public partial class App : Application
         {
             base.OnExit(e);
         }
-    }
-}
-
-public sealed record StartupArgs(
-    bool Silent,
-    string? InstallDir,
-    bool NoDesktop,
-    bool NoAutoStart,
-    bool NoLaunch,
-    string? Language)
-{
-    public static StartupArgs Parse(string[] args)
-    {
-        var silent = false;
-        string? dir = null;
-        var noDesktop = false;
-        var noAutoStart = false;
-        var noLaunch = false;
-        string? lang = null;
-        for (var i = 0; i < args.Length; i++)
-        {
-            var raw = args[i];
-            var arg = raw.Trim();
-            var lower = arg.ToLowerInvariant();
-            if (lower is "/s" or "--silent" or "/silent" or "--quiet" or "/quiet" or "/q")
-            {
-                silent = true;
-            }
-            else if (lower is "/nodesktop" or "--no-desktop" or "--nodesktop")
-            {
-                noDesktop = true;
-            }
-            else if (lower is "/noautostart" or "--no-autostart" or "--noautostart")
-            {
-                noAutoStart = true;
-            }
-            else if (lower is "/nolaunch" or "--no-launch" or "--nolaunch")
-            {
-                noLaunch = true;
-            }
-            else if (lower is "/lang" or "--lang")
-            {
-                if (i + 1 < args.Length) lang = args[++i];
-            }
-            else if (lower.StartsWith("/lang=", StringComparison.Ordinal))
-            {
-                lang = arg[6..];
-            }
-            else if (lower.StartsWith("--lang=", StringComparison.Ordinal))
-            {
-                lang = arg[7..];
-            }
-            else if (lower.StartsWith("/dir=", StringComparison.Ordinal))
-            {
-                dir = Unquote(arg[5..]);
-            }
-            else if (lower.StartsWith("--dir=", StringComparison.Ordinal))
-            {
-                dir = Unquote(arg[6..]);
-            }
-            else if (lower is "/dir" or "--dir")
-            {
-                if (i + 1 < args.Length) dir = Unquote(args[++i]);
-            }
-        }
-        return new StartupArgs(silent, string.IsNullOrWhiteSpace(dir) ? null : dir, noDesktop, noAutoStart, noLaunch, lang);
-    }
-
-    private static string Unquote(string value)
-    {
-        value = value.Trim();
-        if (value.Length >= 2 && value[0] == '"' && value[^1] == '"') return value[1..^1];
-        return value;
     }
 }

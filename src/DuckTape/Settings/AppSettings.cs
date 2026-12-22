@@ -197,7 +197,7 @@ public sealed class HotkeyBinding
 public sealed class AppSettings
 {
     /// <summary>Текущая версия схемы настроек. Повышается, когда нужна миграция старых файлов.</summary>
-    public const int CurrentVersion = 8;
+    public const int CurrentVersion = 9;
 
     /// <summary>Версия схемы в файле. 0 или 1 означают версии до перехода на точное сопоставление процессов,
     /// 2 означает горячую клавишу с одним действием (<see cref="HotkeyBinding.Action"/>),
@@ -205,7 +205,8 @@ public sealed class AppSettings
     /// 4 соответствует версиям до объединения целей в один рабочий список,
     /// 5 соответствует версиям до опции «Использовать профили» (<see cref="ShowProfiles"/>),
     /// 6 соответствует версиям до параметров действий горячих клавиш: профиль, пауза, своё время и процент,
-    /// 7 соответствует версиям до обучения первого запуска, подсказок и просмотренных версий.</summary>
+    /// 7 соответствует версиям до обучения первого запуска, подсказок и просмотренных версий,
+    /// 8 соответствует версиям до автообновления, пропуска версии и настройки немедленной установки.</summary>
     public int SettingsVersion { get; set; }
 
     public bool Enabled { get; set; } = true;
@@ -345,6 +346,18 @@ public sealed class AppSettings
 
     /// <summary>Версия, для которой пользователь уже видел встроенное «Что нового».</summary>
     public string SeenVersion { get; set; } = "";
+
+    /// <summary>Проверять обновления в фоне не чаще раза в сутки.</summary>
+    public bool AutoUpdateCheck { get; set; } = true;
+
+    /// <summary>После загрузки сразу установить обновление и перезапустить DuckTape без отдельного вопроса.</summary>
+    public bool AutoInstallUpdate { get; set; } = true;
+
+    /// <summary>Версия, которую пользователь попросил больше не предлагать. Ручная проверка показывает её снова.</summary>
+    public string SkippedUpdateVersion { get; set; } = "";
+
+    /// <summary>Время последней проверки обновлений в UTC (ISO 8601). Пустая строка означает, что проверок ещё не было.</summary>
+    public string LastUpdateCheckUtc { get; set; } = "";
 
     public List<TargetRule> Targets { get; set; } = DefaultTargets();
 
@@ -589,6 +602,10 @@ public sealed class AppSettings
         SeenHints = new List<string>(SeenHints ?? new List<string>()),
         LastRunVersion = LastRunVersion,
         SeenVersion = SeenVersion,
+        AutoUpdateCheck = AutoUpdateCheck,
+        AutoInstallUpdate = AutoInstallUpdate,
+        SkippedUpdateVersion = SkippedUpdateVersion,
+        LastUpdateCheckUtc = LastUpdateCheckUtc,
         Targets = (Targets ?? new List<TargetRule>()).Select(t => t.Clone()).ToList()
     };
 
@@ -820,6 +837,22 @@ public sealed class AppSettings
             .ToList();
         LastRunVersion = (LastRunVersion ?? "").Trim();
         SeenVersion = (SeenVersion ?? "").Trim();
+        var skippedUpdate = (SkippedUpdateVersion ?? "").Trim();
+        if (skippedUpdate.Length > 0 && !Ui.ReleaseNotes.TryParse(skippedUpdate, out _))
+        {
+            skippedUpdate = "";
+            fixes++;
+        }
+        SkippedUpdateVersion = skippedUpdate;
+        var lastUpdateCheck = (LastUpdateCheckUtc ?? "").Trim();
+        if (lastUpdateCheck.Length > 0 &&
+            !System.DateTimeOffset.TryParse(lastUpdateCheck, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.RoundtripKind, out _))
+        {
+            lastUpdateCheck = "";
+            fixes++;
+        }
+        LastUpdateCheckUtc = lastUpdateCheck;
         NeverDuck = (NeverDuck ?? new List<string>())
             .Select(n => (n ?? "").Trim())
             .Where(n => n.Length > 0)
