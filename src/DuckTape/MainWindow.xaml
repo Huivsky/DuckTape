@@ -749,26 +749,21 @@
 
                                         <Border Height="1" Background="{StaticResource Line}" Margin="0,10,0,10" />
 
-                                        <!-- Кнопки в одной строке: обновление занимает правую половину, проверка — левую; без обновления она во всю ширину -->
-                                        <Grid x:Name="UpdateActionsGrid">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="8" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <Button x:Name="UpdateCheckButton" Grid.Column="0" Grid.ColumnSpan="3" Style="{StaticResource GhostButton}" HorizontalAlignment="Stretch" Padding="12,8" Click="UpdateCheck_Click">
+                                        <!-- Компактные кнопки в одной строке: проверка слева, обновление рядом с ней -->
+                                        <WrapPanel x:Name="UpdateActionsPanel" Margin="0,0,0,-8">
+                                            <Button x:Name="UpdateCheckButton" Style="{StaticResource GhostButton}" Margin="0,0,8,8" Padding="14,8" Click="UpdateCheck_Click">
                                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                                    <Path Data="{StaticResource IconRefresh}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="13" Height="13" Margin="0,0,8,0" />
-                                                    <TextBlock Text="Проверить сейчас" />
+                                                    <Path Data="{StaticResource IconRefresh}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="13" Height="13" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                    <TextBlock Text="Проверить сейчас" VerticalAlignment="Center" />
                                                 </StackPanel>
                                             </Button>
-                                            <Button x:Name="UpdateOpenButton" Grid.Column="2" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Stretch" Padding="12,9" Visibility="Collapsed" Click="UpdateOpen_Click">
+                                            <Button x:Name="UpdateOpenButton" Style="{StaticResource PrimaryButton}" Margin="0,0,8,8" Padding="14,8" Visibility="Collapsed" Click="UpdateOpen_Click">
                                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                                    <Path Data="{StaticResource IconDownload}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="14" Height="14" Margin="0,0,8,0" />
-                                                    <TextBlock x:Name="UpdateOpenButtonText" />
+                                                    <Path Data="{StaticResource IconDownload}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="13" Height="13" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                    <TextBlock x:Name="UpdateOpenButtonText" VerticalAlignment="Center" />
                                                 </StackPanel>
                                             </Button>
-                                        </Grid>
+                                        </WrapPanel>
                                     </StackPanel>
                                 </Border>
                                 <!-- Диагностика -->

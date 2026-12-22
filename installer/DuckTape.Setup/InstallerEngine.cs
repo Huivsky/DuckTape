@@ -62,7 +62,7 @@ public static class InstallerEngine
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", ProductName);
 
     public static string Version =>
-        typeof(InstallerEngine).Assembly.GetName().Version?.ToString(3) ?? "0.6.3";
+        typeof(InstallerEngine).Assembly.GetName().Version?.ToString(3) ?? "0.6.4";
 
     public static string? GetInstalledDir()
     {

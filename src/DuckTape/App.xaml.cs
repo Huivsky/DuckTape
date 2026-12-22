@@ -286,7 +286,7 @@ public partial class App : Application
     }
 
     public static string AppVersion =>
-        typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.6.3";
+        typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.6.4";
 
     /// <summary>
     /// Фоновая проверка обновлений: первая попытка после короткой задержки, затем раз в час

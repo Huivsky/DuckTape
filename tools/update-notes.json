@@ -1,4 +1,16 @@
 {
+  "0.6.4": {
+    "ru": [
+      "Кнопки в карточке «Обновления» снова компактные и стоят рядом, а не растянуты на всю ширину.",
+      "Иконка загрузки обновлена везде: в заголовке раздела, карточке «Обновления» и окне обновления.",
+      "Значок «Проверить сейчас» выровнен по центру строки и больше не съезжает относительно текста."
+    ],
+    "en": [
+      "The buttons in the Updates card are compact again and sit side by side instead of stretching across the full width.",
+      "The download icon is updated everywhere: in the section header, the Updates card, and the update window.",
+      "The Check now icon is vertically centered and no longer shifts relative to the text."
+    ]
+  },
   "0.6.3": {
     "ru": [
       "Карточка «Обновления» стала компактнее: утка убрана, а версия и статус стоят рядом с переключателями.",

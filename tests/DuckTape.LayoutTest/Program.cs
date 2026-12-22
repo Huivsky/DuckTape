@@ -366,28 +366,40 @@ internal static class Program
             }
             Visit(card);
 
-            // Состояние доступного обновления: две кнопки в одной строке во всю ширину карточки, без наложений.
+            // Кнопка проверки компактная, а не растянута на всю карточку.
+            Rect InCard(FrameworkElement element)
+            {
+                var p = element.TranslatePoint(new Point(0, 0), card!);
+                return new Rect(p.X, p.Y, element.ActualWidth, element.ActualHeight);
+            }
+            if (check != null && open != null && open.Visibility != Visibility.Visible)
+            {
+                var checkRect = InCard(check);
+                if (checkRect.Width > card!.ActualWidth - 120 || checkRect.Height > 52)
+                {
+                    ok = false;
+                    Console.WriteLine($"UPDATES FAIL [{lang}] check button too large " +
+                                      $"check={checkRect.Width:F0}x{checkRect.Height:F0} card={card.ActualWidth:F0}");
+                }
+            }
+
+            // Состояние доступного обновления: две компактные кнопки в одной строке, без наложений.
             if (open != null && check != null && window.FindName("UpdateOpenButtonText") is TextBlock openText)
             {
                 openText.Text = Loc.F("Обновить до {0}", "0.6.4");
                 open.Visibility = Visibility.Visible;
-                Grid.SetColumnSpan(check, 1);
                 root.Measure(size);
                 root.Arrange(new Rect(size));
                 root.UpdateLayout();
                 Visit(card);
-                Rect InCard(FrameworkElement element)
-                {
-                    var p = element.TranslatePoint(new Point(0, 0), card!);
-                    return new Rect(p.X, p.Y, element.ActualWidth, element.ActualHeight);
-                }
                 var openRect = InCard(open);
                 var checkRect = InCard(check);
                 var inside = openRect.Left >= -0.5 && openRect.Top >= -0.5 &&
                              openRect.Right <= card!.ActualWidth + 0.5 && openRect.Bottom <= card.ActualHeight + 0.5 &&
                              checkRect.Left >= -0.5 && checkRect.Top >= -0.5 &&
                              checkRect.Right <= card.ActualWidth + 0.5 && checkRect.Bottom <= card.ActualHeight + 0.5;
-                if (!inside || openRect.IntersectsWith(checkRect) || openRect.Width < 200 || checkRect.Width < 200)
+                if (!inside || openRect.IntersectsWith(checkRect) || openRect.Width < 100 || checkRect.Width < 100 ||
+                    openRect.Width > card.ActualWidth - 120 || checkRect.Width > card.ActualWidth - 120)
                 {
                     ok = false;
                     Console.WriteLine($"UPDATES FAIL [{lang}] action buttons inside={inside} " +
@@ -432,7 +444,7 @@ internal static class Program
 
             var payload = new byte[12345];
             var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(payload)).ToLowerInvariant();
-            var note = ReleaseNotes.All.First(n => n.Version == "0.6.3");
+            var note = ReleaseNotes.All.First(n => n.Version == "0.6.4");
             var notes = note.Points.Select(Loc.T).ToList();
             var manifest = new UpdateManifest
             {
