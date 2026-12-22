@@ -366,20 +366,33 @@ internal static class Program
             }
             Visit(card);
 
-            // Кнопка проверки компактная, а не растянута на всю карточку.
+            // Строка действий заполнена по ширине: крупная проверка и «Что нового» без лишней высоты.
             Rect InCard(FrameworkElement element)
             {
                 var p = element.TranslatePoint(new Point(0, 0), card!);
                 return new Rect(p.X, p.Y, element.ActualWidth, element.ActualHeight);
             }
-            if (check != null && open != null && open.Visibility != Visibility.Visible)
+            var changelog = window.FindName("UpdateChangelogButton") as Button;
+            var actions = window.FindName("UpdateActionsPanel") as FrameworkElement;
+            if (changelog == null || actions == null)
+            {
+                ok = false;
+                Console.WriteLine($"UPDATES FAIL [{lang}] missing changelog/actions controls");
+            }
+            if (check != null && open != null && changelog != null && actions != null && open.Visibility != Visibility.Visible)
             {
                 var checkRect = InCard(check);
-                if (checkRect.Width > card!.ActualWidth - 120 || checkRect.Height > 52)
+                var changelogRect = InCard(changelog);
+                var actionsRect = InCard(actions);
+                if (actionsRect.Width < card!.ActualWidth - 60 || checkRect.Width < 140 || changelogRect.Width < 100 ||
+                    checkRect.Height < 34 || checkRect.Height > 60 || changelogRect.Height > 60 ||
+                    checkRect.IntersectsWith(changelogRect) ||
+                    !actionsRect.Contains(checkRect) || !actionsRect.Contains(changelogRect))
                 {
                     ok = false;
-                    Console.WriteLine($"UPDATES FAIL [{lang}] check button too large " +
-                                      $"check={checkRect.Width:F0}x{checkRect.Height:F0} card={card.ActualWidth:F0}");
+                    Console.WriteLine($"UPDATES FAIL [{lang}] action buttons size " +
+                                      $"actions={actionsRect.Width:F0} check={checkRect.Width:F0}x{checkRect.Height:F0} " +
+                                      $"changelog={changelogRect.Width:F0}x{changelogRect.Height:F0} card={card.ActualWidth:F0}");
                 }
             }
 

@@ -1339,6 +1339,26 @@ internal static class Program
             "встроенный " + builtInCaptured + "/" + resetOnBuiltIn + "/" + reapplyBuiltIn + "/" + builtInModifiedByApps +
             ", обычный " + nightReset + "/" + customApplied + "/" + customModifiedByApps);
 
+        // Смена профиля меняет предел (например, 15% -> 100%), но громкость должна ехать плавно,
+        // а не прыгать мгновенно; после нескольких тиков предел доходит до цели.
+        var limitFirst = AudioDuckingEngine.MoveVolumeLimit(float.NaN, 0.15f, 50);
+        var limitUp = AudioDuckingEngine.MoveVolumeLimit(limitFirst, 1f, 50);
+        var limitDown = AudioDuckingEngine.MoveVolumeLimit(1f, 0.15f, 50);
+        var limitReached = limitFirst;
+        var limitTicks = 0;
+        while (limitReached < 0.9999f && limitTicks < 20)
+        {
+            limitReached = AudioDuckingEngine.MoveVolumeLimit(limitReached, 1f, 50);
+            limitTicks++;
+        }
+        var limitSmooth = Math.Abs(limitFirst - 0.15f) < 0.0001f
+                          && limitUp > limitFirst && limitUp < 0.9f
+                          && limitDown < 1f && limitDown > 0.2f
+                          && Math.Abs(limitReached - 1f) < 0.0001f && limitTicks is >= 4 and <= 12;
+        failures += Check("109. Смена предела громкости при профиле плавная, без мгновенного скачка",
+            limitSmooth,
+            $"15->100: {limitFirst:F2}->{limitUp:F2}, 100->15: {limitDown:F2}, за {limitTicks} тиков до {limitReached:F2}");
+
         return failures;
     }
 

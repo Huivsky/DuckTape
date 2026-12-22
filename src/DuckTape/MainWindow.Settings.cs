@@ -461,6 +461,7 @@ public partial class MainWindow
     }
 
     private void UpdateOpen_Click(object sender, RoutedEventArgs e) => App.ShowUpdateWindow();
+    private void UpdateChangelog_Click(object sender, RoutedEventArgs e) => OpenExternalChangelog();
 
     private static readonly string[] TrayActionNames =
     {
