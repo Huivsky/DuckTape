@@ -1609,6 +1609,23 @@ internal static class Program
                     upToDate.Status == UpdateCheckStatus.UpToDate && current.Available == null,
                     skippedResult.Status + " / " + availableResult.Status + " / " + download.Error + " / " + upToDate.Status);
 
+                var cacheFile = Path.Combine(temp, "update.json");
+                var cacheSaved = File.Exists(cacheFile) && File.ReadAllText(cacheFile) == json &&
+                                 service.ManifestCachePath == cacheFile;
+                using var noManifest = new UpdateService("0.5.0", exe, manifestUrl,
+                    Path.Combine(temp, "empty-cache", "updates"),
+                    new StubHandler(new Dictionary<string, Func<HttpResponseMessage>>()));
+                var noManifestResult = noManifest.CheckAsync(manual: true, "", CancellationToken.None).GetAwaiter().GetResult();
+                using var offline = new UpdateService("0.5.0", exe, manifestUrl, Path.Combine(temp, "updates"),
+                    new StubHandler(new Dictionary<string, Func<HttpResponseMessage>>()));
+                var offlineResult = offline.CheckAsync(manual: true, "", CancellationToken.None).GetAwaiter().GetResult();
+                failures += Check("107. update.json скачивается сам и сохраняется локально; при сбое сети берётся копия",
+                    cacheSaved && noManifestResult.Status == UpdateCheckStatus.Error &&
+                    noManifestResult.Error == "http-404" && !File.Exists(noManifest.ManifestCachePath) &&
+                    offlineResult.Status == UpdateCheckStatus.Available &&
+                    offlineResult.Manifest?.Version == "0.6.0" && offline.Available != null,
+                    "cache=" + cacheSaved + " / " + noManifestResult.Error + " / " + offlineResult.Status);
+
                 var tamperedRoot = Path.Combine(temp, "tampered");
                 using var tampered = new UpdateService("0.5.0", exe, manifestUrl, tamperedRoot, Make("ducktape-setup-payloaX"));
                 var tamperedResult = tampered.DownloadAsync(manifest, null, CancellationToken.None).GetAwaiter().GetResult();

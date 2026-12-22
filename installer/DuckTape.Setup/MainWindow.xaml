@@ -33,7 +33,7 @@
                         </Border>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <TextBlock x:Name="TitleVersion" Text="v0.6.2" Foreground="{StaticResource TextDim}" FontSize="11"
+                        <TextBlock x:Name="TitleVersion" Text="v0.6.3" Foreground="{StaticResource TextDim}" FontSize="11"
                                    VerticalAlignment="Center" Margin="0,0,10,0" />
                         <Button x:Name="TitleCloseBtn" Style="{StaticResource TitleCloseButton}" Click="TitleCloseBtn_Click">
                             <Path Data="{StaticResource IconClose}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"

@@ -1,4 +1,18 @@
 {
+  "0.6.3": {
+    "ru": [
+      "Карточка «Обновления» стала компактнее: утка убрана, а версия и статус стоят рядом с переключателями.",
+      "Значки «Проверить сейчас» и «Обновить до …» исправлены: стрелка загрузки стала крупнее и ровнее.",
+      "DuckTape сам скачивает update.json с GitHub Releases и хранит копию в папке данных на случай сбоя сети.",
+      "Дата и размер установщика в окне обновления теперь на языке интерфейса."
+    ],
+    "en": [
+      "The Updates card is more compact: the duck is gone, and the version and status sit next to the switches.",
+      "The icons on the Check now and Update to … buttons are fixed: the download arrow is larger and cleaner.",
+      "DuckTape downloads update.json from GitHub Releases itself and keeps a copy in its data folder in case the network fails.",
+      "The installer date and size in the update window now follow the interface language."
+    ]
+  },
   "0.6.2": {
     "ru": [
       "Окно обновления и карточка «Обновления» стали компактнее: утка-маскот рядом с версией и статусом, кнопки занимают всю ширину карточки.",

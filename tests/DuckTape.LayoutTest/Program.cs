@@ -343,11 +343,10 @@ internal static class Program
                 ok = false;
                 Console.WriteLine($"UPDATES FAIL [{lang}] missing status/check/open controls");
             }
-            var mascot = window.FindName("UpdatesMascot") as DuckMascot;
-            if (mascot == null || mascot.Visibility != Visibility.Visible)
+            if (window.FindName("UpdatesMascot") is DuckMascot)
             {
                 ok = false;
-                Console.WriteLine($"UPDATES FAIL [{lang}] missing duck mascot");
+                Console.WriteLine($"UPDATES FAIL [{lang}] duck mascot should be removed from the updates card");
             }
             void Visit(DependencyObject node)
             {
@@ -370,7 +369,7 @@ internal static class Program
             // Состояние доступного обновления: две кнопки в одной строке во всю ширину карточки, без наложений.
             if (open != null && check != null && window.FindName("UpdateOpenButtonText") is TextBlock openText)
             {
-                openText.Text = Loc.F("Обновить до {0}", "0.6.3");
+                openText.Text = Loc.F("Обновить до {0}", "0.6.4");
                 open.Visibility = Visibility.Visible;
                 Grid.SetColumnSpan(check, 1);
                 root.Measure(size);
@@ -433,7 +432,7 @@ internal static class Program
 
             var payload = new byte[12345];
             var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(payload)).ToLowerInvariant();
-            var note = ReleaseNotes.All.First(n => n.Version == "0.6.2");
+            var note = ReleaseNotes.All.First(n => n.Version == "0.6.3");
             var notes = note.Points.Select(Loc.T).ToList();
             var manifest = new UpdateManifest
             {

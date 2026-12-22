@@ -54,6 +54,9 @@ public sealed class UpdateService : IDisposable
         ExecutablePath = Path.GetFullPath(executablePath);
         _manifestUrl = string.IsNullOrWhiteSpace(manifestUrl) ? UpdateFeed.ManifestUrl : manifestUrl.Trim();
         UpdatesRoot = Path.GetFullPath(updatesRoot ?? DefaultUpdatesRoot);
+        ManifestCachePath = Path.Combine(
+            Path.GetDirectoryName(UpdatesRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) ?? UpdatesRoot,
+            "update.json");
         _client = handler == null ? new HttpClient() : new HttpClient(handler, false);
         _ownsClient = true;
         _client.Timeout = TimeSpan.FromSeconds(30);
@@ -63,6 +66,8 @@ public sealed class UpdateService : IDisposable
     public string CurrentVersion { get; }
     public string ExecutablePath { get; }
     public string UpdatesRoot { get; }
+    /// <summary>Локальная копия манифеста в папке данных DuckTape: создаётся сама, если файла нет.</summary>
+    public string ManifestCachePath { get; }
     public UpdateManifest? Available { get; private set; }
 
     /// <summary>Доступная версия появилась, пропала или сменилась.</summary>
@@ -75,18 +80,59 @@ public sealed class UpdateService : IDisposable
 
     public async Task<UpdateCheckResult> CheckAsync(bool manual, string? skippedVersion, CancellationToken cancellationToken)
     {
+        string? json = null;
+        string? fetchError = null;
+        var fromNetwork = false;
         try
         {
             using var response = await _client.GetAsync(_manifestUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
-            if (response.StatusCode != HttpStatusCode.OK)
+            if (response.StatusCode == HttpStatusCode.OK)
             {
-                return new UpdateCheckResult(UpdateCheckStatus.Error, Error: "http-" + (int)response.StatusCode);
+                json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                fromNetwork = true;
             }
+            else
+            {
+                fetchError = "http-" + (int)response.StatusCode;
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return new UpdateCheckResult(UpdateCheckStatus.Error, Error: "canceled");
+        }
+        catch (TaskCanceledException)
+        {
+            fetchError = "timeout";
+        }
+        catch (HttpRequestException)
+        {
+            fetchError = "network";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            fetchError = "io";
+        }
+        catch (Exception)
+        {
+            fetchError = "unexpected";
+        }
 
-            var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        // update.json не обязан лежать рядом с программой: если его нет или сеть недоступна,
+        // используем скачанную ранее копию из папки данных, а после успешной загрузки обновляем её.
+        if (json == null)
+        {
+            json = ReadCachedManifest();
+            if (json == null)
+                return new UpdateCheckResult(UpdateCheckStatus.Error, Error: fetchError ?? "network");
+        }
+
+        try
+        {
             if (!UpdateFeed.TryParse(json, out var manifest, out var parseError) || manifest == null)
                 return new UpdateCheckResult(UpdateCheckStatus.Error, Error: parseError ?? "json");
+
+            if (fromNetwork) SaveCachedManifest(json);
 
             if (!string.Equals(manifest.Channel, UpdateFeed.Channel, StringComparison.OrdinalIgnoreCase))
                 return new UpdateCheckResult(UpdateCheckStatus.Error, Error: "channel");
@@ -106,25 +152,38 @@ public sealed class UpdateService : IDisposable
             SetAvailable(manifest);
             return new UpdateCheckResult(UpdateCheckStatus.Available, manifest);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            return new UpdateCheckResult(UpdateCheckStatus.Error, Error: "canceled");
-        }
-        catch (TaskCanceledException)
-        {
-            return new UpdateCheckResult(UpdateCheckStatus.Error, Error: "timeout");
-        }
-        catch (HttpRequestException)
-        {
-            return new UpdateCheckResult(UpdateCheckStatus.Error, Error: "network");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return new UpdateCheckResult(UpdateCheckStatus.Error, Error: "io");
-        }
         catch (Exception)
         {
             return new UpdateCheckResult(UpdateCheckStatus.Error, Error: "unexpected");
+        }
+    }
+
+    private string? ReadCachedManifest()
+    {
+        try
+        {
+            return File.Exists(ManifestCachePath) ? File.ReadAllText(ManifestCachePath) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private void SaveCachedManifest(string json)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(ManifestCachePath);
+            if (string.IsNullOrEmpty(dir)) return;
+            Directory.CreateDirectory(dir);
+            var temp = ManifestCachePath + ".tmp";
+            File.WriteAllText(temp, json);
+            File.Move(temp, ManifestCachePath, true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Кэш необязателен: ошибка записи не должна ломать проверку обновлений.
         }
     }
 
