@@ -28,10 +28,11 @@ public static class LaunchArgs
 {
     private static readonly Regex VersionPattern = new(@"^\d+(\.\d+){0,3}$", RegexOptions.Compiled);
 
-    public static string Build(bool trayMode, string? language, string? previousVersion)
+    public static string Build(bool trayMode, string? language, string? previousVersion, bool autoUpdate = false)
     {
         var parts = new List<string>();
         if (trayMode) parts.Add("--tray");
+        if (autoUpdate) parts.Add("--auto-update");
 
         var lang = (language ?? "").Trim().ToLowerInvariant();
         if (lang is "ru" or "en")

@@ -33,7 +33,8 @@ public sealed record StartupArgs(
     bool NoLaunch,
     bool Relaunch,
     string? Language,
-    string? PreviousVersion)
+    string? PreviousVersion,
+    bool AutoUpdate = false)
 {
     private static readonly Regex VersionPattern = new(@"^\d+(\.\d+){0,3}$", RegexOptions.Compiled);
 
@@ -45,6 +46,7 @@ public sealed record StartupArgs(
         var noAutoStart = false;
         var noLaunch = false;
         var relaunch = false;
+        var autoUpdate = false;
         string? lang = null;
         string? previousVersion = null;
         for (var i = 0; i < args.Length; i++)
@@ -71,6 +73,10 @@ public sealed record StartupArgs(
             else if (lower is "/relaunch" or "--relaunch")
             {
                 relaunch = true;
+            }
+            else if (lower is "/auto-update" or "--auto-update" or "/autoupdate" or "--autoupdate")
+            {
+                autoUpdate = true;
             }
             else if (lower is "/lang" or "--lang")
             {
@@ -110,7 +116,7 @@ public sealed record StartupArgs(
             }
         }
         return new StartupArgs(silent, string.IsNullOrWhiteSpace(dir) ? null : dir, noDesktop,
-            noAutoStart, noLaunch, relaunch, lang, previousVersion);
+            noAutoStart, noLaunch, relaunch, lang, previousVersion, autoUpdate);
     }
 
     private static string? CleanVersion(string value)

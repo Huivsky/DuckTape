@@ -1388,11 +1388,13 @@ internal static class Program
         var eq = StartupOptions.Parse(new[] { "/lang=EN", "--previous-version", "1.2.3" });
         var bad = StartupOptions.Parse(new[] { "--lang=de", "--from-version=not-a-version" });
         var exit = StartupOptions.Parse(new[] { "--exit" });
+        var auto = StartupOptions.Parse(new[] { "--auto-update", "--tray" });
         failures += Check("90. Аргументы запуска: язык, прошлая версия, трей и выход",
             parsed.Tray && !parsed.Exit && parsed.Language == "ru" && parsed.PreviousVersion == "0.4.0" &&
             eq.Language == "en" && eq.PreviousVersion == "1.2.3" &&
             bad.Language == null && bad.PreviousVersion == null && !bad.Tray &&
-            exit.Exit, "ru/0.4.0, en/1.2.3, мусор отброшен");
+            !parsed.AutoUpdate && auto.AutoUpdate && auto.Tray && exit.Exit,
+            "ru/0.4.0, en/1.2.3, мусор отброшен, auto-update");
 
         var detected = OnboardingCatalog.Detect(
             new[] { "Discord", "Telegram", "Zoom" },
@@ -1513,29 +1515,40 @@ internal static class Program
         var failures = 0;
         var normal = DuckTape.Setup.LaunchArgs.Build(false, "ru", null);
         var update = DuckTape.Setup.LaunchArgs.Build(true, " en ", "0.3.0");
+        var autoUpdate = DuckTape.Setup.LaunchArgs.Build(true, "ru", "0.3.0", true);
         var garbage = DuckTape.Setup.LaunchArgs.Build(false, "de", "bad;rm");
         var shortVersion = DuckTape.Setup.LaunchArgs.Build(false, null, " 0.4 ");
         failures += Check("96. Установщик передаёт приложению язык и прошлую версию",
             normal == "--lang ru" &&
             update == "--tray --lang en --previous-version 0.3.0" &&
+            autoUpdate == "--tray --auto-update --lang ru --previous-version 0.3.0" &&
             garbage == "" &&
             shortVersion == "--previous-version 0.4",
-            normal + " | " + update + " | " + garbage + " | " + shortVersion);
+            normal + " | " + update + " | " + autoUpdate + " | " + garbage + " | " + shortVersion);
 
         var parsed = DuckTape.Setup.StartupArgs.Parse(new[]
         {
-            "/silent", "/relaunch", "/dir", "\"C:\\Games\\Duck Tape\"", "/lang", "en",
+            "/silent", "/relaunch", "/auto-update", "/dir", "\"C:\\Games\\Duck Tape\"", "/lang", "en",
             "/previous-version", "v0.5.0", "/noautostart", "/nodesktop", "/from-version=bad!"
         });
         failures += Check("99. Аргументы тихой установки: /relaunch, /previous-version и папка с пробелом",
-            parsed.Silent && parsed.Relaunch && parsed.InstallDir == "C:\\Games\\Duck Tape" &&
+            parsed.Silent && parsed.Relaunch && parsed.AutoUpdate && parsed.InstallDir == "C:\\Games\\Duck Tape" &&
             parsed.Language == "en" && parsed.PreviousVersion == "0.5.0" &&
             parsed.NoAutoStart && parsed.NoDesktop && !parsed.NoLaunch,
             string.Join(" ", new object?[]
             {
-                parsed.Silent, parsed.Relaunch, parsed.InstallDir, parsed.Language,
+                parsed.Silent, parsed.Relaunch, parsed.AutoUpdate, parsed.InstallDir, parsed.Language,
                 parsed.PreviousVersion, parsed.NoAutoStart, parsed.NoDesktop
             }));
+
+        var autoArgs = DuckTape.Ui.UpdateInstaller.BuildArguments("C:\\Games\\Duck Tape", "ru", "0.6.4", true, true, true);
+        var manualArgs = DuckTape.Ui.UpdateInstaller.BuildArguments("C:\\Games\\Duck Tape", "ru", "0.6.4", true, true);
+        failures += Check("111. Автообновление помечает установщик и перезапуск, ручное — нет",
+            autoArgs.Contains("/auto-update") && !manualArgs.Contains("/auto-update") &&
+            autoArgs.Contains("/silent") && autoArgs.Contains("/relaunch") &&
+            autoArgs.ToList().IndexOf("/auto-update") < autoArgs.ToList().IndexOf("/dir") &&
+            manualArgs.ToList().IndexOf("/dir") == 2,
+            string.Join(" ", autoArgs) + " | " + string.Join(" ", manualArgs));
         return failures;
     }
 

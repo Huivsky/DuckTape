@@ -24,7 +24,7 @@ namespace DuckTape.Settings;
 /// Аргументы командной строки приложения. Установщик передаёт выбранный язык и версию,
 /// которая была установлена до обновления. Разбор не зависит от WPF и проверяется тестом.
 /// </summary>
-public sealed record StartupOptions(bool Exit, bool Tray, string? Language, string? PreviousVersion)
+public sealed record StartupOptions(bool Exit, bool Tray, string? Language, string? PreviousVersion, bool AutoUpdate = false)
 {
     private static readonly Regex VersionPattern = new(@"^\d+(\.\d+){0,3}$", RegexOptions.Compiled);
 
@@ -32,6 +32,7 @@ public sealed record StartupOptions(bool Exit, bool Tray, string? Language, stri
     {
         var exit = false;
         var tray = false;
+        var autoUpdate = false;
         string? language = null;
         string? previous = null;
         if (args == null) return new StartupOptions(false, false, null, null);
@@ -48,6 +49,10 @@ public sealed record StartupOptions(bool Exit, bool Tray, string? Language, stri
             else if (lower == "--tray")
             {
                 tray = true;
+            }
+            else if (lower is "--auto-update" or "/auto-update" or "--autoupdate" or "/autoupdate")
+            {
+                autoUpdate = true;
             }
             else if (lower == "--lang" || lower == "/lang")
             {
@@ -74,7 +79,7 @@ public sealed record StartupOptions(bool Exit, bool Tray, string? Language, stri
                 if (previous == null) previous = NormalizeVersion(raw[15..]);
             }
         }
-        return new StartupOptions(exit, tray, language, previous);
+        return new StartupOptions(exit, tray, language, previous, autoUpdate);
     }
 
     /// <summary>Приложение понимает только русский и английский; остальное игнорируется.</summary>

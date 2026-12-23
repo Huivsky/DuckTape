@@ -16,6 +16,7 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -363,8 +364,32 @@ public static class UpdateInstaller
         }
     }
 
+    public static IReadOnlyList<string> BuildArguments(string installDir, string language,
+        string previousVersion, bool autoStart, bool desktopShortcut, bool autoUpdate = false)
+    {
+        var args = new List<string> { "/silent", "/relaunch" };
+        if (autoUpdate) args.Add("/auto-update");
+        args.Add("/dir");
+        args.Add(Path.GetFullPath(installDir));
+        var lang = (language ?? "").Trim().ToLowerInvariant();
+        if (lang is "ru" or "en")
+        {
+            args.Add("/lang");
+            args.Add(lang);
+        }
+        var previous = (previousVersion ?? "").Trim();
+        if (ReleaseNotes.TryParse(previous, out _))
+        {
+            args.Add("/previous-version");
+            args.Add(previous);
+        }
+        if (!autoStart) args.Add("/noautostart");
+        if (!desktopShortcut) args.Add("/nodesktop");
+        return args;
+    }
+
     public static System.Diagnostics.Process? Launch(string setupPath, string installDir,
-        string language, string previousVersion, bool autoStart, bool desktopShortcut)
+        string language, string previousVersion, bool autoStart, bool desktopShortcut, bool autoUpdate = false)
     {
         if (!File.Exists(setupPath))
             throw new FileNotFoundException("update setup not found", setupPath);
@@ -375,24 +400,8 @@ public static class UpdateInstaller
             UseShellExecute = false,
             CreateNoWindow = true
         };
-        info.ArgumentList.Add("/silent");
-        info.ArgumentList.Add("/relaunch");
-        info.ArgumentList.Add("/dir");
-        info.ArgumentList.Add(Path.GetFullPath(installDir));
-        var lang = (language ?? "").Trim().ToLowerInvariant();
-        if (lang is "ru" or "en")
-        {
-            info.ArgumentList.Add("/lang");
-            info.ArgumentList.Add(lang);
-        }
-        var previous = (previousVersion ?? "").Trim();
-        if (ReleaseNotes.TryParse(previous, out _))
-        {
-            info.ArgumentList.Add("/previous-version");
-            info.ArgumentList.Add(previous);
-        }
-        if (!autoStart) info.ArgumentList.Add("/noautostart");
-        if (!desktopShortcut) info.ArgumentList.Add("/nodesktop");
+        foreach (var arg in BuildArguments(installDir, language, previousVersion, autoStart, desktopShortcut, autoUpdate))
+            info.ArgumentList.Add(arg);
         return System.Diagnostics.Process.Start(info);
     }
 }

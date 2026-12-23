@@ -21,6 +21,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using DuckTape.Diagnostics;
 using DuckTape.Settings;
 using NAudio.CoreAudioApi;
@@ -55,6 +56,8 @@ public sealed class AudioDuckingEngine : IDisposable
     private double _duckAmount;
     private double _conversationPeakActivity;
     private bool _pendingRestoreLoaded;
+    private bool _smoothRestore;
+    private TaskCompletionSource<bool>? _smoothRestoreDone;
     // Сбой устройства пишется в лог один раз на смену состояния, а не каждые 2 с (0x80070490 и т. п.).
     private bool _deviceFailing;
     private bool _microphoneFailing;
@@ -67,6 +70,9 @@ public sealed class AudioDuckingEngine : IDisposable
     private const int ActivePeriodMs = 50;       // идёт приглушение или ручной duck
     /// <summary>За сколько миллисекунд предел громкости плавно переходит к новому значению.</summary>
     public const double VolumeLimitRampMs = 400;
+    /// <summary>Возврат приглушения перед выходом: фиксированная плавная длительность, без долгих задержек.</summary>
+    private const double ShutdownReleaseMs = 450;
+    private static readonly HashSet<string> EmptyKeys = new(StringComparer.OrdinalIgnoreCase);
     private const int SourceIdlePeriodMs = 100;  // источник найден, но тишина
     private const int MissingPeriodMs = 500;     // источника нет
 
@@ -183,6 +189,49 @@ public sealed class AudioDuckingEngine : IDisposable
             ClearUserOverridesLocked();
             _lastSnapshotSentAt = DateTime.MinValue;
         }
+    }
+
+    /// <summary>
+    /// Плавно возвращает приглушение и предел громкости перед выходом. Задача завершается,
+    /// когда все уровни восстановлены (или движок уже остановлен).
+    /// </summary>
+    public Task BeginSmoothRestore()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return Task.CompletedTask;
+            _forceDuckUntil = DateTime.MinValue;
+            _smoothRestore = true;
+            if (_duckAmount <= 0.001 && _originalVolumes.Count == 0 && !AnyLimitAppliedLocked())
+            {
+                _smoothRestore = false;
+                _lastRestoreSignature = "";
+                SettingsStore.ClearRestorePoint();
+                return Task.CompletedTask;
+            }
+            _smoothRestoreDone ??= new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            return _smoothRestoreDone.Task;
+        }
+    }
+
+    private bool AnyLimitAppliedLocked()
+    {
+        foreach (var s in _sessions)
+            if (s.LimitApplied) return true;
+        return false;
+    }
+
+    private void CompleteSmoothRestoreIfDoneLocked()
+    {
+        if (!_smoothRestore) return;
+        if (_duckAmount > 0.001 || _originalVolumes.Count > 0 || AnyLimitAppliedLocked()) return;
+        _smoothRestore = false;
+        _lastRestoreSignature = "";
+        SettingsStore.ClearRestorePoint();
+        Log.Info("audio.smooth-exit", "громкость плавно возвращена перед выходом");
+        var done = _smoothRestoreDone;
+        _smoothRestoreDone = null;
+        done?.TrySetResult(true);
     }
 
     public void RestoreNow()
@@ -367,6 +416,12 @@ public sealed class AudioDuckingEngine : IDisposable
 
             if (_sessions.Count == 0 && (now - _sessionsRefreshedAt).TotalSeconds > 1)
             {
+                if (_smoothRestore)
+                {
+                    _duckAmount = 0;
+                    _originalVolumes.Clear();
+                    CompleteSmoothRestoreIfDoneLocked();
+                }
                 const EngineStatus missingStatus = EngineStatus.DeviceMissing;
                 if (ShouldPublishSnapshotLocked(missingStatus, now))
                     snapshot = MakeSnapshotLocked(missingStatus, 0, settings, false);
@@ -502,10 +557,12 @@ public sealed class AudioDuckingEngine : IDisposable
                 var held = !echoBreak && _talkHold.Update(voiceNow, now, settings.HoldMs, settings.TalkHoldEnabled ? settings.TalkHoldMaxMs : 0);
                 if (voiceNow && _talkHold.Activity > _conversationPeakActivity)
                     _conversationPeakActivity = _talkHold.Activity;
-                var shouldDuck = settings.Enabled && !_paused && activeTargets.Count > 0 && ((signalFound && held) || forced);
+                var shouldDuck = !_smoothRestore && settings.Enabled && !_paused && activeTargets.Count > 0 &&
+                                 ((signalFound && held) || forced);
 
                 AdvanceDuckAmountLocked(shouldDuck, dtMs, settings);
                 var limitRamping = ApplyVolumesLocked(activeTargets, activeTargetKeys, settings, dtMs);
+                CompleteSmoothRestoreIfDoneLocked();
 
                 var status = !settings.Enabled || _paused
                     ? EngineStatus.Off
@@ -612,6 +669,10 @@ public sealed class AudioDuckingEngine : IDisposable
             var attack = Math.Max(20, settings.AttackMs);
             _duckAmount = Math.Min(1.0, _duckAmount + dtMs / attack);
         }
+        else if (_smoothRestore)
+        {
+            _duckAmount = Math.Max(0.0, _duckAmount - dtMs / ShutdownReleaseMs);
+        }
         else
         {
             // После полноценного разговора возвращаем музыку мягче. Одиночный звук почти не
@@ -648,7 +709,9 @@ public sealed class AudioDuckingEngine : IDisposable
             // Приглушение закончилось: снова можно управлять теми сессиями,
             // громкость которых пользователь менял руками во время разговора.
             ClearUserOverridesLocked();
-            var limitRamping = ApplyVolumeLimitsLocked(targets, activeKeys, settings, dtMs);
+            // При плавном выходе предел тоже отпускаем плавно для всех целей.
+            var limitKeys = _smoothRestore ? EmptyKeys : activeKeys;
+            var limitRamping = ApplyVolumeLimitsLocked(targets, limitKeys, settings, dtMs);
             UpdateRestorePointLocked();
             return limitRamping;
         }
@@ -1188,6 +1251,10 @@ public sealed class AudioDuckingEngine : IDisposable
         {
             if (_disposed) return;
             _disposed = true;
+            _smoothRestore = false;
+            var smoothDone = _smoothRestoreDone;
+            _smoothRestoreDone = null;
+            smoothDone?.TrySetResult(false);
             _peakTimer?.Dispose(); _peakTimer = null;
             _sessionTimer?.Dispose(); _sessionTimer = null;
             _pauseTimer?.Dispose(); _pauseTimer = null;

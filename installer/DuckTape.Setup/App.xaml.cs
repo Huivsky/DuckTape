@@ -110,7 +110,7 @@ public partial class App : Application
                         // Если до установки DuckTape уже работал в трее, возвращаем его туда же без окна.
                         // Язык по умолчанию приложение определит по Windows само; явный /lang передаём как есть,
                         // чтобы обучение первого запуска спросило язык, когда системный ему незнаком.
-                        InstallerEngine.LaunchInstalled(target, relaunch, Arguments.Language, previousVersion);
+                        InstallerEngine.LaunchInstalled(target, relaunch, Arguments.Language, previousVersion, Arguments.AutoUpdate);
                     }
                     catch (Exception ex)
                     {

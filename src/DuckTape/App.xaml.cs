@@ -78,8 +78,30 @@ public partial class App : Application
 
     public static void RequestExit()
     {
+        if (IsExiting) return;
         IsExiting = true;
-        Current?.Shutdown();
+        if (Current is App app) app.BeginExit();
+    }
+
+    /// <summary>
+    /// Штатный выход: сначала плавно возвращаем громкость целей (duck и предел),
+    /// чтобы при обновлении или закрытии звук не скакал, и только затем закрываем приложение.
+    /// </summary>
+    private async void BeginExit()
+    {
+        try
+        {
+            _updateTimer?.Stop();
+            var restore = Engine?.BeginSmoothRestore();
+            if (restore != null && !restore.IsCompleted)
+            {
+                var timeout = Task.Delay(1500);
+                await Task.WhenAny(restore, timeout);
+            }
+        }
+        catch (Exception ex) { Log.Warn("app.exit-audio", ex); }
+        try { Shutdown(); }
+        catch (Exception ex) { Log.Warn("app.exit", ex); }
     }
 
     private static void LogFatal(string stage, Exception ex)
@@ -224,7 +246,11 @@ public partial class App : Application
         // Чистая установка не показывает «Что нового».
         if (isCleanInstall) Store.Current.SeenVersion = AppVersion;
         var firstRunUpdate = newReleases.Count > 0 && ReleaseNotes.HasUnseen(Store.Current.SeenVersion, AppVersion);
-        var isUpdate = !isCleanInstall && ReleaseNotes.IsUpdate(previousVersion, AppVersion);
+        // Обновление определяем по реальной смене версии, а не по непросмотренным заметкам:
+        // иначе тихий автозапуск после автообновления снова открывал бы окно.
+        var updateSource = options.PreviousVersion ?? Store.Current.LastRunVersion;
+        var isUpdate = !isCleanInstall && ReleaseNotes.IsUpdate(updateSource, AppVersion);
+        var autoUpdateStart = isUpdate && options.AutoUpdate;
         Store.Current.LastRunVersion = AppVersion;
         Store.Save();
 
@@ -244,9 +270,10 @@ public partial class App : Application
             _tray?.ShowInfo(message);
         });
 
-        // После обновления главное окно открывается в любом случае, даже если приложение запущено
-        // в трей; «Что нового» показывается один раз на версию, когда есть непросмотренные изменения.
-        var silentStart = (Store.Current.StartMinimized || options.Tray) && !isUpdate;
+        // После ручного обновления главное окно и «Что нового» показываются сразу, даже если
+        // приложение запущено в трей. После автообновления DuckTape остаётся в трее, а заметки
+        // откладываются до первого открытия окна пользователем.
+        var silentStart = autoUpdateStart || ((Store.Current.StartMinimized || options.Tray) && !isUpdate);
         if (!silentStart)
         {
             var reduceMotion = Store.Current.ReduceMotion;
@@ -255,30 +282,31 @@ public partial class App : Application
             WindowReveal.Play(window, reduceMotion);
         }
 
-        if (firstRunUpdate)
-            RunWhatsNew(window, newReleases, previousVersion!);
-
-        if (!Store.Current.OnboardingCompleted)
+        if (!silentStart)
         {
-            if (!silentStart)
-            {
+            if (firstRunUpdate)
+                RunWhatsNew(window, newReleases, previousVersion!);
+            if (!Store.Current.OnboardingCompleted)
                 RunOnboarding(window, preselectDetected);
-            }
-            else
+        }
+        else if (firstRunUpdate || !Store.Current.OnboardingCompleted)
+        {
+            // При тихом старте окно не всплывает: «Что нового» и обучение появятся,
+            // когда пользователь сам откроет DuckTape.
+            void ShowPending(object? _, DependencyPropertyChangedEventArgs args)
             {
-                // При старте в трей окно не всплывает: обучение появится при первом открытии окна.
-                void ShowPending(object? _, DependencyPropertyChangedEventArgs args)
+                if (!window.IsVisible) return;
+                window.IsVisibleChanged -= ShowPending;
+                Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    if (!window.IsVisible || Store.Current.OnboardingCompleted)
-                    {
-                        window.IsVisibleChanged -= ShowPending;
-                        return;
-                    }
-                    window.IsVisibleChanged -= ShowPending;
-                    Dispatcher.BeginInvoke(new Action(() => RunOnboarding(window, preselectDetected)));
-                }
-                window.IsVisibleChanged += ShowPending;
+                    if (IsExiting) return;
+                    if (firstRunUpdate && ReleaseNotes.HasUnseen(Store.Current.SeenVersion, AppVersion))
+                        RunWhatsNew(window, newReleases, previousVersion!);
+                    if (!Store.Current.OnboardingCompleted)
+                        RunOnboarding(window, preselectDetected);
+                }));
             }
+            window.IsVisibleChanged += ShowPending;
         }
 
         StartUpdateTimer();
@@ -387,7 +415,7 @@ public partial class App : Application
             var installDir = Path.GetDirectoryName(_updates.ExecutablePath) ?? "";
             var settings = Store.Current;
             var started = UpdateInstaller.Launch(download.Path, installDir, Loc.Language,
-                _updates.CurrentVersion, settings.AutoStart, UpdateInstaller.HasDesktopShortcut());
+                _updates.CurrentVersion, settings.AutoStart, UpdateInstaller.HasDesktopShortcut(), autoUpdate: true);
             if (started == null) throw new InvalidOperationException("setup did not start");
             _autoInstallRetryVersion = null;
             Log.Info("update.install", "version=" + manifest.Version + " setup=" + download.Path + " auto=1");
