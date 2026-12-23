@@ -1541,8 +1541,8 @@ internal static class Program
                 parsed.PreviousVersion, parsed.NoAutoStart, parsed.NoDesktop
             }));
 
-        var autoArgs = DuckTape.Ui.UpdateInstaller.BuildArguments("C:\\Games\\Duck Tape", "ru", "0.6.4", true, true, true);
-        var manualArgs = DuckTape.Ui.UpdateInstaller.BuildArguments("C:\\Games\\Duck Tape", "ru", "0.6.4", true, true);
+        var autoArgs = DuckTape.Ui.UpdateInstaller.BuildArguments("C:\\Games\\Duck Tape", "ru", "0.7.0", true, true, true);
+        var manualArgs = DuckTape.Ui.UpdateInstaller.BuildArguments("C:\\Games\\Duck Tape", "ru", "0.7.0", true, true);
         failures += Check("111. Автообновление помечает установщик и перезапуск, ручное — нет",
             autoArgs.Contains("/auto-update") && !manualArgs.Contains("/auto-update") &&
             autoArgs.Contains("/silent") && autoArgs.Contains("/relaunch") &&

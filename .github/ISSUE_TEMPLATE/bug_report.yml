@@ -1,0 +1,64 @@
+name: Сообщение об ошибке
+description: Что-то работает не так, как ожидалось
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо за помощь в бете! Не прикладывайте токены, пароли и личные данные. Для уязвимостей используйте SECURITY.md, а не публичный issue.
+
+  - type: input
+    id: version
+    attributes:
+      label: Версия DuckTape
+      description: Видна в футере настроек
+      placeholder: "0.7.0"
+    validations:
+      required: true
+
+  - type: input
+    id: windows
+    attributes:
+      label: Версия Windows
+      placeholder: "Windows 11 24H2"
+    validations:
+      required: true
+
+  - type: textarea
+    id: devices
+    attributes:
+      label: Аудиоустройства и приложения
+      description: Гарнитура/колонки, микрофон, Discord/игра/музыка и т. п.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Что вы делали
+      description: Шаги, после которых появилась проблема
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Что ожидалось
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Что произошло на самом деле
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Логи
+      description: Фрагмент duck.log или crash.log без личных данных
+      render: text
+    validations:
+      required: false

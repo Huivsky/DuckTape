@@ -402,7 +402,7 @@ internal static class Program
             // Состояние доступного обновления: две компактные кнопки в одной строке, без наложений.
             if (open != null && check != null && window.FindName("UpdateOpenButtonText") is TextBlock openText)
             {
-                openText.Text = Loc.F("Обновить до {0}", "0.6.4");
+                openText.Text = Loc.F("Обновить до {0}", "0.7.0");
                 open.Visibility = Visibility.Visible;
                 root.Measure(size);
                 root.Arrange(new Rect(size));
@@ -509,7 +509,7 @@ internal static class Program
 
             var payload = new byte[12345];
             var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(payload)).ToLowerInvariant();
-            var note = ReleaseNotes.All.First(n => n.Version == "0.6.4");
+            var note = ReleaseNotes.All.First(n => n.Version == "0.7.0");
             var notes = note.Points.Select(Loc.T).ToList();
             var manifest = new UpdateManifest
             {

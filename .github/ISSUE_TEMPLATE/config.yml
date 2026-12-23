@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Безопасность
+    url: https://github.com/Huivsky/DuckTape/security/advisories/new
+    about: Сообщить об уязвимости приватно
+  - name: Бета-тест 0.7.0
+    url: https://github.com/Huivsky/DuckTape/blob/main/docs/BETA.md
+    about: Что проверять и как прислать отзыв

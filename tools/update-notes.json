@@ -1,4 +1,18 @@
 {
+  "0.7.0": {
+    "ru": [
+      "Автообновление перезапускает DuckTape тихо в трее: окно не открывается само, а «Что нового» появляется при первом открытии главного окна.",
+      "При ручном обновлении кнопкой «Обновить» DuckTape сразу открывает главное окно и показывает «Что нового».",
+      "Громкость перед выходом и обновлением возвращается плавно: приглушение и предел громкости отпускаются постепенно, без резкого скачка.",
+      "DuckTape открыт под лицензией GPL-3.0-or-later: исходники доступны всем, а сборки можно свободно проверять и обсуждать."
+    ],
+    "en": [
+      "Auto-update restarts DuckTape quietly in the tray: the window does not open on its own, and What's new appears the first time you open the main window.",
+      "When you update manually with the Update button, DuckTape opens the main window right away and shows What's new.",
+      "Volume returns smoothly before exit and update: ducking and the volume limit are released gradually, with no abrupt jump.",
+      "DuckTape is released under GPL-3.0-or-later: the source code is available to everyone, and the builds are free to test and discuss."
+    ]
+  },
   "0.6.4": {
     "ru": [
       "Карточка «Обновления» стала чище: версия в плашке, статус отдельной строкой, переключатели в колонку.",
@@ -17,13 +31,13 @@
   },
   "0.6.3": {
     "ru": [
-      "Карточка «Обновления» стала компактнее: утка убрана, а версия и статус стоят рядом с переключателями.",
+      "Карточка «Обновления» компактная: версия и статус расположены рядом с переключателями, кнопки проверки и обновления — в одной строке.",
       "Значки «Проверить сейчас» и «Обновить до …» исправлены: стрелка загрузки стала крупнее и ровнее.",
       "DuckTape сам скачивает update.json с GitHub Releases и хранит копию в папке данных на случай сбоя сети.",
       "Дата и размер установщика в окне обновления теперь на языке интерфейса."
     ],
     "en": [
-      "The Updates card is more compact: the duck is gone, and the version and status sit next to the switches.",
+      "The Updates card is compact: the version and status are next to the switches, and the check and update buttons are on one row.",
       "The icons on the Check now and Update to … buttons are fixed: the download arrow is larger and cleaner.",
       "DuckTape downloads update.json from GitHub Releases itself and keeps a copy in its data folder in case the network fails.",
       "The installer date and size in the update window now follow the interface language."
