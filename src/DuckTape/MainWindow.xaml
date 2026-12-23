@@ -726,63 +726,69 @@
                                     </StackPanel>
                                 </Border>
                                 <!-- Обновления -->
-                                <Border x:Name="SettingsCardUpdates" Style="{StaticResource Card}" Margin="0,0,0,14" VerticalAlignment="Top">
+                                <Border x:Name="SettingsCardUpdates" Style="{StaticResource Card}" Margin="0,0,0,14" Padding="18,16,18,15" VerticalAlignment="Top">
                                     <StackPanel VerticalAlignment="Top">
-                                        <StackPanel Orientation="Horizontal"><Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconDownload}" Fill="{StaticResource Amber}" StrokeThickness="0" /><TextBlock Text="Обновления" Style="{StaticResource SectionTitle}" /></StackPanel>
-
-                                        <!-- Слева крупная карточка состояния с версией, справа переключатели -->
-                                        <Grid Margin="0,12,0,0" VerticalAlignment="Top">
+                                        <!-- Заголовок с версией в моноширинной плашке справа -->
+                                        <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="1.35*" />
+                                                <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
-                                            <Border x:Name="UpdateStatusCard" Grid.Column="0" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="15,13" Margin="0,0,16,0" VerticalAlignment="Center">
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="*" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <Border x:Name="UpdateStateBadge" Width="44" Height="44" CornerRadius="22" Background="{StaticResource AmberSoft}" VerticalAlignment="Center" Margin="0,0,13,0">
-                                                        <Path x:Name="UpdateStateIcon" Data="{StaticResource IconDownload}" Fill="{StaticResource Amber}" Stretch="Uniform" Width="21" Height="21" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                    </Border>
-                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                        <TextBlock x:Name="UpdateCurrentVersionText" Foreground="{StaticResource AmberBright}" FontSize="13" FontWeight="SemiBold" />
-                                                        <TextBlock x:Name="UpdateStatusText" Foreground="{StaticResource TextSoft}" FontSize="13" TextWrapping="Wrap" LineHeight="19" Margin="0,3,0,0" />
-                                                    </StackPanel>
-                                                </Grid>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Path Style="{StaticResource SectionIcon}" Data="{StaticResource IconDownload}" Fill="{StaticResource Amber}" StrokeThickness="0" />
+                                                <TextBlock Text="Обновления" Style="{StaticResource SectionTitle}" />
+                                            </StackPanel>
+                                            <Border Grid.Column="1" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6" Padding="8,3" VerticalAlignment="Center">
+                                                <TextBlock x:Name="UpdateCurrentVersionText" FontFamily="Cascadia Mono, Consolas" FontSize="11" Foreground="{StaticResource TextSoft}" />
                                             </Border>
-                                            <StackPanel x:Name="UpdateRows" Grid.Column="1" VerticalAlignment="Center" />
                                         </Grid>
 
-                                        <Border x:Name="UpdatePortableNote" Visibility="Collapsed" Background="{StaticResource AmberSoft}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="9" Padding="11,8" Margin="0,10,0,0">
+                                        <!-- Строка состояния без вложенной «карточки в карточке» -->
+                                        <Border x:Name="UpdateStatusCard" Margin="0,13,0,0" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="12,10">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border x:Name="UpdateStateBadge" Width="30" Height="30" CornerRadius="8" Background="{StaticResource AmberSoft}" VerticalAlignment="Center" Margin="0,0,11,0">
+                                                    <Path x:Name="UpdateStateIcon" Data="{StaticResource IconDownload}" Fill="{StaticResource Amber}" Stretch="Uniform" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                                <TextBlock x:Name="UpdateStatusText" Grid.Column="1" Foreground="{StaticResource TextSoft}" FontSize="12.5" TextWrapping="Wrap" LineHeight="18" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Border>
+
+                                        <!-- Переключатели одной колонкой на всю ширину -->
+                                        <StackPanel x:Name="UpdateRows" Margin="0,8,0,0" />
+
+                                        <Border x:Name="UpdatePortableNote" Visibility="Collapsed" Background="{StaticResource AmberSoft}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="8" Padding="11,8" Margin="0,8,0,0">
                                             <TextBlock Text="Portable-сборку нужно скачать вручную: автоматическая замена работающего файла не выполняется." Foreground="{StaticResource AmberBright}" FontSize="11.5" TextWrapping="Wrap" />
                                         </Border>
 
-                                        <Border Height="1" Background="{StaticResource Line}" Margin="0,12,0,12" />
+                                        <Border Height="1" Background="{StaticResource Line}" Margin="0,6,0,12" />
 
-                                        <!-- Крупные кнопки во всю ширину: проверка занимает свободное место, обновление — акцент справа -->
+                                        <!-- Действия: тихая ссылка слева, компактные кнопки справа -->
                                         <Grid x:Name="UpdateActionsPanel">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
-                                            <Button x:Name="UpdateCheckButton" Grid.Column="0" Style="{StaticResource GhostButton}" HorizontalAlignment="Stretch" Padding="16,11" Click="UpdateCheck_Click">
-                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                                    <Path Data="{StaticResource IconRefresh}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="15" Height="15" VerticalAlignment="Center" Margin="0,0,9,0" />
-                                                    <TextBlock Text="Проверить сейчас" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <Button x:Name="UpdateChangelogButton" Grid.Column="0" Style="{StaticResource GhostButton}" Background="Transparent" BorderThickness="0" HorizontalAlignment="Left" Padding="6,7" Click="UpdateChangelog_Click" ToolTip="Открыть список изменений в браузере">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Path Data="{StaticResource IconList}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="13" Height="13" VerticalAlignment="Center" Margin="0,0,7,0" />
+                                                    <TextBlock Text="Что нового" FontSize="12.5" VerticalAlignment="Center" />
                                                 </StackPanel>
                                             </Button>
-                                            <Button x:Name="UpdateChangelogButton" Grid.Column="1" Style="{StaticResource GhostButton}" Margin="8,0,0,0" Padding="16,11" Click="UpdateChangelog_Click" ToolTip="Открыть список изменений в браузере">
-                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                                    <Path Data="{StaticResource IconSparkles}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="15" Height="15" VerticalAlignment="Center" Margin="0,0,9,0" />
-                                                    <TextBlock Text="Что нового" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <Button x:Name="UpdateCheckButton" Grid.Column="1" Style="{StaticResource GhostButton}" Padding="12,7" Click="UpdateCheck_Click">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Path Data="{StaticResource IconRefresh}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="13" Height="13" VerticalAlignment="Center" Margin="0,0,7,0" />
+                                                    <TextBlock Text="Проверить сейчас" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
                                                 </StackPanel>
                                             </Button>
-                                            <Button x:Name="UpdateOpenButton" Grid.Column="2" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Padding="16,11" Visibility="Collapsed" Click="UpdateOpen_Click">
-                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                                    <Path Data="{StaticResource IconDownload}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="15" Height="15" VerticalAlignment="Center" Margin="0,0,9,0" />
-                                                    <TextBlock x:Name="UpdateOpenButtonText" FontSize="13" VerticalAlignment="Center" />
+                                            <Button x:Name="UpdateOpenButton" Grid.Column="2" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Padding="13,7" Visibility="Collapsed" Click="UpdateOpen_Click">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Path Data="{StaticResource IconDownload}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stretch="Uniform" Width="13" Height="13" VerticalAlignment="Center" Margin="0,0,7,0" />
+                                                    <TextBlock x:Name="UpdateOpenButtonText" FontSize="12.5" VerticalAlignment="Center" />
                                                 </StackPanel>
                                             </Button>
                                         </Grid>

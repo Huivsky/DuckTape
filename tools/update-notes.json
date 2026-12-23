@@ -1,15 +1,15 @@
 {
   "0.6.4": {
     "ru": [
-      "Карточка «Обновления» стала крупнее и насыщеннее: заметная карточка состояния, версия и статус читаются лучше.",
-      "Кнопки «Проверить сейчас» и «Что нового» занимают всю ширину строки действий, а кнопка обновления появляется рядом с ними.",
+      "Карточка «Обновления» стала чище: версия в плашке, статус отдельной строкой, переключатели в колонку.",
+      "«Что нового» — тихая ссылка слева, компактные кнопки проверки и обновления — справа.",
       "Предел громкости при смене профиля меняется плавно: звук больше не скачет мгновенно, в том числе во время разговора.",
       "Карточка «Обновления» в узком окне больше не растягивается по высоте.",
       "Свои уровни, пределы и переключатели приложений теперь сохраняются и в встроенные («Игры», «Работа», «Ночь»), и в обычные профили."
     ],
     "en": [
-      "The Updates card is larger and richer: the status card stands out, and the version and status are easier to read.",
-      "The Check now and What's new buttons fill the actions row, and the update button appears next to them.",
+      "The Updates card is cleaner: the version sits in a badge, the status is on its own line, and the switches form one column.",
+      "What's new is a quiet link on the left, and compact check and update buttons are on the right.",
       "The volume limit now transitions smoothly when switching profiles: sound no longer jumps instantly, even during a conversation.",
       "The Updates card no longer stretches vertically in a narrow window.",
       "Your per-app levels, limits and switches are now saved in both built-in (Gaming, Work, Night) and custom profiles."

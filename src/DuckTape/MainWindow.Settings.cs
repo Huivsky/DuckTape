@@ -351,6 +351,13 @@ public partial class MainWindow
     {
         AddToggleRow(UpdateRows, "Проверять обновления автоматически", "DuckTape сам проверяет GitHub Releases в фоне, не чаще раза в сутки. Ошибки сети пишутся только в лог.",
             s => s.AutoUpdateCheck, (s, v) => s.AutoUpdateCheck = v, false);
+        UpdateRows.Children.Add(new Border
+        {
+            Height = 1,
+            Background = (Brush)FindResource("Line"),
+            Opacity = 0.65,
+            Margin = new Thickness(0, 2, 0, 2)
+        });
         AddToggleRow(UpdateRows, "Сразу устанавливать после загрузки", "После загрузки установщик проверит размер и SHA-256, установит обновление и перезапустит DuckTape.",
             s => s.AutoInstallUpdate, (s, v) => s.AutoInstallUpdate = v, false);
     }
@@ -369,7 +376,7 @@ public partial class MainWindow
     private void RefreshUpdatesCard()
     {
         if (UpdateCurrentVersionText == null || UpdateStatusText == null) return;
-        UpdateCurrentVersionText.Text = Loc.F("Текущая версия: {0}", App.AppVersion);
+        UpdateCurrentVersionText.Text = Loc.F("Версия {0}", App.AppVersion);
 
         var service = App.Updates;
         var available = service?.Available;

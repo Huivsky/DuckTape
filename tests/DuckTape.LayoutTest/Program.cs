@@ -366,7 +366,7 @@ internal static class Program
             }
             Visit(card);
 
-            // Строка действий заполнена по ширине: крупная проверка и «Что нового» без лишней высоты.
+            // Строка действий: тихая ссылка слева, компактная кнопка проверки справа, без растянутых пилюль.
             Rect InCard(FrameworkElement element)
             {
                 var p = element.TranslatePoint(new Point(0, 0), card!);
@@ -384,9 +384,12 @@ internal static class Program
                 var checkRect = InCard(check);
                 var changelogRect = InCard(changelog);
                 var actionsRect = InCard(actions);
-                if (actionsRect.Width < card!.ActualWidth - 60 || checkRect.Width < 140 || changelogRect.Width < 100 ||
-                    checkRect.Height < 34 || checkRect.Height > 60 || changelogRect.Height > 60 ||
+                if (actionsRect.Width < card!.ActualWidth - 60 ||
+                    checkRect.Width < 100 || checkRect.Width > card.ActualWidth / 2 ||
+                    changelogRect.Width < 80 ||
+                    checkRect.Height < 28 || checkRect.Height > 48 || changelogRect.Height > 48 ||
                     checkRect.IntersectsWith(changelogRect) ||
+                    checkRect.Right > actionsRect.Right + 0.5 || changelogRect.Left < actionsRect.Left - 0.5 ||
                     !actionsRect.Contains(checkRect) || !actionsRect.Contains(changelogRect))
                 {
                     ok = false;
@@ -412,6 +415,8 @@ internal static class Program
                              checkRect.Left >= -0.5 && checkRect.Top >= -0.5 &&
                              checkRect.Right <= card.ActualWidth + 0.5 && checkRect.Bottom <= card.ActualHeight + 0.5;
                 if (!inside || openRect.IntersectsWith(checkRect) || openRect.Width < 100 || checkRect.Width < 100 ||
+                    openRect.Height < 28 || openRect.Height > 48 || checkRect.Height > 48 ||
+                    openRect.Left < checkRect.Right - 0.5 ||
                     openRect.Width > card.ActualWidth - 120 || checkRect.Width > card.ActualWidth - 120)
                 {
                     ok = false;
