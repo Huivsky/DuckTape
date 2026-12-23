@@ -158,6 +158,37 @@ public sealed class UpdateService : IDisposable
         }
     }
 
+    /// <summary>
+    /// Восстанавливает доступное обновление из локальной копии update.json после перезапуска,
+    /// чтобы найденная версия не терялась до следующей суточной проверки.
+    /// </summary>
+    public bool RestoreAvailable(string? skippedVersion)
+    {
+        try
+        {
+            var json = ReadCachedManifest();
+            if (json == null || !UpdateFeed.TryParse(json, out var manifest, out _) || manifest == null)
+            {
+                SetAvailable(null);
+                return false;
+            }
+            if (!string.Equals(manifest.Channel, UpdateFeed.Channel, StringComparison.OrdinalIgnoreCase) ||
+                !UpdateFeed.IsNewer(manifest, CurrentVersion) ||
+                string.Equals(manifest.Version, (skippedVersion ?? "").Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                SetAvailable(null);
+                return false;
+            }
+            SetAvailable(manifest);
+            return true;
+        }
+        catch (Exception)
+        {
+            SetAvailable(null);
+            return false;
+        }
+    }
+
     private string? ReadCachedManifest()
     {
         try

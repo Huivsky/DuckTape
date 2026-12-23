@@ -223,7 +223,20 @@ public partial class MainWindow : Window
             return;
         }
         if (FooterText == null) return;
-        _lastUpdateResult = null;
+        // Событие приходит и от ручной проверки; не стираем её результат, если он совпадает
+        // с текущим состоянием, иначе карточка мигает и теряет «Обновлений нет» / «версия пропущена».
+        var available = App.Updates?.Available;
+        if (_lastUpdateResult is { } result)
+        {
+            var keep = result.Status switch
+            {
+                UpdateCheckStatus.Available => available != null &&
+                    string.Equals(result.Manifest?.Version, available.Version, StringComparison.OrdinalIgnoreCase),
+                UpdateCheckStatus.Skipped or UpdateCheckStatus.UpToDate => available == null,
+                _ => available == null
+            };
+            if (!keep) _lastUpdateResult = null;
+        }
         BuildFooter();
         RefreshUpdatesCard();
     }

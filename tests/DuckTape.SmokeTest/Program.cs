@@ -1607,7 +1607,9 @@ internal static class Program
                 !UpdateFeed.ShouldOffer(beta, "0.5.0", "", manual: true) &&
                 UpdateFeed.IsCheckDue("", now) && UpdateFeed.IsCheckDue("вчера", now) &&
                 !UpdateFeed.IsCheckDue("2026-12-22T00:00:00Z", now) &&
-                UpdateFeed.IsCheckDue("2026-12-21T11:00:00Z", now),
+                UpdateFeed.IsCheckDue("2026-12-21T11:00:00Z", now) &&
+                UpdateFeed.ErrorRetryInterval > TimeSpan.Zero &&
+                UpdateFeed.ErrorRetryInterval < UpdateFeed.CheckInterval,
                 "0.5.0 → 0.6.0, 25 ч");
 
             var file = Path.Combine(temp, "downloaded.bin");
@@ -1684,6 +1686,20 @@ internal static class Program
                     offlineResult.Status == UpdateCheckStatus.Available &&
                     offlineResult.Manifest?.Version == "0.6.0" && offline.Available != null,
                     "cache=" + cacheSaved + " / " + noManifestResult.Error + " / " + offlineResult.Status);
+
+                var restoreRoot = Path.Combine(temp, "restore", "updates");
+                using var restoreSeed = new UpdateService("0.5.0", exe, manifestUrl, restoreRoot, Make());
+                var seedResult = restoreSeed.CheckAsync(manual: false, "", CancellationToken.None).GetAwaiter().GetResult();
+                using var restored = new UpdateService("0.5.0", exe, manifestUrl, restoreRoot,
+                    new StubHandler(new Dictionary<string, Func<HttpResponseMessage>>()));
+                var restoredOk = restored.RestoreAvailable("") && restored.Available?.Version == "0.6.0";
+                using var skippedRestore = new UpdateService("0.5.0", exe, manifestUrl, restoreRoot, Make());
+                var skippedRestoreOk = !skippedRestore.RestoreAvailable("0.6.0") && skippedRestore.Available == null;
+                using var currentRestore = new UpdateService("0.6.0", exe, manifestUrl, restoreRoot, Make());
+                var currentRestoreOk = !currentRestore.RestoreAvailable("") && currentRestore.Available == null;
+                failures += Check("110. Доступное обновление восстанавливается после перезапуска; пропущенное и старое — нет",
+                    seedResult.Status == UpdateCheckStatus.Available && restoredOk && skippedRestoreOk && currentRestoreOk,
+                    seedResult.Status + " / " + restoredOk + " / " + skippedRestoreOk + " / " + currentRestoreOk);
 
                 var tamperedRoot = Path.Combine(temp, "tampered");
                 using var tampered = new UpdateService("0.5.0", exe, manifestUrl, tamperedRoot, Make("ducktape-setup-payloaX"));

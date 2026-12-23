@@ -65,6 +65,8 @@ public static class UpdateFeed
     public const string SetupFileName = "DuckTape-Setup.exe";
     public const int CurrentSchema = 1;
     public static readonly TimeSpan CheckInterval = TimeSpan.FromHours(24);
+    /// <summary>Повтор фоновой проверки или автозагрузки после временной ошибки сети.</summary>
+    public static readonly TimeSpan ErrorRetryInterval = TimeSpan.FromMinutes(15);
 
     private const string RepositoryUrl = "https://github.com/Huivsky/DuckTape";
     private static readonly Regex Sha256Pattern = new("^[0-9a-fA-F]{64}$", RegexOptions.Compiled);

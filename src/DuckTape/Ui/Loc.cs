@@ -744,6 +744,8 @@ public static class Loc
         ["Проверить обновления"] = "Check for updates",
         ["Доступно обновление {0}"] = "Update {0} is available",
         ["Доступно обновление DuckTape {0}."] = "DuckTape update {0} is available.",
+        ["Скачиваем обновление DuckTape {0}…"] = "Downloading DuckTape update {0}…",
+        ["Устанавливаем обновление DuckTape {0}."] = "Installing DuckTape update {0}.",
         ["DuckTape может сам проверять обновления в GitHub Releases и показывать доступную версию в настройках, футере и меню трея."] = "DuckTape can check for updates on GitHub Releases by itself and show the available version in Settings, the footer and the tray menu.",
         ["Обновление скачивается в фоне, проверяется по размеру и SHA-256 и устанавливается тихим установщиком с перезапуском DuckTape."] = "The update is downloaded in the background, verified by size and SHA-256 and installed by the silent installer, which restarts DuckTape.",
         ["Проверка обновлений и установка сразу после загрузки включаются в настройках и по умолчанию выключены; версию можно пропустить."] = "Update checks and installing right after download are enabled in Settings and are off by default; a version can be skipped.",

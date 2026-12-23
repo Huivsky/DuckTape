@@ -46,6 +46,9 @@ public partial class App : Application
     private UpdateWindow? _updateWindow;
     private DispatcherTimer? _updateTimer;
     private readonly SemaphoreSlim _updateCheckLock = new(1, 1);
+    private bool _autoInstallRunning;
+    private bool _autoUpdateCheckActive;
+    private string? _autoInstallRetryVersion;
     private bool _onboardingOpen;
 
     public static SettingsStore Store { get; private set; } = new SettingsStore();
@@ -202,6 +205,8 @@ public partial class App : Application
             if (string.IsNullOrWhiteSpace(executable))
                 executable = Path.Combine(AppContext.BaseDirectory, "DuckTape.exe");
             _updates = new UpdateService(AppVersion, executable);
+            // Найденное в прошлом запуске обновление не должно исчезать до следующей суточной проверки.
+            _updates.RestoreAvailable(Store.Current.SkippedUpdateVersion);
         }
         catch (Exception ex) { Log.Warn("update.init", ex); }
 
@@ -295,19 +300,112 @@ public partial class App : Application
     private void StartUpdateTimer()
     {
         if (_updates == null) return;
+        _autoUpdateCheckActive = Store.Current.AutoUpdateCheck;
         _updateTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(15) };
         _updateTimer.Tick += OnUpdateTimerTick;
+        _updateTimer.Start();
+    }
+
+    /// <summary>Включили автопроверку в настройках — не ждём следующего часового тика.</summary>
+    private void ScheduleUpdateCheckSoon()
+    {
+        if (_updateTimer == null) return;
+        _updateTimer.Stop();
+        _updateTimer.Interval = TimeSpan.FromSeconds(2);
         _updateTimer.Start();
     }
 
     private async void OnUpdateTimerTick(object? sender, EventArgs e)
     {
         if (_updateTimer == null) return;
-        if (_updateTimer.Interval < TimeSpan.FromHours(1))
+        if (!Store.Current.AutoUpdateCheck)
+        {
             _updateTimer.Interval = TimeSpan.FromHours(1);
-        if (!Store.Current.AutoUpdateCheck) return;
-        if (!UpdateFeed.IsCheckDue(Store.Current.LastUpdateCheckUtc, DateTimeOffset.UtcNow)) return;
-        await RunUpdateCheckAsync(manual: false);
+            return;
+        }
+
+        // Неудачная автозагрузка в этом же запуске повторяется раньше суточной проверки.
+        if (Store.Current.AutoInstallUpdate && _autoInstallRetryVersion != null &&
+            _updates?.Available is { } retry &&
+            string.Equals(retry.Version, _autoInstallRetryVersion, StringComparison.OrdinalIgnoreCase) &&
+            CanAutoInstall())
+        {
+            _updateTimer.Interval = TimeSpan.FromHours(1);
+            if (await TryAutoInstallAsync(retry) || IsExiting) return;
+            if (_updateTimer == null) return;
+            _updateTimer.Interval = UpdateFeed.ErrorRetryInterval;
+            return;
+        }
+
+        if (!UpdateFeed.IsCheckDue(Store.Current.LastUpdateCheckUtc, DateTimeOffset.UtcNow))
+        {
+            _updateTimer.Interval = TimeSpan.FromHours(1);
+            return;
+        }
+
+        var result = await RunUpdateCheckAsync(manual: false);
+        if (_updateTimer == null || IsExiting) return;
+        // Ошибка сети не откладывает следующую попытку на сутки.
+        _updateTimer.Interval = result.Status == UpdateCheckStatus.Error && result.Error != "canceled"
+            ? UpdateFeed.ErrorRetryInterval
+            : TimeSpan.FromHours(1);
+
+        if (result.Status == UpdateCheckStatus.Available && result.Manifest != null &&
+            Store.Current.AutoInstallUpdate && CanAutoInstall())
+        {
+            if (!await TryAutoInstallAsync(result.Manifest) && _updateTimer != null)
+                _updateTimer.Interval = UpdateFeed.ErrorRetryInterval;
+        }
+    }
+
+    private bool CanAutoInstall() =>
+        _updates != null && _updates.IsInstalledCopy && !_autoInstallRunning && !IsExiting &&
+        _updateWindow == null;
+
+    /// <summary>
+    /// Автоустановка после фоновой проверки: скачивает установщик, проверяет его и тихо
+    /// запускает с перезапуском. Portable-копия и открытое окно обновления не затрагиваются.
+    /// </summary>
+    private async Task<bool> TryAutoInstallAsync(UpdateManifest manifest)
+    {
+        if (_updates == null || !Store.Current.AutoInstallUpdate || !CanAutoInstall()) return false;
+        _autoInstallRunning = true;
+        try
+        {
+            Log.Info("update.auto", "download=" + manifest.Version);
+            _tray?.ShowInfo(Loc.F("Скачиваем обновление DuckTape {0}…", manifest.Version));
+            var download = await _updates.DownloadAsync(manifest, null, CancellationToken.None);
+            if (!download.Ok || download.Path == null)
+            {
+                Log.Warn("update.auto", download.Error ?? "unknown");
+                _autoInstallRetryVersion = manifest.Version;
+                _tray?.ShowInfo(Loc.F("Доступно обновление DuckTape {0}.", manifest.Version));
+                return false;
+            }
+            if (IsExiting) return false;
+
+            var installDir = Path.GetDirectoryName(_updates.ExecutablePath) ?? "";
+            var settings = Store.Current;
+            var started = UpdateInstaller.Launch(download.Path, installDir, Loc.Language,
+                _updates.CurrentVersion, settings.AutoStart, UpdateInstaller.HasDesktopShortcut());
+            if (started == null) throw new InvalidOperationException("setup did not start");
+            _autoInstallRetryVersion = null;
+            Log.Info("update.install", "version=" + manifest.Version + " setup=" + download.Path + " auto=1");
+            _tray?.ShowInfo(Loc.F("Устанавливаем обновление DuckTape {0}.", manifest.Version));
+            RequestExit();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("update.auto", ex);
+            _autoInstallRetryVersion = manifest.Version;
+            _tray?.ShowInfo(Loc.F("Доступно обновление DuckTape {0}.", manifest.Version));
+            return false;
+        }
+        finally
+        {
+            _autoInstallRunning = false;
+        }
     }
 
     /// <summary>Ручная или фоновая проверка обновлений с общим замком и сохранением времени попытки.</summary>
@@ -327,13 +425,19 @@ public partial class App : Application
             var result = await _updates.CheckAsync(manual, Store.Current.SkippedUpdateVersion, cancellationToken);
             if (result.Status == UpdateCheckStatus.Error && result.Error == "canceled") return result;
 
-            Store.Current.LastUpdateCheckUtc = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
-            Store.Save();
+            // Время попытки фиксируем только после успешной проверки: ошибка сети не должна
+            // блокировать следующую попытку на сутки.
+            if (result.Status != UpdateCheckStatus.Error)
+            {
+                Store.Current.LastUpdateCheckUtc = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+                Store.Save();
+            }
 
             if (!manual && result.Status == UpdateCheckStatus.Available && result.Manifest != null)
             {
                 Log.Info("update.check", "available=" + result.Manifest.Version);
-                _tray?.ShowInfo(Loc.F("Доступно обновление DuckTape {0}.", result.Manifest.Version));
+                if (!(Store.Current.AutoInstallUpdate && CanAutoInstall()))
+                    _tray?.ShowInfo(Loc.F("Доступно обновление DuckTape {0}.", result.Manifest.Version));
             }
             else if (result.Status == UpdateCheckStatus.Error)
             {
@@ -442,7 +546,15 @@ public partial class App : Application
         }
     }
 
-    private void OnSettingsChanged(AppSettings _) => ApplyHotkeys();
+    private void OnSettingsChanged(AppSettings settings)
+    {
+        ApplyHotkeys();
+        var autoCheck = settings.AutoUpdateCheck;
+        if (autoCheck && !_autoUpdateCheckActive) ScheduleUpdateCheckSoon();
+        if (!autoCheck) _autoInstallRetryVersion = null;
+        _autoUpdateCheckActive = autoCheck;
+        if (!settings.AutoInstallUpdate) _autoInstallRetryVersion = null;
+    }
 
     private void ApplyHotkeys()
     {
