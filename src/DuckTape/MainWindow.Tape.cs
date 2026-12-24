@@ -210,7 +210,7 @@ public partial class MainWindow
         DuckWave.Points = points;
     }
 
-    // Узел и лента в состоянии «приглушено», как .ducked в design/concepts/ducktape-v2.html: янтарная заливка узла,
+    // Узел и лента в состоянии «приглушено»: янтарная заливка узла,
     // тёмная волна, свечение, яркая лента, которая ползёт от источника к целям.
     private bool _tapeDucked;
     private bool _tapeCrawling;

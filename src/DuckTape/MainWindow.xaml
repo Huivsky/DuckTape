@@ -308,7 +308,7 @@
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
 
-                                        <!-- лента: полоса через центр узла (.tape-line из design/concepts/ducktape-v2.html). Видна в просветах между карточками и узлом;
+                                        <!-- лента: полоса через центр узла. Видна в просветах между карточками и узлом;
                                              при приглушении становится ярче и ползёт от источника к целям (SetTapeDucked). Центр полосы = центр узла: 4 + 76/2 = 42 -->
                                         <Border x:Name="TapeBand" Grid.ColumnSpan="3" Height="14" Margin="40,35,40,0" VerticalAlignment="Top" Opacity="0.35" IsHitTestVisible="False"
                                                 BorderBrush="#66B8781F" BorderThickness="0,1">
@@ -358,7 +358,7 @@
                                             </Grid>
                                         </Border>
 
-                                        <!-- node + fader: узел и фейдер из design/concepts/ducktape-v2.html (.node, .fader) -->
+                                        <!-- node + fader: узел и фейдер -->
                                         <StackPanel Grid.Column="1" HorizontalAlignment="Center" Margin="0,4,0,0">
                                             <!-- узел 62 px: янтарное кольцо 8 px и внешнее кольцо 7 px; при приглушении заливается янтарём, волна темнеет -->
                                             <Grid Width="76" Height="76" RenderTransformOrigin="0.5,0.5">

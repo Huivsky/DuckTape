@@ -137,7 +137,7 @@ function Scan-Pane($root, $hwnd, [string]$page, [string]$paneId) {
 }
 
 # Меняет одно скалярное значение верхнего уровня прямо в тексте JSON. ConvertTo-Json
-# не используется: он переформатирует пользовательский файл (docs/WORK_RULES.md, раздел 5).
+# не используется: он переформатирует пользовательский файл.
 function Set-JsonScalar([string]$text, [string]$name, [string]$value) {
   $rx = [regex]('"' + [regex]::Escape($name) + '"\s*:\s*("(?:[^"\\]|\\.)*"|true|false|null|-?\d+(?:\.\d+)?)')
   $m = $rx.Match($text)
