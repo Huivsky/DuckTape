@@ -70,3 +70,19 @@ Desktop.ini
 .env
 .env.*
 !.env.example
+
+# Internal docs and old design material (never publish)
+/docs/GOALS.md
+/docs/MONETIZATION.md
+/docs/NEXT-TASK-PROMPT*
+/docs/PRODUCT-CONCEPT.md
+/docs/PROJECT_CONTEXT.md
+/docs/REDESIGN-PLAN.md
+/docs/WORK_RULES.md
+/GOALS.md
+/PROJECT_CONTEXT.md
+/WORK_RULES.md
+/design/proposals/
+/design/shots/
+/design/concepts/
+*.old.ico

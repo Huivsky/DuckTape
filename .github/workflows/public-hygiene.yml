@@ -1,0 +1,19 @@
+name: Public hygiene
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Check tracked files for internal material and local paths
+        shell: pwsh
+        run: pwsh -NoProfile -File tools/check-public-hygiene.ps1

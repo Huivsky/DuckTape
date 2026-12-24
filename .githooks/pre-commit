@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+
+if command -v pwsh >/dev/null 2>&1; then
+    pwsh -NoProfile -ExecutionPolicy Bypass -File tools/check-public-hygiene.ps1
+elif command -v powershell >/dev/null 2>&1; then
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-public-hygiene.ps1
+else
+    echo "PUBLIC HYGIENE SKIPPED: PowerShell not found" >&2
+fi

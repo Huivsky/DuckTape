@@ -241,6 +241,15 @@ JSON сохраняется в UTF-8 с читаемой кириллицей. �
 
 Нужен .NET 10 SDK для Windows.
 
+Перед коммитом включите локальный хук (те же правила действуют в GitHub Actions):
+
+```powershell
+git config core.hooksPath .githooks
+pwsh -NoProfile -File tools\check-public-hygiene.ps1
+```
+
+Хук и workflow `Public hygiene` не пропускают внутренние документы, старые дизайн-материалы, личные пути и строки, похожие на секреты.
+
 ```powershell
 cd <папка с исходниками DuckTape>
 dotnet restore
