@@ -174,7 +174,7 @@ public partial class MainWindow : Window
         if (profileBarChanged) ApplyFixedWindowSize();
     }
 
-    private const string ChangelogUrl = "https://github.com/Huivsky/DuckTape/blob/main/CHANGELOG.md";
+    private const string ChangelogUrl = "https://github.com/Huivsky/DuckTape/blob/main/docs/CHANGELOG.md";
 
     /// <summary>Футер «Настроек»: версия, ссылка на обновление (если есть), «Что нового» и путь к файлу настроек.</summary>
     private void BuildFooter()
