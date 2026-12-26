@@ -1,0 +1,150 @@
+name: Verify Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to verify
+        required: true
+        default: v0.7.0
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - name: Verify release assets, install, update and uninstall
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = $env:GITHUB_REPOSITORY
+          $tag = $env:TAG
+          $version = $tag.TrimStart('v')
+          $work = Join-Path $env:RUNNER_TEMP 'ducktape-release-verify'
+          $installDir = Join-Path $env:RUNNER_TEMP 'DuckTapeVerifyInstall'
+          $oldSetup = Join-Path $work 'DuckTape-Setup-0.6.4.exe'
+          $setup = Join-Path $work 'DuckTape-Setup.exe'
+          $manifestPath = Join-Path $work 'update.json'
+
+          function Assert-True([bool]$Condition, [string]$Message) {
+            if (-not $Condition) { throw $Message }
+            Write-Host "OK: $Message"
+          }
+
+          function Remove-VerifyState {
+            foreach ($key in @(
+              'HKCU:\Software\DuckTape',
+              'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DuckTape',
+              'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\DuckTape.exe'
+            )) {
+              if (Test-Path $key) { Remove-Item $key -Recurse -Force }
+            }
+            $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
+            if ($run -and $run.DuckTape) {
+              Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name DuckTape -ErrorAction SilentlyContinue
+            }
+            $shortcuts = @(
+              (Join-Path ([Environment]::GetFolderPath('Programs')) 'DuckTape.lnk'),
+              (Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'DuckTape.lnk')
+            )
+            foreach ($shortcut in $shortcuts) {
+              if (Test-Path -LiteralPath $shortcut) { Remove-Item -LiteralPath $shortcut -Force }
+            }
+            if (Test-Path -LiteralPath $installDir) { Remove-Item -LiteralPath $installDir -Recurse -Force }
+          }
+
+          function Invoke-Setup([string]$Exe, [string]$Arguments) {
+            $process = Start-Process -FilePath $Exe -ArgumentList $Arguments -Wait -PassThru
+            Assert-True ($process.ExitCode -eq 0) "$(Split-Path -Leaf $Exe) exited with code $($process.ExitCode)"
+          }
+
+          try {
+            Remove-VerifyState
+            New-Item -ItemType Directory -Force -Path $work | Out-Null
+            if (Test-Path $manifestPath) { Remove-Item $manifestPath -Force }
+            if (Test-Path $setup) { Remove-Item $setup -Force }
+
+            $releaseJson = & gh release view $tag --repo $repo --json tagName,assets,body
+            if ($LASTEXITCODE -ne 0) { throw "Cannot read release $tag" }
+            $release = $releaseJson | ConvertFrom-Json
+            Assert-True ($release.tagName -eq $tag) "release tag is $tag"
+
+            foreach ($name in @('DuckTape-Setup.exe', 'update.json')) {
+              $asset = @($release.assets | Where-Object { $_.name -eq $name })
+              Assert-True ($asset.Count -eq 1) "release asset $name is present"
+            }
+
+            & gh release download $tag --repo $repo --dir $work --pattern 'update.json' --clobber
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot download update.json' }
+            $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            Assert-True ($manifest.version -eq $version) "manifest version is $version"
+            Assert-True ($manifest.channel -eq 'stable') 'manifest channel is stable'
+            Assert-True ($manifest.setup.url -eq "https://github.com/$repo/releases/download/$tag/DuckTape-Setup.exe") 'manifest download link points to this release'
+
+            & curl.exe -fsSL -H "Authorization: Bearer $env:GH_TOKEN" -o $setup $manifest.setup.url
+            Assert-True ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $setup)) 'release download link serves DuckTape-Setup.exe'
+
+            $setupHash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+            $manifestHash = (Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            $setupSize = (Get-Item -LiteralPath $setup).Length
+            $manifestSize = (Get-Item -LiteralPath $manifestPath).Length
+            Assert-True ($setupHash -eq $manifest.setup.sha256) 'installer SHA-256 matches update.json'
+            Assert-True ($setupSize -eq [long]$manifest.setup.size) 'installer size matches update.json'
+
+            $releaseSetup = @($release.assets | Where-Object { $_.name -eq 'DuckTape-Setup.exe' })[0]
+            $releaseManifest = @($release.assets | Where-Object { $_.name -eq 'update.json' })[0]
+            Assert-True ($releaseSetup.size -eq $setupSize) 'release asset size matches downloaded installer'
+            Assert-True ($releaseManifest.size -eq $manifestSize) 'release asset size matches downloaded manifest'
+            Assert-True ($release.body -match [regex]::Escape($setupHash)) 'release notes list installer SHA-256'
+            Assert-True ($release.body -match [regex]::Escape($manifestHash)) 'release notes list manifest SHA-256'
+
+            $oldDir = Join-Path $work 'old'
+            New-Item -ItemType Directory -Force -Path $oldDir | Out-Null
+            & gh release download v0.6.4 --repo $repo --dir $oldDir --pattern 'DuckTape-Setup.exe' --clobber
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot download v0.6.4 installer' }
+            Move-Item -LiteralPath (Join-Path $oldDir 'DuckTape-Setup.exe') -Destination $oldSetup -Force
+
+            $installArgs = "/silent /lang=en /dir=`"$installDir`" /nodesktop /noautostart /nolaunch"
+            Invoke-Setup $oldSetup $installArgs
+            Assert-True (Test-Path -LiteralPath (Join-Path $installDir 'DuckTape.exe')) 'old version installs DuckTape.exe'
+            Assert-True ((Get-ItemProperty 'HKCU:\Software\DuckTape').Version -eq '0.6.4') 'registry reports old version 0.6.4'
+
+            Invoke-Setup $setup $installArgs
+            $app = Get-Item -LiteralPath (Join-Path $installDir 'DuckTape.exe')
+            Assert-True ($app.VersionInfo.ProductVersion -like '0.7.0*') "updated DuckTape.exe version is $($app.VersionInfo.ProductVersion)"
+            Assert-True (Test-Path -LiteralPath (Join-Path $installDir 'DuckTapeUninstall.exe')) 'uninstaller is installed'
+            foreach ($file in @('LICENSE', 'THIRD-PARTY-NOTICES.md', 'DOTNET-LICENSE.txt', 'DOTNET-THIRD-PARTY-NOTICES.txt')) {
+              Assert-True (Test-Path -LiteralPath (Join-Path $installDir $file)) "installed file $file is present"
+            }
+            Assert-True ((Get-ItemProperty 'HKCU:\Software\DuckTape').Version -eq $version) "registry reports updated version $version"
+            Assert-True ((Get-ItemProperty 'HKCU:\Software\DuckTape').InstallDir -eq $installDir) 'registry install dir points to test folder'
+            Assert-True ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DuckTape').DisplayVersion -eq $version) 'uninstall entry reports updated version'
+            Assert-True ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\DuckTape.exe').'(default)' -eq (Join-Path $installDir 'DuckTape.exe')) 'App Paths entry points to test folder'
+
+            $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
+            Assert-True (-not ($run -and $run.DuckTape)) 'autostart stays disabled with /noautostart'
+            $startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'DuckTape.lnk'
+            $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'DuckTape.lnk'
+            Assert-True (Test-Path -LiteralPath $startMenu) 'Start menu shortcut is created'
+            Assert-True (-not (Test-Path -LiteralPath $desktop)) 'desktop shortcut stays disabled with /nodesktop'
+
+            $uninstallArgs = '/quiet'
+            Invoke-Setup (Join-Path $installDir 'DuckTapeUninstall.exe') $uninstallArgs
+            $deadline = (Get-Date).AddSeconds(30)
+            while ((Test-Path -LiteralPath $installDir) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+            Assert-True (-not (Test-Path -LiteralPath $installDir)) 'uninstaller removes the install folder'
+            Assert-True (-not (Test-Path 'HKCU:\Software\DuckTape')) 'uninstaller removes Software\DuckTape'
+            Assert-True (-not (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DuckTape')) 'uninstaller removes the uninstall entry'
+            Assert-True (-not (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\DuckTape.exe')) 'uninstaller removes the App Paths entry'
+            Assert-True (-not (Test-Path -LiteralPath $startMenu)) 'uninstaller removes the Start menu shortcut'
+
+            Write-Host "Release $tag verified: assets, hashes, links, install over 0.6.4, and uninstall."
+          }
+          finally {
+            Remove-VerifyState
+          }
