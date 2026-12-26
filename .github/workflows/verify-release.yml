@@ -69,25 +69,34 @@ jobs:
             if (Test-Path $manifestPath) { Remove-Item $manifestPath -Force }
             if (Test-Path $setup) { Remove-Item $setup -Force }
 
-            $releaseJson = & gh release view $tag --repo $repo --json tagName,assets,body
-            if ($LASTEXITCODE -ne 0) { throw "Cannot read release $tag" }
-            $release = $releaseJson | ConvertFrom-Json
-            Assert-True ($release.tagName -eq $tag) "release tag is $tag"
+            $apiHeaders = @{
+              Authorization = "Bearer $env:GH_TOKEN"
+              Accept = 'application/vnd.github+json'
+              'X-GitHub-Api-Version' = '2022-11-28'
+            }
+            $release = Invoke-RestMethod -Headers $apiHeaders -Uri "https://api.github.com/repos/$repo/releases/tags/$tag"
+            Assert-True ($release.tag_name -eq $tag) "release tag is $tag"
 
             foreach ($name in @('DuckTape-Setup.exe', 'update.json')) {
               $asset = @($release.assets | Where-Object { $_.name -eq $name })
               Assert-True ($asset.Count -eq 1) "release asset $name is present"
             }
 
-            & gh release download $tag --repo $repo --dir $work --pattern 'update.json' --clobber
-            if ($LASTEXITCODE -ne 0) { throw 'Cannot download update.json' }
+            $manifestAsset = @($release.assets | Where-Object { $_.name -eq 'update.json' })[0]
+            $setupAsset = @($release.assets | Where-Object { $_.name -eq 'DuckTape-Setup.exe' })[0]
+            Assert-True ($manifestAsset.browser_download_url -eq "https://github.com/$repo/releases/download/$tag/update.json") 'manifest asset download link points to this release'
+            Assert-True ($setupAsset.browser_download_url -eq "https://github.com/$repo/releases/download/$tag/DuckTape-Setup.exe") 'installer asset download link points to this release'
+
+            $downloadHeaders = "Authorization: Bearer $env:GH_TOKEN"
+            & curl.exe -fsSL -H $downloadHeaders -H 'Accept: application/octet-stream' -o $manifestPath $manifestAsset.url
+            Assert-True ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $manifestPath)) 'release asset endpoint serves update.json'
+            & curl.exe -fsSL -H $downloadHeaders -H 'Accept: application/octet-stream' -o $setup $setupAsset.url
+            Assert-True ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $setup)) 'release asset endpoint serves DuckTape-Setup.exe'
+
             $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
             Assert-True ($manifest.version -eq $version) "manifest version is $version"
             Assert-True ($manifest.channel -eq 'stable') 'manifest channel is stable'
-            Assert-True ($manifest.setup.url -eq "https://github.com/$repo/releases/download/$tag/DuckTape-Setup.exe") 'manifest download link points to this release'
-
-            & curl.exe -fsSL -H "Authorization: Bearer $env:GH_TOKEN" -o $setup $manifest.setup.url
-            Assert-True ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $setup)) 'release download link serves DuckTape-Setup.exe'
+            Assert-True ($manifest.setup.url -eq $setupAsset.browser_download_url) 'manifest download link matches the release installer asset'
 
             $setupHash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
             $manifestHash = (Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -96,18 +105,16 @@ jobs:
             Assert-True ($setupHash -eq $manifest.setup.sha256) 'installer SHA-256 matches update.json'
             Assert-True ($setupSize -eq [long]$manifest.setup.size) 'installer size matches update.json'
 
-            $releaseSetup = @($release.assets | Where-Object { $_.name -eq 'DuckTape-Setup.exe' })[0]
-            $releaseManifest = @($release.assets | Where-Object { $_.name -eq 'update.json' })[0]
-            Assert-True ($releaseSetup.size -eq $setupSize) 'release asset size matches downloaded installer'
-            Assert-True ($releaseManifest.size -eq $manifestSize) 'release asset size matches downloaded manifest'
+            Assert-True ($setupAsset.size -eq $setupSize) 'release asset size matches downloaded installer'
+            Assert-True ($manifestAsset.size -eq $manifestSize) 'release asset size matches downloaded manifest'
             Assert-True ($release.body -match [regex]::Escape($setupHash)) 'release notes list installer SHA-256'
             Assert-True ($release.body -match [regex]::Escape($manifestHash)) 'release notes list manifest SHA-256'
 
-            $oldDir = Join-Path $work 'old'
-            New-Item -ItemType Directory -Force -Path $oldDir | Out-Null
-            & gh release download v0.6.4 --repo $repo --dir $oldDir --pattern 'DuckTape-Setup.exe' --clobber
-            if ($LASTEXITCODE -ne 0) { throw 'Cannot download v0.6.4 installer' }
-            Move-Item -LiteralPath (Join-Path $oldDir 'DuckTape-Setup.exe') -Destination $oldSetup -Force
+            $oldRelease = Invoke-RestMethod -Headers $apiHeaders -Uri "https://api.github.com/repos/$repo/releases/tags/v0.6.4"
+            $oldAsset = @($oldRelease.assets | Where-Object { $_.name -eq 'DuckTape-Setup.exe' })[0]
+            Assert-True ($null -ne $oldAsset) 'v0.6.4 installer asset is present'
+            & curl.exe -fsSL -H $downloadHeaders -H 'Accept: application/octet-stream' -o $oldSetup $oldAsset.url
+            Assert-True ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $oldSetup)) 'release asset endpoint serves v0.6.4 installer'
 
             $installArgs = "/silent /lang=en /dir=`"$installDir`" /nodesktop /noautostart /nolaunch"
             Invoke-Setup $oldSetup $installArgs
