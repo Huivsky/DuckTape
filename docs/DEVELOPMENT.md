@@ -1,6 +1,6 @@
 # Разработка DuckTape
 
-Сборка из исходников, публикация, проверки и структура репозитория. Пользовательское руководство — в [GUIDE.md](GUIDE.md), краткая страница проекта — в [README.md](../README.md).
+Сборка из исходников, публикация, проверки и структура репозитория. Пользовательское руководство: [GUIDE.md](GUIDE.md), краткая страница проекта: [README.md](../README.md).
 
 ## Сборка из исходников
 
@@ -147,8 +147,8 @@ DuckTape/
 
 ## Полезные документы
 
-- [GUIDE.md](GUIDE.md) — руководство пользователя.
-- [BETA.md](BETA.md) — как участвовать в бете и что проверять.
-- [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) — политика подписи кода.
-- [PRIVACY.md](PRIVACY.md) — политика приватности.
-- [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) — лицензии сторонних компонентов.
+- [GUIDE.md](GUIDE.md): руководство пользователя.
+- [BETA.md](BETA.md): как участвовать в бете и что проверять.
+- [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md): политика подписи кода.
+- [PRIVACY.md](PRIVACY.md): политика приватности.
+- [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md): лицензии сторонних компонентов.

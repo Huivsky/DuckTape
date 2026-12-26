@@ -1,6 +1,6 @@
 # Code signing policy / Политика подписи кода
 
-DuckTape — открытый проект под лицензией GPL-3.0-or-later. Проект готовится к бесплатной подписи кода через SignPath Foundation: после одобрения заявки сборки будут подписываться в CI через SignPath.io, сертификат выдаёт SignPath Foundation.
+DuckTape является открытым проектом под лицензией GPL-3.0-or-later. Проект готовится к бесплатной подписи кода через SignPath Foundation: после одобрения заявки сборки будут подписываться в CI через SignPath.io, сертификат выдаёт SignPath Foundation.
 
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
@@ -10,9 +10,9 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 
 После подключения подписи через SignPath Foundation подписываются только артефакты, собранные из исходного кода репозитория `Huivsky/DuckTape` в GitHub Actions:
 
-- `DuckTape-Setup.exe` — установщик DuckTape;
-- `DuckTape.exe` — основное приложение (в составе установщика и portable-сборки);
-- `DuckTapeUninstall.exe` — удалятор (в составе установщика).
+- `DuckTape-Setup.exe`: установщик DuckTape;
+- `DuckTape.exe`: основное приложение (в составе установщика и portable-сборки);
+- `DuckTapeUninstall.exe`: удалятор (в составе установщика).
 
 Файл `update.json` не является исполняемым и содержит версию, заметки, размер и SHA-256 установщика. Он публикуется вместе с подписанным установщиком; целостность загрузки проверяется по SHA-256 из манифеста. Подпись исполняемых файлов проверяется Windows перед запуском.
 
@@ -28,15 +28,15 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 
 ## Роли команды
 
-- **Авторы и коммиттеры:** [Huivsky](https://github.com/Huivsky) — владелец репозитория, поддерживает исходный код и релизный процесс.
-- **Ревьюеры:** [Huivsky](https://github.com/Huivsky) — проверяет изменения из pull request перед слиянием.
-- **Утверждающие подпись:** [Huivsky](https://github.com/Huivsky) — единственный человек, который одобряет запросы на подпись релиза в SignPath.
+- **Авторы и коммиттеры:** [Huivsky](https://github.com/Huivsky), владелец репозитория, поддерживает исходный код и релизный процесс.
+- **Ревьюеры:** [Huivsky](https://github.com/Huivsky) проверяет изменения из pull request перед слиянием.
+- **Утверждающие подпись:** [Huivsky](https://github.com/Huivsky) единственный человек, который одобряет запросы на подпись релиза в SignPath.
 
 Для доступа к репозиторию и SignPath используется двухфакторная аутентификация. Учётные данные, токены и ключи подписи не публикуются в репозитории и не передаются третьим лицам.
 
 ## Приватность
 
-DuckTape не содержит телеметрии и не отправляет аудио или пользовательские данные. Сеть используется только для проверки и загрузки обновлений с GitHub Releases по действию пользователя или при включённой им фоновой проверке. Подробнее — в [PRIVACY.md](PRIVACY.md).
+DuckTape не содержит телеметрии и не отправляет аудио или пользовательские данные. Сеть используется только для проверки и загрузки обновлений с GitHub Releases по действию пользователя или при включённой им фоновой проверке. Подробнее в [PRIVACY.md](PRIVACY.md).
 
 This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 

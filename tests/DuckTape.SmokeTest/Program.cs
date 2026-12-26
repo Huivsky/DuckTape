@@ -894,7 +894,7 @@ internal static class Program
         var broken = new List<string>();
         foreach (var key in AppLogos.Keys)
             if (AppLogos.TryGet(key) == null) broken.Add(key);
-        var aliases = AppLogos.Has("ts3client_win64") && AppLogos.Has("*opera*") && !AppLogos.Has("cs2");
+        var aliases = AppLogos.Has("ts3client_win64") && AppLogos.Has("*opera*") && AppLogos.Has("*yandexmusic*") && !AppLogos.Has("cs2");
         failures += Check("43. Icons: все вшитые логотипы разбираются в Geometry", broken.Count == 0 && aliases,
             broken.Count == 0 ? "все ключи" : "сломаны: " + string.Join(", ", broken));
 

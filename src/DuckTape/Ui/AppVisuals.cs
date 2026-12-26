@@ -45,8 +45,8 @@ public static class AppVisuals
         {
             ["discord"] = ("#5865F2", "D", "Discord"),
             ["spotify"] = ("#1ED760", "S", "Spotify"),
-            ["yandexmusic"] = ("#FFFFFF", "Я", "Яндекс Музыка"),
-            ["яндекс музыка"] = ("#FFFFFF", "Я", "Яндекс Музыка"),
+            ["yandexmusic"] = ("#000000", "Я", "Яндекс Музыка"),
+            ["яндекс музыка"] = ("#000000", "Я", "Яндекс Музыка"),
             ["chrome"] = ("#4285F4", "C", "Google Chrome"),
             ["msedge"] = ("#2C8EF8", "E", "Microsoft Edge"),
             ["firefox"] = ("#E66000", "F", "Firefox"),

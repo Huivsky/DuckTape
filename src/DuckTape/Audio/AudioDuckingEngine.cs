@@ -575,7 +575,10 @@ public sealed class AudioDuckingEngine : IDisposable
                 // когда звук полностью приглушён или полностью отпущен, хватает 100 мс (а без
                 // источника 500 мс), это не влияет ни на реакцию на голос, ни на плавность.
                 var ramping = (shouldDuck && _duckAmount < 0.999) || (!shouldDuck && _duckAmount > 0.001) || limitRamping;
-                var nextPeriod = ramping
+                // При открытом окне и активной цели держим 20 Гц, чтобы осциллограмма музыки
+                // добавляла по одному столбику каждые 50 мс, а не прыгала пачками по 100–500 мс.
+                var liveTargetWave = _uiVisible && trackTargetPeak && activeTargets.Count > 0;
+                var nextPeriod = ramping || liveTargetWave
                     ? ActivePeriodMs
                     : signalFound || shouldDuck ? SourceIdlePeriodMs : MissingPeriodMs;
                 SetPeakPeriodLocked(nextPeriod);

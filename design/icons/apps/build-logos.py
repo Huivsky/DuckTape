@@ -14,6 +14,7 @@ LOGOS = {
     "teamspeak": ("teamspeak", "#4B69B6", "#FFFFFF"),
     "zoom": ("zoom", "#0B5CFF", "#FFFFFF"),
     "spotify": ("spotify", "#191414", "#1ED760"),
+    "yandexmusic": ("yandexmusic", "#000000", "#FFEE00"),
     "firefoxbrowser": ("firefox", "#FF7139", "#FFFFFF"),
     "googlechrome": ("chrome", "#4285F4", "#FFFFFF"),
     "opera": ("opera", "#FF1B2D", "#FFFFFF"),

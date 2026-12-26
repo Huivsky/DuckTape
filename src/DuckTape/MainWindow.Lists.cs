@@ -62,17 +62,60 @@ public partial class MainWindow
     }
 
     private string? _targetIconProcess;
+    private string? _lastActiveTargetProcess;
+    private readonly HashSet<string> _liveTargetProcesses = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Иконка карточки «Цели»: первое включённое приложение списка (шаблоны с * пропускаются);
-    /// если таких нет, показываются наушники.</summary>
+    /// <summary>
+    /// Приложение для заголовка и иконки карточки целей: пока цель звучит, показываем последнюю
+    /// появившуюся активную цель; после остановки запоминаем её, чтобы карточка не возвращалась
+    /// к «Цели». Если активных целей ещё не было, берём первое точное правило из настроек.
+    /// </summary>
+    private string ResolveTargetCardProcess(AppSettings settings, IReadOnlyList<SessionInfo> active)
+    {
+        var live = active
+            .Where(s => s.IsTarget && settings.Targets.Any(t => t.Enabled && AudioDuckingEngine.IsProcessMatch(s.Process, t.Process)))
+            .Select(s => s.Process)
+            .Where(process => !string.IsNullOrWhiteSpace(process))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (live.Count > 0)
+        {
+            var added = live.Where(process => !_liveTargetProcesses.Contains(process)).ToList();
+            _liveTargetProcesses.Clear();
+            foreach (var process in live) _liveTargetProcesses.Add(process);
+            if (added.Count > 0)
+                _lastActiveTargetProcess = added[^1];
+            else if (_lastActiveTargetProcess == null || !_liveTargetProcesses.Contains(_lastActiveTargetProcess))
+                _lastActiveTargetProcess = live[0];
+        }
+        else
+        {
+            _liveTargetProcesses.Clear();
+        }
+
+        if (!string.IsNullOrEmpty(_lastActiveTargetProcess) &&
+            settings.Targets.Any(t => t.Enabled && AudioDuckingEngine.IsProcessMatch(_lastActiveTargetProcess, t.Process)))
+            return _lastActiveTargetProcess;
+
+        var fallback = settings.Targets
+            .FirstOrDefault(t => t.Enabled && !string.IsNullOrWhiteSpace(t.Process) && !t.Process.Contains('*'))?.Process;
+        _lastActiveTargetProcess = fallback;
+        return fallback ?? string.Empty;
+    }
+
     private void UpdateTargetIcon()
     {
-        var first = _settingsStore.Current.Targets
-            .FirstOrDefault(t => t.Enabled && !string.IsNullOrWhiteSpace(t.Process) && !t.Process.Contains('*'))?.Process ?? string.Empty;
-        if (first == _targetIconProcess && TargetIconHost.Content != null) return;
-        _targetIconProcess = first;
-        TargetIconHost.Content = first.Length > 0 ? AppVisuals.CreateIcon(first, 36, 10) : HeadphonesTile();
-        TargetIconHost.ToolTip = first.Length > 0 ? AppVisuals.DisplayName(first) : null;
+        var active = _lastSnapshot?.Sessions ?? new List<SessionInfo>();
+        UpdateTargetIcon(ResolveTargetCardProcess(_settingsStore.Current, active));
+    }
+
+    private void UpdateTargetIcon(string process)
+    {
+        if (process == _targetIconProcess && TargetIconHost.Content != null) return;
+        _targetIconProcess = process;
+        TargetIconHost.Content = process.Length > 0 ? AppVisuals.CreateIcon(process, 36, 10) : HeadphonesTile();
+        TargetIconHost.ToolTip = process.Length > 0 ? AppVisuals.DisplayName(process) : null;
     }
 
     private FrameworkElement HeadphonesTile() => new Border
@@ -108,9 +151,10 @@ public partial class MainWindow
 
     private void RenderTapeTargets(EngineSnapshot? snapshot = null)
     {
-        UpdateTargetIcon();
         var settings = _settingsStore.Current;
         var active = snapshot?.Sessions ?? _lastSnapshot?.Sessions ?? new List<SessionInfo>();
+        var cardProcess = ResolveTargetCardProcess(settings, active);
+        UpdateTargetIcon(cardProcess);
         var rules = settings.Targets.Where(t => t.Enabled)
             .OrderByDescending(t => active.Any(s => s.IsTarget && AudioDuckingEngine.IsProcessMatch(s.Process, t.Process)))
             .ThenBy(t => t.Process).Take(5).ToList();
@@ -126,10 +170,11 @@ public partial class MainWindow
         TapeTargetsTitle.ToolTip = liveNames.Count > 1 ? string.Join(", ", liveNames) : null;
         TapeTargetsSubtitle.Text = TargetsCaption(settings.Targets.Count);
 
-        // Заголовок строки целей сделан как у источников: имя активной цели и число остальных, тултип со списком.
-        TargetNameText.Text = liveNames.Count == 0 ? Loc.T("Цели")
-            : liveNames[0] + (liveNames.Count > 1 ? " +" + (liveNames.Count - 1) : "");
-        TargetNameText.ToolTip = liveNames.Count > 0 ? string.Join(", ", liveNames) : null;
+        // Заголовок и иконка показывают последнюю активную цель и после её остановки не
+        // переименовываются обратно в «Цели»; если цели ещё не было, берётся первое точное правило.
+        TargetNameText.Text = cardProcess.Length > 0 ? AppVisuals.DisplayName(cardProcess) : Loc.T("Цели");
+        TargetNameText.ToolTip = liveNames.Count > 0 ? string.Join(", ", liveNames)
+            : cardProcess.Length > 0 ? AppVisuals.DisplayName(cardProcess) : null;
 
         var tapeSig = string.Join(";", rules.Select(r =>
         {

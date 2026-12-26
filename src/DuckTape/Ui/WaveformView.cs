@@ -101,7 +101,11 @@ public sealed class WaveformView : FrameworkElement
             for (var i = 1; i <= slots; i++)
             {
                 _head = (_head + 1) % _ring.Length;
-                _ring[_head] = prev + (v - prev) * i / slots; // пропущенные слоты заполняем плавно
+                // Тишина не размазывает новый звук назад по пропущенным слотам: первый
+                // громкий замер после паузы рождается одним столбиком у правого края.
+                _ring[_head] = prev <= 0 && v > 0
+                    ? (i == slots ? v : 0)
+                    : prev + (v - prev) * i / slots; // пропущенные слоты заполняем плавно
             }
             _slotStart = _slotStart.AddMilliseconds(slots * SlotMs);
         }

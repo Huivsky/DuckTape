@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="440" height="72" viewBox="0 0 440 72" role="img" aria-label="Скачать DuckTape для Windows">
-  <rect x="1.5" y="1.5" width="437" height="69" rx="18" fill="#FFC867" stroke="#FFDDA0" stroke-width="2"/>
+  <rect x="1.5" y="1.5" width="437" height="69" rx="18" fill="#F0AD42" stroke="#F7C36B" stroke-width="1.5"/>
   <g fill="none" stroke="#111C24" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
     <path d="M42 23v20m0 0-7-7m7 7 7-7"/>
     <path d="M29 50h26"/>
