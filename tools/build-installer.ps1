@@ -6,12 +6,24 @@
     writes the update.json manifest next to the setup.
 .PARAMETER SkipPublish
     Reuse the existing dist\DuckTape-win-x64-portable output instead of publishing.
+.PARAMETER SkipManifest
+    Do not write update.json. Used before SignPath signs the setup, because the
+    manifest must describe the final signed installer.
+.PARAMETER PortableExePath
+    Use this DuckTape.exe instead of the one from dist\DuckTape-win-x64-portable.
+    The signed release workflow passes the SignPath-signed app here.
+.PARAMETER UninstallerPath
+    Use this already compiled (for example signed) DuckTapeUninstall.exe instead
+    of compiling a fresh uninstaller.
 .PARAMETER Configuration
     Build configuration for both the app and the setup program (Release by default).
 #>
 param(
     [string]$Configuration = 'Release',
-    [switch]$SkipPublish
+    [switch]$SkipPublish,
+    [switch]$SkipManifest,
+    [string]$PortableExePath,
+    [string]$UninstallerPath
 )
 
 Set-StrictMode -Version Latest
@@ -23,13 +35,8 @@ $artifacts = Join-Path $repo 'artifacts\installer'
 $payloadDir = Join-Path $artifacts 'payload'
 $setupOut = Join-Path $artifacts 'publish'
 $setupPayload = Join-Path $repo 'installer\DuckTape.Setup\payload\DuckTape.payload.zip'
-$uninstallerSource = Join-Path $repo 'installer\DuckTape.Uninstall\Program.cs'
-$uninstallerManifest = Join-Path $repo 'installer\DuckTape.Uninstall\app.manifest'
-$icon = Join-Path $repo 'src\DuckTape\Assets\DuckTape.ico'
 $distSetup = Join-Path $repo 'dist\DuckTape-Setup.exe'
 $distManifest = Join-Path $repo 'dist\update.json'
-$appProject = Join-Path $repo 'src\DuckTape\DuckTape.csproj'
-$notesFile = Join-Path $repo 'tools\update-notes.json'
 
 function Invoke-Checked {
     param(
@@ -42,14 +49,13 @@ function Invoke-Checked {
     }
 }
 
+function Resolve-FullPath {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    return $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+}
+
 if (-not $SkipPublish) {
-    Write-Host 'Publishing portable DuckTape (self-contained, single file)...'
-    Invoke-Checked -Exe 'dotnet' -Arguments @(
-        'publish', (Join-Path $repo 'src\DuckTape\DuckTape.csproj'),
-        '-c', $Configuration, '-r', 'win-x64', '--self-contained', 'true',
-        '-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true',
-        '-o', $portableDir
-    )
+    & (Join-Path $PSScriptRoot 'publish-portable.ps1') -Configuration $Configuration
 }
 
 $requiredPortable = @(
@@ -62,8 +68,16 @@ $requiredPortable = @(
 foreach ($file in $requiredPortable) {
     $path = Join-Path $portableDir $file
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-        throw "Portable build is incomplete: missing $path. Publish it first: dotnet publish src\DuckTape\DuckTape.csproj -c $Configuration -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o dist\DuckTape-win-x64-portable"
+        throw "Portable build is incomplete: missing $path. Publish it first with tools\publish-portable.ps1"
     }
+}
+
+$portableExe = Join-Path $portableDir 'DuckTape.exe'
+if (-not [string]::IsNullOrWhiteSpace($PortableExePath)) {
+    $portableExe = Resolve-FullPath $PortableExePath
+}
+if (-not (Test-Path -LiteralPath $portableExe -PathType Leaf)) {
+    throw "DuckTape.exe to package is missing: $portableExe"
 }
 
 if (Test-Path -LiteralPath $artifacts) {
@@ -72,25 +86,21 @@ if (Test-Path -LiteralPath $artifacts) {
 New-Item -ItemType Directory -Force -Path $payloadDir | Out-Null
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $setupPayload) | Out-Null
 
-$cscCandidates = @(
-    'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe',
-    'C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe'
-)
-$csc = $cscCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-if (-not $csc) {
-    throw 'System csc.exe from .NET Framework 4.x was not found.'
+$payloadUninstaller = Join-Path $payloadDir 'DuckTapeUninstall.exe'
+if ([string]::IsNullOrWhiteSpace($UninstallerPath)) {
+    & (Join-Path $PSScriptRoot 'build-uninstaller.ps1') -OutputPath $payloadUninstaller
+    $uninstallerOut = $payloadUninstaller
+}
+else {
+    $uninstallerOut = Resolve-FullPath $UninstallerPath
+    if (-not (Test-Path -LiteralPath $uninstallerOut -PathType Leaf)) {
+        throw "DuckTapeUninstall.exe to package is missing: $uninstallerOut"
+    }
+    Copy-Item -LiteralPath $uninstallerOut -Destination $payloadUninstaller -Force
 }
 
-Write-Host 'Compiling DuckTapeUninstall.exe...'
-$uninstallerOut = Join-Path $payloadDir 'DuckTapeUninstall.exe'
-Invoke-Checked -Exe $csc -Arguments @(
-    '/nologo', '/target:winexe', '/optimize+', '/platform:anycpu',
-    "/win32icon:$icon", "/win32manifest:$uninstallerManifest", "/out:$uninstallerOut",
-    '/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll',
-    $uninstallerSource
-)
-
-foreach ($file in @('DuckTape.exe', 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'DOTNET-LICENSE.txt', 'DOTNET-THIRD-PARTY-NOTICES.txt')) {
+Copy-Item -LiteralPath $portableExe -Destination (Join-Path $payloadDir 'DuckTape.exe') -Force
+foreach ($file in @('LICENSE', 'THIRD-PARTY-NOTICES.md', 'DOTNET-LICENSE.txt', 'DOTNET-THIRD-PARTY-NOTICES.txt')) {
     Copy-Item -LiteralPath (Join-Path $portableDir $file) -Destination (Join-Path $payloadDir $file) -Force
 }
 
@@ -133,47 +143,13 @@ $setupInfo = Get-Item -LiteralPath $distSetup
 $payloadInfo = Get-Item -LiteralPath $setupPayload
 $uninstallerInfo = Get-Item -LiteralPath $uninstallerOut
 
-# Манифест обновления: версия из проекта, заметки RU/EN из tools\update-notes.json,
-# размер и SHA-256 берутся из только что собранного установщика.
-$projectXml = Get-Content -LiteralPath $appProject -Raw -Encoding UTF8
-$versionMatch = [regex]::Match($projectXml, '<Version>([^<]+)</Version>')
-if (-not $versionMatch.Success) {
-    throw "Cannot read <Version> from $appProject"
-}
-$appVersion = $versionMatch.Groups[1].Value.Trim()
-$notesAll = Get-Content -LiteralPath $notesFile -Raw -Encoding UTF8 | ConvertFrom-Json
-$versionNotes = $notesAll.PSObject.Properties[$appVersion]
-if ($null -eq $versionNotes) {
-    throw "No release notes for version $appVersion in $notesFile"
-}
-$notesRu = @($versionNotes.Value.ru | ForEach-Object { [string]$_ } | Where-Object { $_.Trim().Length -gt 0 })
-$notesEn = @($versionNotes.Value.en | ForEach-Object { [string]$_ } | Where-Object { $_.Trim().Length -gt 0 })
-if ($notesRu.Count -eq 0 -or $notesEn.Count -eq 0) {
-    throw "Release notes for version $appVersion must contain ru and en points"
-}
-$setupHash = (Get-FileHash -LiteralPath $distSetup -Algorithm SHA256).Hash.ToLowerInvariant()
-$publishedAt = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture)
-$manifest = [ordered]@{
-    schema = 1
-    version = $appVersion
-    publishedAt = $publishedAt
-    channel = 'stable'
-    notes = [ordered]@{
-        ru = $notesRu
-        en = $notesEn
-    }
-    setup = [ordered]@{
-        url = "https://github.com/Huivsky/DuckTape/releases/download/v$appVersion/DuckTape-Setup.exe"
-        size = [long]$setupInfo.Length
-        sha256 = $setupHash
-    }
-}
-$manifestJson = ($manifest | ConvertTo-Json -Depth 5) -replace "`r`n", "`n"
-[System.IO.File]::WriteAllText($distManifest, $manifestJson + "`n", (New-Object System.Text.UTF8Encoding($false)))
-$manifestHash = (Get-FileHash -LiteralPath $distManifest -Algorithm SHA256).Hash.ToLowerInvariant()
-
 Write-Host ("DuckTapeUninstall.exe: {0:N0} bytes" -f $uninstallerInfo.Length)
 Write-Host ("Payload zip:            {0:N0} bytes" -f $payloadInfo.Length)
 Write-Host ("DuckTape-Setup.exe:     {0:N0} bytes -> {1}" -f $setupInfo.Length, $distSetup)
-Write-Host ("update.json:            version {0}, setup SHA-256 {1} -> {2}" -f $appVersion, $setupHash, $distManifest)
-Write-Host ("update.json SHA-256:    {0}" -f $manifestHash)
+
+if (-not $SkipManifest) {
+    & (Join-Path $PSScriptRoot 'write-update-manifest.ps1') -SetupPath $distSetup -OutputPath $distManifest
+}
+else {
+    Write-Host 'update.json: skipped, run tools\write-update-manifest.ps1 after signing.'
+}

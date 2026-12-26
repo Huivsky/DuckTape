@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -24,15 +25,55 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Validate tag and version
+      - name: Validate tag, version and signing configuration
+        id: config
         shell: pwsh
+        env:
+          SIGNPATH_ENABLED: ${{ vars.SIGNPATH_ENABLED }}
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          SIGNPATH_ARTIFACT_CONFIG_INNER_SLUG: ${{ vars.SIGNPATH_ARTIFACT_CONFIG_INNER_SLUG }}
+          SIGNPATH_ARTIFACT_CONFIG_SETUP_SLUG: ${{ vars.SIGNPATH_ARTIFACT_CONFIG_SETUP_SLUG }}
         run: |
+          $ErrorActionPreference = 'Stop'
           $projectXml = Get-Content -LiteralPath 'src\DuckTape\DuckTape.csproj' -Raw -Encoding UTF8
           $match = [regex]::Match($projectXml, '<Version>([^<]+)</Version>')
           if (-not $match.Success) { throw 'Cannot read <Version> from DuckTape.csproj' }
           $version = $match.Groups[1].Value.Trim()
           $tag = $env:GITHUB_REF_NAME
           if ($tag -ne "v$version") { throw "Tag $tag does not match project version v$version" }
+
+          $signing = ([string]$env:SIGNPATH_ENABLED).Trim().ToLowerInvariant() -eq 'true'
+          if ($signing) {
+            $required = @(
+              'SIGNPATH_API_TOKEN',
+              'SIGNPATH_ORGANIZATION_ID',
+              'SIGNPATH_PROJECT_SLUG',
+              'SIGNPATH_SIGNING_POLICY_SLUG',
+              'SIGNPATH_ARTIFACT_CONFIG_INNER_SLUG',
+              'SIGNPATH_ARTIFACT_CONFIG_SETUP_SLUG'
+            )
+            $missing = @()
+            foreach ($name in $required) {
+              if ([string]::IsNullOrWhiteSpace([string][Environment]::GetEnvironmentVariable($name))) {
+                $missing += $name
+              }
+            }
+            if ($missing.Count -gt 0) {
+              throw "SignPath signing is enabled but configuration is missing: $($missing -join ', ')"
+            }
+            Write-Host "Code signing: SignPath enabled for $tag"
+          }
+          else {
+            Write-Host '::warning title=Code signing::SignPath signing is disabled (vars.SIGNPATH_ENABLED is not true). This release will contain unsigned artifacts.'
+            Write-Host 'Code signing: disabled, unsigned release'
+          }
+
+          [System.IO.File]::AppendAllText(
+            $env:GITHUB_OUTPUT,
+            "version=$version`nsigning=$($signing.ToString().ToLowerInvariant())`n")
           Write-Host "Building DuckTape $version for $tag"
 
       - name: Build and run offline smoke
@@ -43,11 +84,150 @@ jobs:
           & '.\tests\DuckTape.SmokeTest\bin\Release\net10.0-windows\DuckTape.SmokeTest.exe' --no-audio
           if ($LASTEXITCODE -ne 0) { throw "Smoke test failed with exit code $LASTEXITCODE" }
 
-      - name: Build installer and update manifest
+      - name: Build unsigned installer and update manifest
+        if: steps.config.outputs.signing != 'true'
         shell: pwsh
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-installer.ps1
           if ($LASTEXITCODE -ne 0) { throw "Installer build failed with exit code $LASTEXITCODE" }
+
+      - name: Publish portable app for signing
+        if: steps.config.outputs.signing == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\tools\publish-portable.ps1 -Configuration Release
+
+      - name: Prepare app and uninstaller for signing
+        if: steps.config.outputs.signing == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = 'dist\signpath\unsigned-inner'
+          if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Copy-Item -LiteralPath 'dist\DuckTape-win-x64-portable\DuckTape.exe' -Destination (Join-Path $dir 'DuckTape.exe') -Force
+          & .\tools\build-uninstaller.ps1 -OutputPath (Join-Path $dir 'DuckTapeUninstall.exe')
+
+      - name: Upload app and uninstaller for signing
+        if: steps.config.outputs.signing == 'true'
+        id: upload_inner
+        uses: actions/upload-artifact@v7
+        with:
+          name: signpath-inner-unsigned
+          path: dist/signpath/unsigned-inner
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign app and uninstaller with SignPath
+        if: steps.config.outputs.signing == 'true'
+        id: sign_inner
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIG_INNER_SLUG }}
+          github-artifact-id: ${{ steps.upload_inner.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(steps.config.outputs.version) }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: dist/signpath/signed-inner
+
+      - name: Verify signed app and uninstaller
+        if: steps.config.outputs.signing == 'true'
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = 'dist\signpath\signed-inner'
+          foreach ($name in @('DuckTape.exe', 'DuckTapeUninstall.exe')) {
+            $path = Join-Path $dir $name
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Signed file is missing: $path" }
+            $sig = Get-AuthenticodeSignature -LiteralPath $path
+            if ($sig.Status -ne 'Valid') { throw "$name signature is not valid: $($sig.Status) $($sig.StatusMessage)" }
+            if ($null -eq $sig.SignerCertificate -or $sig.SignerCertificate.Subject -notmatch 'SignPath Foundation') {
+              throw "$name is not signed by SignPath Foundation"
+            }
+            if ($null -eq $sig.TimeStamperCertificate) { throw "$name has no timestamp" }
+            $info = (Get-Item -LiteralPath $path).VersionInfo
+            if ($info.ProductName -ne 'DuckTape') { throw "$name ProductName is '$($info.ProductName)'" }
+            if ($info.ProductVersion -notlike "$($env:VERSION)*") {
+              throw "$name ProductVersion '$($info.ProductVersion)' does not match $($env:VERSION)"
+            }
+            Write-Host "OK: $name signed by $($sig.SignerCertificate.Subject)"
+          }
+
+      - name: Build setup from signed app and uninstaller
+        if: steps.config.outputs.signing == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\tools\build-installer.ps1 -SkipPublish -SkipManifest `
+            -PortableExePath 'dist\signpath\signed-inner\DuckTape.exe' `
+            -UninstallerPath 'dist\signpath\signed-inner\DuckTapeUninstall.exe'
+          $dir = 'dist\signpath\unsigned-setup'
+          if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Copy-Item -LiteralPath 'dist\DuckTape-Setup.exe' -Destination (Join-Path $dir 'DuckTape-Setup.exe') -Force
+
+      - name: Upload setup for signing
+        if: steps.config.outputs.signing == 'true'
+        id: upload_setup
+        uses: actions/upload-artifact@v7
+        with:
+          name: signpath-setup-unsigned
+          path: dist/signpath/unsigned-setup
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign setup with SignPath
+        if: steps.config.outputs.signing == 'true'
+        id: sign_setup
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIG_SETUP_SLUG }}
+          github-artifact-id: ${{ steps.upload_setup.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(steps.config.outputs.version) }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: dist/signpath/signed-setup
+
+      - name: Verify signed setup and create update manifest
+        if: steps.config.outputs.signing == 'true'
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.config.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $signedSetup = 'dist\signpath\signed-setup\DuckTape-Setup.exe'
+          if (-not (Test-Path -LiteralPath $signedSetup -PathType Leaf)) { throw "Signed setup is missing: $signedSetup" }
+          $sig = Get-AuthenticodeSignature -LiteralPath $signedSetup
+          if ($sig.Status -ne 'Valid') { throw "DuckTape-Setup.exe signature is not valid: $($sig.Status) $($sig.StatusMessage)" }
+          if ($null -eq $sig.SignerCertificate -or $sig.SignerCertificate.Subject -notmatch 'SignPath Foundation') {
+            throw 'DuckTape-Setup.exe is not signed by SignPath Foundation'
+          }
+          if ($null -eq $sig.TimeStamperCertificate) { throw 'DuckTape-Setup.exe has no timestamp' }
+          $info = (Get-Item -LiteralPath $signedSetup).VersionInfo
+          if ($info.ProductName -ne 'DuckTape') { throw "DuckTape-Setup.exe ProductName is '$($info.ProductName)'" }
+          if ($info.ProductVersion -notlike "$($env:VERSION)*") {
+            throw "DuckTape-Setup.exe ProductVersion '$($info.ProductVersion)' does not match $($env:VERSION)"
+          }
+          Copy-Item -LiteralPath $signedSetup -Destination 'dist\DuckTape-Setup.exe' -Force
+          & .\tools\write-update-manifest.ps1 -SetupPath 'dist\DuckTape-Setup.exe' -OutputPath 'dist\update.json'
+          Write-Host "OK: DuckTape-Setup.exe signed by $($sig.SignerCertificate.Subject)"
+
+      - name: Check release artifacts
+        shell: pwsh
+        run: |
           foreach ($file in @('dist\DuckTape-Setup.exe', 'dist\update.json')) {
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing release artifact: $file" }
           }
@@ -56,6 +236,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          SIGNING_MODE: ${{ steps.config.outputs.signing }}
         run: |
           $tag = $env:GITHUB_REF_NAME
           $manifest = Get-Content -LiteralPath 'dist\update.json' -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -75,7 +256,24 @@ jobs:
             '| Файл | Размер | SHA-256 |',
             '|---|---:|---|',
             ('| `DuckTape-Setup.exe` | {0} | `{1}` |' -f $manifest.setup.size, $setupHash),
-            ('| `update.json` | {0} | `{1}` |' -f $manifestSize, $manifestHash)
+            ('| `update.json` | {0} | `{1}` |' -f $manifestSize, $manifestHash),
+            '',
+            '### Подпись кода / Code signing policy',
+            ''
+          )
+          if ($env:SIGNING_MODE -eq 'true') {
+            $lines += @(
+              'Файлы релиза подписаны через SignPath.io, сертификат SignPath Foundation.',
+              '',
+              'Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).'
+            )
+          }
+          else {
+            $lines += 'Эта сборка не подписана: подпись через SignPath Foundation ещё не подключена.'
+          }
+          $lines += @(
+            '',
+            'Политика подписи: https://github.com/Huivsky/DuckTape/blob/main/docs/CODE_SIGNING_POLICY.md'
           )
           $bodyPath = Join-Path $env:RUNNER_TEMP 'release-body.md'
           [System.IO.File]::WriteAllText($bodyPath, ($lines -join "`n") + "`n", (New-Object System.Text.UTF8Encoding($false)))
@@ -89,7 +287,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "gh release upload failed with exit code $LASTEXITCODE" }
             & gh release edit $tag --title "DuckTape $version" --notes-file $bodyPath
             if ($LASTEXITCODE -ne 0) { throw "gh release edit failed with exit code $LASTEXITCODE" }
-          } else {
+          }
+          else {
             & gh release create $tag 'dist\DuckTape-Setup.exe' 'dist\update.json' --title "DuckTape $version" --notes-file $bodyPath --verify-tag
             if ($LASTEXITCODE -ne 0) { throw "gh release create failed with exit code $LASTEXITCODE" }
           }

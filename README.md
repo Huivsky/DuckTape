@@ -54,9 +54,9 @@ DuckTape автоматически приглушает Spotify, Яндекс �
 
 [Руководство](docs/GUIDE.md) · [сборка из исходников](docs/DEVELOPMENT.md) · [изменения](docs/CHANGELOG.md) · [приватность](docs/PRIVACY.md) · [подпись кода](docs/CODE_SIGNING_POLICY.md) · [сторонние компоненты](docs/THIRD-PARTY-NOTICES.md)
 
-## Подпись кода
+## Code signing policy / Подпись кода
 
-Политика подписи кода DuckTape: [docs/CODE_SIGNING_POLICY.md](docs/CODE_SIGNING_POLICY.md). Проект готовится к бесплатной подписи через SignPath Foundation: после одобрения бесплатная подпись кода предоставляется [SignPath.io](https://about.signpath.io), сертификат выдаёт [SignPath Foundation](https://signpath.org). До начала подписания сборки остаются неподписанными.
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). До одобрения заявки сборки остаются неподписанными. Полная политика: [docs/CODE_SIGNING_POLICY.md](docs/CODE_SIGNING_POLICY.md).
 
 ## Лицензия
 

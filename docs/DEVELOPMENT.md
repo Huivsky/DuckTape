@@ -55,9 +55,11 @@ dotnet publish src\DuckTape\DuckTape.csproj -c Release -r win-x64 --self-contain
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-installer.ps1
 ```
 
-Скрипт публикует portable-сборку, компилирует `DuckTapeUninstall.exe`, упаковывает файлы в zip, собирает self-contained single-file `dist\DuckTape-Setup.exe` и формирует `dist\update.json` с версией, заметками `tools\update-notes.json`, размером и SHA-256 установщика. Если portable-сборка уже опубликована, добавьте `-SkipPublish`, чтобы не публиковать её заново.
+Скрипт публикует portable-сборку (`tools\publish-portable.ps1`), компилирует `DuckTapeUninstall.exe` с версией из проекта (`tools\build-uninstaller.ps1`), упаковывает файлы в zip, собирает self-contained single-file `dist\DuckTape-Setup.exe` и формирует `dist\update.json` с версией, заметками `tools\update-notes.json`, размером и SHA-256 установщика (`tools\write-update-manifest.ps1`). Если portable-сборка уже опубликована, добавьте `-SkipPublish`, чтобы не публиковать её заново. Для сборки установщика из уже подписанных файлов используйте `-PortableExePath`, `-UninstallerPath` и `-SkipManifest`.
 
-Релиз публикуется автоматически workflow `.github/workflows/release.yml` при отправке тега `v<версия>` (например, `v0.7.0`). Workflow проверяет, что тег совпадает с `<Version>` в `src\DuckTape\DuckTape.csproj`, собирает решение в Release, запускает офлайн-smoke `--no-audio`, вызывает `tools\build-installer.ps1` и создаёт GitHub Release с файлами `DuckTape-Setup.exe` и `update.json` и заметками RU/EN из манифеста. Используется встроенный `GITHUB_TOKEN` с правом `contents: write`; публиковать вручную те же два файла из `dist` по-прежнему можно. Workflow поддерживает стабильные теги, совпадающие с версией проекта; для предварительных версий его нужно доработать отдельно.
+Релиз публикуется автоматически workflow `.github/workflows/release.yml` при отправке тега `v<версия>` (например, `v0.7.0`). Workflow проверяет, что тег совпадает с `<Version>` в `src\DuckTape\DuckTape.csproj`, собирает решение в Release, запускает офлайн-smoke `--no-audio`, собирает установщик и создаёт GitHub Release с файлами `DuckTape-Setup.exe` и `update.json` и заметками RU/EN из манифеста.
+
+Если в переменных репозитория задано `SIGNPATH_ENABLED=true`, workflow включает подпись SignPath Foundation: приложение и удалятор подписываются первыми, затем из них собирается установщик и подписывается вторым запросом. Каждый запрос требует ручного подтверждения в SignPath, после подписи workflow проверяет подписи и только затем считает SHA-256 и `update.json`. Без `SIGNPATH_ENABLED=true` релиз остаётся неподписанным и явно помечается в примечаниях. Настройка переменных, секрета и конфигураций SignPath описана в [SIGNPATH.md](SIGNPATH.md). Workflow поддерживает стабильные теги, совпадающие с версией проекта; для предварительных версий его нужно доработать отдельно.
 
 ```powershell
 git tag v0.7.0
@@ -143,12 +145,13 @@ DuckTape/
 2. Проверить реальные сценарии Discord, Telegram, Spotify, Яндекс Музыки и браузеров, включая TalkHold и ручное изменение громкости.
 3. Добавить preview совпадений process rules и предупреждение о слишком широких wildcard.
 4. Профилировать остаточную CPU-нагрузку.
-5. Получить бесплатную подпись кода через SignPath Foundation и встроить её в релизный workflow.
+5. Получить бесплатную подпись кода через SignPath Foundation и включить подготовленный режим подписи в релизном workflow.
 
 ## Полезные документы
 
 - [GUIDE.md](GUIDE.md): руководство пользователя.
 - [BETA.md](BETA.md): как участвовать в бете и что проверять.
 - [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md): политика подписи кода.
+- [SIGNPATH.md](SIGNPATH.md): подключение SignPath Foundation.
 - [PRIVACY.md](PRIVACY.md): политика приватности.
 - [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md): лицензии сторонних компонентов.

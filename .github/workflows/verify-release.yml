@@ -7,6 +7,11 @@ on:
         description: Release tag to verify
         required: true
         default: v0.7.0
+      expect_signed:
+        description: Require valid SignPath Foundation signatures
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -20,10 +25,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
+          EXPECT_SIGNED: ${{ inputs.expect_signed }}
         run: |
           $ErrorActionPreference = 'Stop'
           $repo = $env:GITHUB_REPOSITORY
           $tag = $env:TAG
+          $expectSigned = ([string]$env:EXPECT_SIGNED).Trim().ToLowerInvariant() -eq 'true'
           $version = $tag.TrimStart('v')
           $work = Join-Path $env:RUNNER_TEMP 'ducktape-release-verify'
           $installDir = Join-Path $env:RUNNER_TEMP 'DuckTapeVerifyInstall'
@@ -63,6 +70,14 @@ jobs:
             Assert-True ($process.ExitCode -eq 0) "$(Split-Path -Leaf $Exe) exited with code $($process.ExitCode)"
           }
 
+          function Assert-SignPathSignature([string]$Path) {
+            $leaf = Split-Path -Leaf $Path
+            $signature = Get-AuthenticodeSignature -LiteralPath $Path
+            Assert-True ($signature.Status -eq 'Valid') "$leaf has a valid Authenticode signature ($($signature.Status))"
+            Assert-True ($null -ne $signature.SignerCertificate -and $signature.SignerCertificate.Subject -match 'SignPath Foundation') "$leaf is signed by SignPath Foundation"
+            Assert-True ($null -ne $signature.TimeStamperCertificate) "$leaf has a timestamp"
+          }
+
           try {
             Remove-VerifyState
             New-Item -ItemType Directory -Force -Path $work | Out-Null
@@ -92,6 +107,8 @@ jobs:
             Assert-True ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $manifestPath)) 'release asset endpoint serves update.json'
             & curl.exe -fsSL -H $downloadHeaders -H 'Accept: application/octet-stream' -o $setup $setupAsset.url
             Assert-True ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $setup)) 'release asset endpoint serves DuckTape-Setup.exe'
+
+            if ($expectSigned) { Assert-SignPathSignature $setup }
 
             $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
             Assert-True ($manifest.version -eq $version) "manifest version is $version"
@@ -139,6 +156,11 @@ jobs:
             $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'DuckTape.lnk'
             Assert-True (Test-Path -LiteralPath $startMenu) 'Start menu shortcut is created'
             Assert-True (-not (Test-Path -LiteralPath $desktop)) 'desktop shortcut stays disabled with /nodesktop'
+
+            if ($expectSigned) {
+              Assert-SignPathSignature (Join-Path $installDir 'DuckTape.exe')
+              Assert-SignPathSignature (Join-Path $installDir 'DuckTapeUninstall.exe')
+            }
 
             $uninstallArgs = '/quiet'
             Invoke-Setup (Join-Path $installDir 'DuckTapeUninstall.exe') $uninstallArgs
