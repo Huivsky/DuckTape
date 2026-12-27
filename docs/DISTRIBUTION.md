@@ -39,8 +39,22 @@ choco push dist\ducktape.0.7.0.nupkg --source https://push.chocolatey.org/
 
 ## Новый релиз
 
-1. Собрать установщик и `update.json`, опубликовать GitHub Release.
-2. Обновить версию, URL и SHA-256 в манифестах Scoop и Chocolatey.
-3. Добавить новую версию в `packaging/winget/<версия>` и отправить PR в `microsoft/winget-pkgs`.
-4. Отправить обновлённый манифест в репозиторий Scoop и новый `.nupkg` в Chocolatey.
-5. После одобрения WinGet добавить команду установки в README.
+1. Поднять `<Version>` в `src/DuckTape/DuckTape.csproj`, добавить заметки в `tools/update-notes.json`, собрать установщик и `update.json`, опубликовать GitHub Release с тегом `v<версия>`.
+2. Обновить манифесты одной командой:
+
+   ```powershell
+   pwsh -NoProfile -File tools\update-distribution.ps1
+   ```
+
+   Скрипт читает версию из проекта, берёт SHA-256 из `update.json` опубликованного релиза (можно передать локальный файл через `-UpdateManifestPath` или хеш через `-Sha256`) и обновляет Scoop, Chocolatey и `packaging/winget/<версия>`, копируя WinGet-манифесты из предыдущей версии. Для существующей папки WinGet нужен `-Force`. В конце скрипт запускает `winget validate`, если WinGet установлен; флаг `-SkipValidation` отключает проверку.
+3. Проверить `git diff` и при необходимости вручную поправить описания или заметки. При ошибке валидации WinGet исправить манифест до отправки PR.
+4. Скопировать обновлённый `packaging/scoop/ducktape.json` в `bucket/ducktape.json` репозитория `Huivsky/scoop-ducktape` и отправить коммит.
+5. Собрать и отправить Chocolatey-пакет:
+
+   ```powershell
+   choco pack packaging\chocolatey\ducktape\ducktape.nuspec --outputdirectory dist
+   choco push dist\ducktape.<версия>.nupkg --source https://push.chocolatey.org/
+   ```
+
+6. Отправить `packaging/winget/<версия>` отдельным PR в `microsoft/winget-pkgs`.
+7. После публикации в каналах обновить README, статусы в этом файле и команды установки.
