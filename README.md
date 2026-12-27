@@ -63,7 +63,7 @@ scoop install ducktape
 
 ## Code signing policy / Подпись кода
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). До одобрения заявки сборки остаются неподписанными. Полная политика: [docs/CODE_SIGNING_POLICY.md](docs/CODE_SIGNING_POLICY.md).
+Сборки DuckTape сейчас не подписаны: заявка в SignPath Foundation не одобрена, подпись кода не подключена. Windows SmartScreen может предупреждать о неизвестном издателе. Полная политика: [docs/CODE_SIGNING_POLICY.md](docs/CODE_SIGNING_POLICY.md).
 
 ## Лицензия
 
