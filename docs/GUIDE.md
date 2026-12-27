@@ -248,7 +248,7 @@ JSON сохраняется в UTF-8 с читаемой кириллицей. �
 ## См. также
 
 - [README.md](../README.md): краткая страница проекта и ссылка на скачивание.
-- [BETA.md](BETA.md): как участвовать в бете и что проверять.
+- [BETA.md](BETA.md): как помочь с тестированием и что проверять.
 - [CHANGELOG.md](CHANGELOG.md): история изменений.
 - [SECURITY.md](SECURITY.md): как сообщить об уязвимости.
 - [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md): политика подписи кода.

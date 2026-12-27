@@ -4,13 +4,13 @@
 
 <h1 align="center">Эта утка держит твою музыку потише</h1>
 
-<p align="center"><strong>Бета 0.7.0</strong> · Windows 10/11 x64 · GPL-3.0-or-later</p>
+<p align="center"><strong>Версия 0.7.0</strong> · Windows 10/11 x64 · GPL-3.0-or-later</p>
 
 <p align="center">
   <a href="https://github.com/Huivsky/DuckTape/releases/latest/download/DuckTape-Setup.exe"><img src="docs/assets/download-button.svg" width="440" height="72" alt="Скачать DuckTape для Windows"></a>
 </p>
 
-<p align="center"><sub>Установщик, около 195 МБ · <a href="https://github.com/Huivsky/DuckTape/releases/latest">все релизы и SHA-256</a> · <a href="docs/BETA.md">как помочь бете</a></sub></p>
+<p align="center"><sub>Установщик, около 195 МБ · <a href="https://github.com/Huivsky/DuckTape/releases/latest">все релизы и SHA-256</a> · <a href="docs/BETA.md">как помочь с тестированием</a></sub></p>
 
 DuckTape автоматически приглушает Spotify, Яндекс Музыку, браузер или игру, когда в Discord, Telegram или другом голосовом чате говорят. Громкость плавно возвращается сама, а ещё есть профили, горячие клавиши, микрофонный режим, трей и автообновление.
 
@@ -53,9 +53,9 @@ scoop install ducktape
 
 Сборка пока не подписана, поэтому Windows SmartScreen может предупредить о неизвестном издателе. Нажмите «Подробнее» и «Выполнить в любом случае». SHA-256 установщика указан на [странице релиза](https://github.com/Huivsky/DuckTape/releases/latest).
 
-## Бета и обратная связь
+## Обратная связь
 
-Бета `0.7.0`: основной сценарий работает, установщик и автообновление готовы. Ошибки и пожелания присылайте в [Issues](https://github.com/Huivsky/DuckTape/issues/new/choose), уязвимости приватно по [docs/SECURITY.md](docs/SECURITY.md).
+Версия `0.7.0`: основной сценарий работает, установщик и автообновление готовы. Ошибки и пожелания присылайте в [Issues](https://github.com/Huivsky/DuckTape/issues/new/choose), уязвимости приватно по [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Документы
 
