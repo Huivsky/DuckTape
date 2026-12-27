@@ -74,6 +74,7 @@ public partial class UpdateWindow : Window
     }
 
     private bool Portable => !_service.IsInstalledCopy;
+    private bool Managed => _service.IsManagedCopy;
 
     private void OnLanguageChanged()
     {
@@ -124,10 +125,15 @@ public partial class UpdateWindow : Window
             NotesPanel.Children.Add(row);
         }
 
-        PortableNote.Visibility = Portable ? Visibility.Visible : Visibility.Collapsed;
-        // В portable-режиме то же самое уже написано в янтарной плашке, поэтому строка статуса не дублирует её.
-        StatusPanel.Visibility = Portable ? Visibility.Collapsed : Visibility.Visible;
-        AutoInstallRow.Visibility = Portable ? Visibility.Collapsed : Visibility.Visible;
+        var note = Portable || Managed;
+        PortableNote.Visibility = note ? Visibility.Visible : Visibility.Collapsed;
+        PortableNoteText.Text = Managed
+            ? UpdateInstaller.ManagedUpdateText(_service.ManagedBy)
+            : Loc.T("Portable-сборка проверяет обновления, но не заменяет себя сама. Скачайте новую версию со страницы релиза.");
+        // В portable- и managed-режиме всё уже написано в янтарной плашке, поэтому строка статуса не дублирует её.
+        StatusPanel.Visibility = note ? Visibility.Collapsed : Visibility.Visible;
+        AutoInstallRow.Visibility = note ? Visibility.Collapsed : Visibility.Visible;
+        ActionButton.Visibility = Managed ? Visibility.Collapsed : Visibility.Visible;
         UpdateActionText();
     }
 
@@ -136,6 +142,11 @@ public partial class UpdateWindow : Window
         if (Portable)
         {
             LogLink.SetText(StatusText, Loc.T("Portable-сборку нужно скачать вручную: автоматическая замена работающего файла не выполняется."));
+            return;
+        }
+        if (Managed)
+        {
+            LogLink.SetText(StatusText, UpdateInstaller.ManagedUpdateText(_service.ManagedBy));
             return;
         }
         if (_downloaded)
@@ -148,12 +159,14 @@ public partial class UpdateWindow : Window
 
     private void UpdateActionText()
     {
-        ActionButton.Content = Portable
-            ? Loc.T("Скачать новую версию")
-            : _downloaded
-                ? Loc.T("Установить и перезапустить")
-                : Loc.T("Обновить");
-        ActionButton.IsEnabled = !_busy;
+        ActionButton.Content = Managed
+            ? Loc.T("Обновить")
+            : Portable
+                ? Loc.T("Скачать новую версию")
+                : _downloaded
+                    ? Loc.T("Установить и перезапустить")
+                    : Loc.T("Обновить");
+        ActionButton.IsEnabled = !_busy && !Managed;
     }
 
     private async void Action_Click(object sender, RoutedEventArgs e)
@@ -163,6 +176,7 @@ public partial class UpdateWindow : Window
             _download?.Cancel();
             return;
         }
+        if (Managed) return;
         if (Portable)
         {
             OpenReleasePage();
@@ -239,6 +253,7 @@ public partial class UpdateWindow : Window
 
     private void ApplyAndExit()
     {
+        if (Managed) return;
         string? error = "missing";
         if (_setupPath == null || !UpdateFeed.VerifyFile(_setupPath, _manifest.Setup.Size, _manifest.Setup.Sha256, out error))
         {

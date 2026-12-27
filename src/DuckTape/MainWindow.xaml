@@ -761,7 +761,7 @@
                                         <StackPanel x:Name="UpdateRows" Margin="0,8,0,0" />
 
                                         <Border x:Name="UpdatePortableNote" Visibility="Collapsed" Background="{StaticResource AmberSoft}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="8" Padding="11,8" Margin="0,8,0,0">
-                                            <TextBlock Text="Portable-сборку нужно скачать вручную: автоматическая замена работающего файла не выполняется." Foreground="{StaticResource AmberBright}" FontSize="11.5" TextWrapping="Wrap" />
+                                            <TextBlock x:Name="UpdatePortableNoteText" Text="Portable-сборку нужно скачать вручную: автоматическая замена работающего файла не выполняется." Foreground="{StaticResource AmberBright}" FontSize="11.5" TextWrapping="Wrap" />
                                         </Border>
 
                                         <Border Height="1" Background="{StaticResource Line}" Margin="0,6,0,12" />

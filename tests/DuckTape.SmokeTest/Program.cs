@@ -1541,6 +1541,14 @@ internal static class Program
                 parsed.PreviousVersion, parsed.NoAutoStart, parsed.NoDesktop
             }));
 
+        var managedParsed = DuckTape.Setup.StartupArgs.Parse(new[] { "/managed", "Choco" });
+        var managedEquals = DuckTape.Setup.StartupArgs.Parse(new[] { "/managed=winget" });
+        var managedInvalid = DuckTape.Setup.StartupArgs.Parse(new[] { "/managed", "bad;id" });
+        failures += Check("99a. Установщик принимает /managed только с известным идентификатором менеджера",
+            managedParsed.ManagedBy == "chocolatey" && managedEquals.ManagedBy == "winget" &&
+            managedInvalid.ManagedBy == null && parsed.ManagedBy == null,
+            string.Join(" ", new object?[] { managedParsed.ManagedBy, managedEquals.ManagedBy, managedInvalid.ManagedBy }));
+
         var autoArgs = DuckTape.Ui.UpdateInstaller.BuildArguments("C:\\Games\\Duck Tape", "ru", "0.7.0", true, true, true);
         var manualArgs = DuckTape.Ui.UpdateInstaller.BuildArguments("C:\\Games\\Duck Tape", "ru", "0.7.0", true, true);
         failures += Check("111. Автообновление помечает установщик и перезапуск, ручное — нет",
@@ -1731,10 +1739,27 @@ internal static class Program
             var detectedPortable = !UpdateInstaller.IsInstalledCopy(portableExe);
             File.WriteAllBytes(Path.Combine(portableDir, UpdateInstaller.UninstallerName), Array.Empty<byte>());
             var detectedInstalled = UpdateInstaller.IsInstalledCopy(portableExe);
-            failures += Check("106. Portable-копия определяется по отсутствию установщика рядом с exe",
-                detectedPortable && detectedInstalled && !UpdateInstaller.IsInstalledCopy(null) &&
-                !UpdateInstaller.IsInstalledCopy(""),
-                "portable=" + detectedPortable + ", installed=" + detectedInstalled);
+
+            var managedDir = Path.Combine(temp, "managed");
+            Directory.CreateDirectory(managedDir);
+            var managedExe = Path.Combine(managedDir, "DuckTape.exe");
+            File.WriteAllBytes(managedExe, Array.Empty<byte>());
+            File.WriteAllBytes(Path.Combine(managedDir, UpdateInstaller.UninstallerName), Array.Empty<byte>());
+            File.WriteAllText(Path.Combine(managedDir, UpdateInstaller.ManagedMarkerName), " Scoop \r\n");
+            using var managedService = new UpdateService("0.5.0", managedExe, manifestUrl,
+                Path.Combine(temp, "managed-updates"));
+            var managedDetected = UpdateInstaller.GetManagedBy(managedExe) == "scoop" &&
+                                  UpdateInstaller.IsManagedCopy(managedExe) &&
+                                  UpdateInstaller.GetManagedBy(portableExe) == null &&
+                                  UpdateInstaller.GetManagedBy(null) == null &&
+                                  managedService.IsManagedCopy && !managedService.CanSelfUpdate &&
+                                  UpdateInstaller.ManagedUpdateCommand("scoop") == "scoop update ducktape" &&
+                                  UpdateInstaller.ManagedUpdateCommand("winget") == "winget upgrade Hoovsky.DuckTape" &&
+                                  UpdateInstaller.ManagedUpdateCommand("choco") == "choco upgrade ducktape";
+            failures += Check("106. Portable-копия определяется по отсутствию установщика, managed по маркеру",
+                detectedPortable && detectedInstalled && managedDetected &&
+                !UpdateInstaller.IsInstalledCopy(null) && !UpdateInstaller.IsInstalledCopy(""),
+                "portable=" + detectedPortable + ", installed=" + detectedInstalled + ", managed=" + managedDetected);
         }
         finally
         {

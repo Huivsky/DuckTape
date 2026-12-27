@@ -34,6 +34,8 @@ public sealed class InstallOptions
     public bool Register { get; set; } = true;
     public bool CreateShortcuts { get; set; } = true;
     public bool CloseRunning { get; set; }
+    /// <summary>Пакетный менеджер (scoop, winget, chocolatey) или null для обычной установки.</summary>
+    public string? ManagedBy { get; set; }
 }
 
 public sealed record InstallProgress(double Percent, string Status, string Detail, int Step);
@@ -50,6 +52,7 @@ public static class InstallerEngine
     public const string ProductName = "DuckTape";
     public const string AppExe = "DuckTape.exe";
     public const string UninstallExe = "DuckTapeUninstall.exe";
+    public const string ManagedMarker = "DuckTape.managed";
     private const string PayloadResource = "DuckTape.Setup.payload.zip";
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValue = "DuckTape";
@@ -415,6 +418,9 @@ public static class InstallerEngine
             }
             staging = null;
 
+            WriteManagedMarker(target, options.ManagedBy);
+            SetupLog.Write("managed marker: " + (options.ManagedBy ?? "none"));
+
             cancellationToken.ThrowIfCancellationRequested();
             progress?.Report(new InstallProgress(82, Loc.T("Создание ярлыков…"), StartMenuShortcutPath, 1));
             var targetExe = Path.Combine(target, AppExe);
@@ -503,6 +509,25 @@ public static class InstallerEngine
         catch (Exception ex)
         {
             throw new SetupException(Loc.F("Приложение установлено, но не удалось запустить DuckTape: {0}", ex.Message), ex);
+        }
+    }
+
+    private static void WriteManagedMarker(string target, string? managedBy)
+    {
+        var marker = Path.Combine(target, ManagedMarker);
+        try
+        {
+            if (string.IsNullOrWhiteSpace(managedBy))
+            {
+                // Обычная установка поверх копии от пакетного менеджера снова делает копию самообновляемой.
+                if (File.Exists(marker)) File.Delete(marker);
+                return;
+            }
+            File.WriteAllText(marker, managedBy.Trim().ToLowerInvariant());
+        }
+        catch (Exception ex)
+        {
+            throw new SetupException(Loc.F("Не удалось записать параметры установки: {0}", ex.Message), ex);
         }
     }
 

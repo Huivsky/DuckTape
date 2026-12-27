@@ -358,7 +358,7 @@ public partial class MainWindow
             Opacity = 0.65,
             Margin = new Thickness(0, 2, 0, 2)
         });
-        AddToggleRow(UpdateRows, "Сразу устанавливать после загрузки", "После загрузки установщик проверит размер и SHA-256, установит обновление и перезапустит DuckTape.",
+        _autoInstallToggle = AddToggleRow(UpdateRows, "Сразу устанавливать после загрузки", "После загрузки установщик проверит размер и SHA-256, установит обновление и перезапустит DuckTape.",
             s => s.AutoInstallUpdate, (s, v) => s.AutoInstallUpdate = v, false);
     }
 
@@ -380,9 +380,14 @@ public partial class MainWindow
 
         var service = App.Updates;
         var available = service?.Available;
+        var managed = service?.IsManagedCopy == true;
         var portable = service != null && !service.IsInstalledCopy;
-        UpdatePortableNote.Visibility = portable ? Visibility.Visible : Visibility.Collapsed;
-        UpdateOpenButton.Visibility = available != null ? Visibility.Visible : Visibility.Collapsed;
+        UpdatePortableNote.Visibility = portable || managed ? Visibility.Visible : Visibility.Collapsed;
+        UpdatePortableNoteText.Text = managed
+            ? UpdateInstaller.ManagedUpdateText(service!.ManagedBy)
+            : Loc.T("Portable-сборку нужно скачать вручную: автоматическая замена работающего файла не выполняется.");
+        UpdateOpenButton.Visibility = available != null && !managed ? Visibility.Visible : Visibility.Collapsed;
+        if (_autoInstallToggle != null) _autoInstallToggle.IsEnabled = !managed;
         if (available != null) UpdateOpenButtonText.Text = Loc.F("Обновить до {0}", available.Version);
         UpdateCheckButton.IsEnabled = !_updateChecking && service != null;
 

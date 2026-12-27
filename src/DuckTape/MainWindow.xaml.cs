@@ -58,6 +58,7 @@ public partial class MainWindow : Window
     private bool _autoAddBannerWanted;
     private UpdateCheckResult? _lastUpdateResult;
     private bool _updateChecking;
+    private CheckBox? _autoInstallToggle;
     private readonly SettingsMirror _mirror = new();
 
     public MainWindow()

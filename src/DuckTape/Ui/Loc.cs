@@ -771,6 +771,8 @@ public static class Loc
         ["Имя duck.log в сообщении об ошибке проверки или загрузки обновления стало ссылкой: журнал открывается по нажатию."] = "The duck.log name in update check or download errors is now a link that opens the log when clicked.",
         ["Ссылка есть в карточке «Обновления» в настройках и в окне обновления."] = "The link is available in the Updates card in Settings and in the update window.",
         ["Если открыть журнал не удалось, DuckTape показывает сообщение с причиной."] = "If the log cannot be opened, DuckTape shows a message with the reason.",
+        ["DuckTape установлен через {0}. Обновляйте его командой {1} в терминале."] = "DuckTape is installed through {0}. Update it with the {1} command in a terminal.",
+        ["DuckTape установлен через менеджер пакетов. Обновляйте его средствами этого менеджера."] = "DuckTape is installed through a package manager. Update it through that package manager.",
     };
 
     /// <summary>Для smoke-теста: все ли ключи из списка имеют английский перевод.</summary>

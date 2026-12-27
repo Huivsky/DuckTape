@@ -78,6 +78,9 @@ public sealed class UpdateService : IDisposable
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DuckTape", "updates");
 
     public bool IsInstalledCopy => UpdateInstaller.IsInstalledCopy(ExecutablePath);
+    public string? ManagedBy => UpdateInstaller.GetManagedBy(ExecutablePath);
+    public bool IsManagedCopy => ManagedBy != null;
+    public bool CanSelfUpdate => IsInstalledCopy && !IsManagedCopy;
 
     public async Task<UpdateCheckResult> CheckAsync(bool manual, string? skippedVersion, CancellationToken cancellationToken)
     {
@@ -336,6 +339,7 @@ public sealed class UpdateService : IDisposable
 public static class UpdateInstaller
 {
     public const string UninstallerName = "DuckTapeUninstall.exe";
+    public const string ManagedMarkerName = "DuckTape.managed";
 
     public static bool IsInstalledCopy(string? executablePath)
     {
@@ -349,6 +353,65 @@ public static class UpdateInstaller
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// Пакетный менеджер, установивший копию (scoop, winget, chocolatey), или null для обычной установки.
+    /// Маркер пишет установщик по ключу /managed; такие копии обновляются только средствами менеджера.
+    /// </summary>
+    public static string? GetManagedBy(string? executablePath)
+    {
+        if (string.IsNullOrWhiteSpace(executablePath)) return null;
+        try
+        {
+            var dir = Path.GetDirectoryName(Path.GetFullPath(executablePath));
+            if (string.IsNullOrEmpty(dir)) return null;
+            var marker = Path.Combine(dir, ManagedMarkerName);
+            return File.Exists(marker) ? NormalizeManager(File.ReadAllText(marker)) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static bool IsManagedCopy(string? executablePath) => GetManagedBy(executablePath) != null;
+
+    public static string? NormalizeManager(string? value)
+    {
+        var id = (value ?? "").Trim().ToLowerInvariant();
+        if (id == "choco") return "chocolatey";
+        if (id.Length is 0 or > 32) return null;
+        foreach (var c in id)
+            if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_'))
+                return null;
+        return id;
+    }
+
+    public static string ManagerName(string? manager) => NormalizeManager(manager) switch
+    {
+        "scoop" => "Scoop",
+        "winget" => "WinGet",
+        "chocolatey" => "Chocolatey",
+        _ => (manager ?? "").Trim()
+    };
+
+    public static string? ManagedUpdateCommand(string? manager) => NormalizeManager(manager) switch
+    {
+        "scoop" => "scoop update ducktape",
+        "winget" => "winget upgrade Hoovsky.DuckTape",
+        "chocolatey" => "choco upgrade ducktape",
+        _ => null
+    };
+
+    public static string ManagedUpdateText(string? manager)
+    {
+        var id = NormalizeManager(manager);
+        var command = ManagedUpdateCommand(id);
+        if (id != null && command != null)
+            return Loc.F("DuckTape установлен через {0}. Обновляйте его командой {1} в терминале.",
+                ManagerName(id), command);
+        return Loc.T("DuckTape установлен через менеджер пакетов. Обновляйте его средствами этого менеджера.");
     }
 
     public static bool HasDesktopShortcut()

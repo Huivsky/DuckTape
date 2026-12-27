@@ -13,7 +13,9 @@
                     "/NoDesktop",
                     "/NoAutoStart",
                     "/NoLaunch",
-                    "/DIR=$dir"
+                    "/DIR=$dir",
+                    "/managed",
+                    "scoop"
                 ]
             }
         }

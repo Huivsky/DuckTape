@@ -499,13 +499,19 @@ internal static class Program
         {
             var installedDir = Path.Combine(temp.FullName, "installed");
             var portableDir = Path.Combine(temp.FullName, "portable");
+            var managedDir = Path.Combine(temp.FullName, "managed");
             Directory.CreateDirectory(installedDir);
             Directory.CreateDirectory(portableDir);
+            Directory.CreateDirectory(managedDir);
             var installedExe = Path.Combine(installedDir, "DuckTape.exe");
             var portableExe = Path.Combine(portableDir, "DuckTape.exe");
+            var managedExe = Path.Combine(managedDir, "DuckTape.exe");
             File.WriteAllBytes(installedExe, Array.Empty<byte>());
             File.WriteAllBytes(portableExe, Array.Empty<byte>());
+            File.WriteAllBytes(managedExe, Array.Empty<byte>());
             File.WriteAllBytes(Path.Combine(installedDir, UpdateInstaller.UninstallerName), Array.Empty<byte>());
+            File.WriteAllBytes(Path.Combine(managedDir, UpdateInstaller.UninstallerName), Array.Empty<byte>());
+            File.WriteAllText(Path.Combine(managedDir, UpdateInstaller.ManagedMarkerName), "scoop");
 
             var payload = new byte[12345];
             var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(payload)).ToLowerInvariant();
@@ -526,10 +532,10 @@ internal static class Program
                 }
             };
 
-            foreach (var mode in new[] { "installed", "portable" })
+            foreach (var mode in new[] { "installed", "portable", "managed" })
             {
                 using var service = new UpdateService("0.5.0",
-                    mode == "installed" ? installedExe : portableExe,
+                    mode == "installed" ? installedExe : mode == "portable" ? portableExe : managedExe,
                     "https://updates.test/update.json", Path.Combine(temp.FullName, "updates"));
                 var window = new UpdateWindow(manifest, service);
                 var root = (FrameworkElement)window.Content;
@@ -560,6 +566,8 @@ internal static class Program
 
                 var portableNote = window.FindName("PortableNote") as FrameworkElement;
                 var autoRow = window.FindName("AutoInstallRow") as FrameworkElement;
+                var actionButton = window.FindName("ActionButton") as FrameworkElement;
+                var noteText = window.FindName("PortableNoteText") as TextBlock;
                 var mascot = window.FindName("UpdateMascot") as DuckMascot;
                 var mascotOk = mascot != null && mascot.Visibility == Visibility.Visible;
                 // В установленном режиме заметки текущей версии видны целиком, без прокрутки.
@@ -567,8 +575,14 @@ internal static class Program
                 var notesFit = mode != "installed" || notesScroll == null ||
                                notesScroll.ExtentHeight <= notesScroll.ViewportHeight + 0.5;
                 var modeOk = mode == "installed"
-                    ? portableNote?.Visibility == Visibility.Collapsed && autoRow?.Visibility == Visibility.Visible
-                    : portableNote?.Visibility == Visibility.Visible && autoRow?.Visibility == Visibility.Collapsed;
+                    ? portableNote?.Visibility == Visibility.Collapsed && autoRow?.Visibility == Visibility.Visible &&
+                      actionButton?.Visibility == Visibility.Visible
+                    : mode == "portable"
+                        ? portableNote?.Visibility == Visibility.Visible && autoRow?.Visibility == Visibility.Collapsed &&
+                          actionButton?.Visibility == Visibility.Visible
+                        : portableNote?.Visibility == Visibility.Visible && autoRow?.Visibility == Visibility.Collapsed &&
+                          actionButton?.Visibility == Visibility.Collapsed &&
+                          noteText != null && noteText.Text.Contains("scoop update ducktape");
                 var outOfBounds = buttons.Any(b =>
                 {
                     var p = b.TranslatePoint(new Point(0, 0), root);

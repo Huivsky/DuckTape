@@ -34,7 +34,8 @@ public sealed record StartupArgs(
     bool Relaunch,
     string? Language,
     string? PreviousVersion,
-    bool AutoUpdate = false)
+    bool AutoUpdate = false,
+    string? ManagedBy = null)
 {
     private static readonly Regex VersionPattern = new(@"^\d+(\.\d+){0,3}$", RegexOptions.Compiled);
 
@@ -47,6 +48,7 @@ public sealed record StartupArgs(
         var noLaunch = false;
         var relaunch = false;
         var autoUpdate = false;
+        string? managedBy = null;
         string? lang = null;
         string? previousVersion = null;
         for (var i = 0; i < args.Length; i++)
@@ -77,6 +79,18 @@ public sealed record StartupArgs(
             else if (lower is "/auto-update" or "--auto-update" or "/autoupdate" or "--autoupdate")
             {
                 autoUpdate = true;
+            }
+            else if (lower is "/managed" or "--managed")
+            {
+                if (i + 1 < args.Length) managedBy = CleanManager(args[++i]);
+            }
+            else if (lower.StartsWith("/managed=", StringComparison.Ordinal))
+            {
+                managedBy = CleanManager(arg[9..]);
+            }
+            else if (lower.StartsWith("--managed=", StringComparison.Ordinal))
+            {
+                managedBy = CleanManager(arg[10..]);
             }
             else if (lower is "/lang" or "--lang")
             {
@@ -116,7 +130,18 @@ public sealed record StartupArgs(
             }
         }
         return new StartupArgs(silent, string.IsNullOrWhiteSpace(dir) ? null : dir, noDesktop,
-            noAutoStart, noLaunch, relaunch, lang, previousVersion, autoUpdate);
+            noAutoStart, noLaunch, relaunch, lang, previousVersion, autoUpdate, managedBy);
+    }
+
+    private static string? CleanManager(string value)
+    {
+        var id = Unquote(value).Trim().ToLowerInvariant();
+        if (id == "choco") id = "chocolatey";
+        if (id.Length is 0 or > 32) return null;
+        foreach (var c in id)
+            if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_'))
+                return null;
+        return id;
     }
 
     private static string? CleanVersion(string value)

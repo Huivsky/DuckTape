@@ -11,7 +11,7 @@ scoop bucket add ducktape https://github.com/Huivsky/scoop-ducktape
 scoop install ducktape
 ```
 
-Исходный манифест лежит в `packaging/scoop/ducktape.json`, копия для Scoop находится в `bucket/ducktape.json` репозитория бакета. Установщик запускается тихо с параметрами `/S /NoDesktop /NoAutoStart /NoLaunch /DIR=$dir`. Удаление выполняет `DuckTapeUninstall.exe /quiet`. `checkver` и `autoupdate` настроены на GitHub Releases и `update.json`.
+Исходный манифест лежит в `packaging/scoop/ducktape.json`, копия для Scoop находится в `bucket/ducktape.json` репозитория бакета. Установщик запускается тихо с параметрами `/S /NoDesktop /NoAutoStart /NoLaunch /DIR=$dir /managed scoop`. Удаление выполняет `DuckTapeUninstall.exe /quiet`. `checkver` и `autoupdate` настроены на GitHub Releases и `update.json`. Обновление установленной копии: `scoop update ducktape`.
 
 ## WinGet
 
@@ -23,7 +23,7 @@ scoop install ducktape
 winget install Hoovsky.DuckTape
 ```
 
-Тихая установка использует `/S /NoDesktop /NoAutoStart /NoLaunch`, без автозапуска и ярлыка на рабочем столе.
+Тихая установка использует `/S /NoDesktop /NoAutoStart /NoLaunch /managed winget`, без автозапуска и ярлыка на рабочем столе. Обновление установленной копии: `winget upgrade Hoovsky.DuckTape`.
 
 ## Chocolatey
 
@@ -35,7 +35,13 @@ choco apikey add --source https://push.chocolatey.org/ --key <API-ключ>
 choco push dist\ducktape.0.7.0.nupkg --source https://push.chocolatey.org/
 ```
 
-Пакет скачивает установщик из GitHub Release и проверяет SHA-256. Пакет `ducktape 0.7.0` отправлен в [community.chocolatey.org](https://community.chocolatey.org/packages/ducktape/0.7.0) и проходит автоматические проверки и модерацию. До публикации `choco install ducktape` может быть недоступен. Для обновлений нужен аккаунт на [community.chocolatey.org](https://community.chocolatey.org/) и API-ключ из личного кабинета.
+Пакет скачивает установщик из GitHub Release и проверяет SHA-256. Тихая установка использует `/S /NoDesktop /NoAutoStart /NoLaunch /managed chocolatey`. Обновление установленной копии: `choco upgrade ducktape`. Пакет `ducktape 0.7.0` отправлен в [community.chocolatey.org](https://community.chocolatey.org/packages/ducktape/0.7.0) и проходит автоматические проверки и модерацию. До публикации `choco install ducktape` может быть недоступен. Для обновлений нужен аккаунт на [community.chocolatey.org](https://community.chocolatey.org/) и API-ключ из личного кабинета.
+
+## Пакетные менеджеры и самообновление
+
+Ключ установщика `/managed <id>` пишет в папку установки маркер `DuckTape.managed` с идентификатором `scoop`, `winget` или `chocolatey`. Приложение считает такую копию управляемой: не запускает встроенный установщик обновлений и автоматическую установку после загрузки, а показывает команду обновления своего менеджера. Обычный установщик без `/managed` удаляет маркер, поэтому ручная установка поверх управляемой копии снова включает самообновление.
+
+Установщик `0.7.0` этот ключ не поддерживает и игнорирует, поэтому уже установленные из пакетов копии `0.7.0` по-прежнему могут самообновляться в обход менеджера. Флаги `/managed` уже добавлены в манифесты `packaging/*`, а `tools/update-distribution.ps1` сохраняет их при обновлении версии. Защита заработает в следующем релизе после `0.7.0`, собранном из текущих исходников.
 
 ## Новый релиз
 
@@ -47,7 +53,7 @@ choco push dist\ducktape.0.7.0.nupkg --source https://push.chocolatey.org/
    ```
 
    Скрипт читает версию из проекта, берёт SHA-256 из `update.json` опубликованного релиза (можно передать локальный файл через `-UpdateManifestPath` или хеш через `-Sha256`) и обновляет Scoop, Chocolatey и `packaging/winget/<версия>`, копируя WinGet-манифесты из предыдущей версии. Для существующей папки WinGet нужен `-Force`. В конце скрипт запускает `winget validate`, если WinGet установлен; флаг `-SkipValidation` отключает проверку.
-3. Проверить `git diff` и при необходимости вручную поправить описания или заметки. При ошибке валидации WinGet исправить манифест до отправки PR.
+3. Проверить `git diff`, что в манифестах остались флаги `/managed scoop`, `/managed winget` и `/managed chocolatey`, и при необходимости вручную поправить описания или заметки. При ошибке валидации WinGet исправить манифест до отправки PR.
 4. Скопировать обновлённый `packaging/scoop/ducktape.json` в `bucket/ducktape.json` репозитория `Huivsky/scoop-ducktape` и отправить коммит.
 5. Собрать и отправить Chocolatey-пакет:
 

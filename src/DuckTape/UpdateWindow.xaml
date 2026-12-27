@@ -116,7 +116,7 @@
                     </ScrollViewer>
 
                     <Border x:Name="PortableNote" Grid.Row="2" Visibility="Collapsed" Background="{StaticResource AmberSoft}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="9" Padding="11,8" Margin="0,0,0,8">
-                        <TextBlock Text="Portable-сборка проверяет обновления, но не заменяет себя сама. Скачайте новую версию со страницы релиза." Foreground="{StaticResource AmberBright}" FontSize="11.5" TextWrapping="Wrap" />
+                        <TextBlock x:Name="PortableNoteText" Text="Portable-сборка проверяет обновления, но не заменяет себя сама. Скачайте новую версию со страницы релиза." Foreground="{StaticResource AmberBright}" FontSize="11.5" TextWrapping="Wrap" />
                     </Border>
 
                     <StackPanel x:Name="ProgressPanel" Grid.Row="3" Visibility="Collapsed" Margin="0,0,0,8">

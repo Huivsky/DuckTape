@@ -9,8 +9,8 @@ InstallModes:
 - silent
 - silentWithProgress
 InstallerSwitches:
-  Silent: /S /NoDesktop /NoAutoStart /NoLaunch
-  SilentWithProgress: /S /NoDesktop /NoAutoStart /NoLaunch
+  Silent: /S /NoDesktop /NoAutoStart /NoLaunch /managed winget
+  SilentWithProgress: /S /NoDesktop /NoAutoStart /NoLaunch /managed winget
 UpgradeBehavior: install
 Installers:
 - Architecture: x64

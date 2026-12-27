@@ -99,7 +99,8 @@ public partial class App : Application
                     LaunchAfterInstall = relaunch && !Arguments.NoLaunch,
                     Register = true,
                     CreateShortcuts = true,
-                    CloseRunning = true
+                    CloseRunning = true,
+                    ManagedBy = Arguments.ManagedBy
                 };
                 SetupLog.Write($"silent start dir='{target}' desktop={options.DesktopShortcut} autostart={options.AutoStart} launch={options.LaunchAfterInstall} wasRunning={wasRunning} relaunch={Arguments.Relaunch}");
                 await InstallerEngine.InstallAsync(options, null, CancellationToken.None).ConfigureAwait(false);

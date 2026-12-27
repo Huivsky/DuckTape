@@ -387,7 +387,7 @@ public partial class App : Application
     }
 
     private bool CanAutoInstall() =>
-        _updates != null && _updates.IsInstalledCopy && !_autoInstallRunning && !IsExiting &&
+        _updates != null && _updates.CanSelfUpdate && !_autoInstallRunning && !IsExiting &&
         _updateWindow == null;
 
     /// <summary>

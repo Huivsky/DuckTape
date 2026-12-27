@@ -10,6 +10,8 @@
       - packaging\chocolatey\ducktape\tools\chocolateyInstall.ps1
       - packaging\winget\<version>\* (copied from the previous version directory)
     Run after the GitHub Release is published. The script does not push manifests or packages.
+    Package-manager arguments such as /managed scoop, /managed winget and /managed chocolatey
+    are preserved and checked during the update.
 .PARAMETER Version
     Version to write. Defaults to <Version> from DuckTape.csproj and must match it.
 .PARAMETER Sha256
@@ -139,6 +141,9 @@ $scoop = Read-Text $scoopPath
 $scoop = Replace-Required $scoop '("version"\s*:\s*")[^"]*(")' ('${1}' + $Version + '${2}') 'Scoop version'
 $scoop = Replace-Required $scoop '(?m)^(\s*"url"\s*:\s*")[^"]*(")' ('${1}' + $downloadUrl + '${2}') 'Scoop installer url'
 $scoop = Replace-Required $scoop '(?m)^(\s*"hash"\s*:\s*")[0-9a-fA-F]{64}(")' ('${1}' + $installerSha256 + '${2}') 'Scoop installer hash'
+if ($scoop -notmatch '"/managed"') {
+    throw "Scoop manifest is missing the /managed scoop args: $scoopPath"
+}
 try {
     $null = $scoop | ConvertFrom-Json
 }
@@ -164,6 +169,9 @@ $installPath = Join-Path $repo 'packaging\chocolatey\ducktape\tools\chocolateyIn
 $install = Read-Text $installPath
 $install = Replace-Required $install "(url64bit\s*=\s*')[^']*(')" ('${1}' + $downloadUrl + '${2}') 'Chocolatey url64bit'
 $install = Replace-Required $install "(checksum64\s*=\s*')[^']*(')" ('${1}' + $installerSha256 + '${2}') 'Chocolatey checksum64'
+if ($install -notmatch '/managed\s+chocolatey') {
+    throw "Chocolatey install script is missing /managed chocolatey: $installPath"
+}
 $parseErrors = $null
 [void][System.Management.Automation.Language.Parser]::ParseInput($install, [ref]$null, [ref]$parseErrors)
 if ($null -ne $parseErrors -and $parseErrors.Count -gt 0) {
@@ -199,6 +207,9 @@ foreach ($file in $wingetFiles) {
         $text = Replace-Required $text '(?m)^(\s*InstallerUrl:\s*)[^\r\n]*' ('${1}' + $downloadUrl) "$file InstallerUrl"
         $text = Replace-Required $text '(?m)^(\s*InstallerSha256:\s*)[^\r\n]*' ('${1}' + $installerSha256.ToUpperInvariant()) "$file InstallerSha256"
         $text = Replace-Required $text '(?m)^(\s*DisplayVersion:\s*)[^\r\n]*' ('${1}' + $Version) "$file DisplayVersion"
+        if (($text -split '/managed winget').Count -lt 3) {
+            throw "WinGet installer manifest is missing /managed winget switches: $file"
+        }
     }
     if ($file -eq 'Hoovsky.DuckTape.locale.en-US.yaml') {
         $text = Replace-Required $text '(?m)^(ReleaseNotesUrl:\s*)[^\r\n]*' ('${1}' + $releaseUrl) "$file ReleaseNotesUrl"
