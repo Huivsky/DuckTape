@@ -35,7 +35,7 @@ choco apikey add --source https://push.chocolatey.org/ --key <API-ключ>
 choco push dist\ducktape.0.7.0.nupkg --source https://push.chocolatey.org/
 ```
 
-Пакет скачивает установщик из GitHub Release и проверяет SHA-256. Для отправки нужен аккаунт на [community.chocolatey.org](https://community.chocolatey.org/) и API-ключ из личного кабинета. Пакет ещё не отправлен.
+Пакет скачивает установщик из GitHub Release и проверяет SHA-256. Пакет `ducktape 0.7.0` отправлен в [community.chocolatey.org](https://community.chocolatey.org/packages/ducktape/0.7.0) и проходит автоматические проверки и модерацию. До публикации `choco install ducktape` может быть недоступен. Для обновлений нужен аккаунт на [community.chocolatey.org](https://community.chocolatey.org/) и API-ключ из личного кабинета.
 
 ## Новый релиз
 
