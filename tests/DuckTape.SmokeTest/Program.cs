@@ -559,6 +559,44 @@ internal static class Program
                 ", порог " + Pct((float)reading.MirrorGatePeak));
         }
 
+        // 77a. Звукограмма источника: эхо музыки скрыто, настоящая речь выше фона видна.
+        {
+            var guard = new EchoGuard();
+            var t = start;
+            var echoReading = default(EchoReading);
+            for (var i = 0; i < 20; i++, t = t.AddMilliseconds(tick))
+                echoReading = guard.Update(0.20, 0.60, 0, t, leak);
+            var speechReading = default(EchoReading);
+            for (var i = 0; i < 4; i++, t = t.AddMilliseconds(tick))
+                speechReading = guard.Update(0.40, 0.60, 0, t, leak);
+            failures += Check("77a. Звукограмма источника: эхо скрыто, речь видна",
+                echoReading.SourceIsEcho && !speechReading.SourceIsEcho,
+                "эхо " + (echoReading.SourceIsEcho ? "скрыто" : "видно") +
+                ", речь " + (speechReading.SourceIsEcho ? "скрыта" : "видна"));
+        }
+
+        // 77b. После duck эхо, не просевшее вместе с музыкой, и зеркальная копия тоже скрыты.
+        {
+            var guard = new EchoGuard();
+            var t = start;
+            var reading = default(EchoReading);
+            for (var i = 0; i < 20; i++, t = t.AddMilliseconds(tick))
+                guard.Update(0.20, 0.60, 0, t, leak);
+            for (var i = 0; i < 10; i++, t = t.AddMilliseconds(tick))
+                reading = guard.Update(0.20, 0.12, 1.0, t, leak);
+            var preDuckHidden = reading.SourceIsEcho;
+
+            var mirrorGuard = new EchoGuard();
+            t = start;
+            var mirrorReading = default(EchoReading);
+            for (var i = 0; i < 10; i++, t = t.AddMilliseconds(tick))
+                mirrorReading = mirrorGuard.Update(0.60, 0.60, 0, t, 100);
+            failures += Check("77b. Звукограмма источника: эхо под duck и зеркало скрыты",
+                preDuckHidden && mirrorReading.SourceIsEcho,
+                "эхо под duck " + (preDuckHidden ? "скрыто" : "видно") +
+                ", зеркало " + (mirrorReading.SourceIsEcho ? "скрыто" : "видно"));
+        }
+
         return failures;
     }
 

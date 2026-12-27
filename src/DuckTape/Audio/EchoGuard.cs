@@ -19,8 +19,13 @@ using System;
 
 namespace DuckTape.Audio;
 
-/// <summary>Оценка эха на одном тике: порог сигнала, признак зацикленного приглушения и зеркало музыки.</summary>
-public readonly record struct EchoReading(double GatePeak, bool EchoDetected, double MirrorGatePeak, bool MirrorsTarget);
+/// <summary>
+/// Оценка эха на одном тике: порог сигнала, признак зацикленного приглушения и зеркало музыки.
+/// <see cref="SourceIsEcho"/> означает, что текущий пик источника целиком объясняется эхом
+/// и его не нужно показывать в звукограмме как голос.
+/// </summary>
+public readonly record struct EchoReading(
+    double GatePeak, bool EchoDetected, double MirrorGatePeak, bool MirrorsTarget, bool SourceIsEcho);
 
 /// <summary>
 /// Отделяет эхо музыки в сессии голосового приложения от настоящей речи. Чистая логика без COM
@@ -165,7 +170,9 @@ public sealed class EchoGuard
         {
             _ducking = false;
             _echoMs = 0;
-            return new EchoReading(gatePeak, false, mirrorGatePeak, mirrorsTarget);
+            var sourceIsEcho = sourcePeak <= gatePeak ||
+                               mirrorsTarget && sourcePeak <= mirrorGatePeak;
+            return new EchoReading(gatePeak, false, mirrorGatePeak, mirrorsTarget, sourceIsEcho);
         }
 
         if (!_ducking)
@@ -205,7 +212,15 @@ public sealed class EchoGuard
         else
             _echoMs = 0;
 
-        return new EchoReading(gatePeak, _echoMs >= EchoReleaseMs, mirrorGatePeak, mirrorsTarget);
+        var echoDetected = _echoMs >= EchoReleaseMs;
+        // Под приглушением эхо может ещё не успеть просесть вместе с музыкой: тогда
+        // источник остаётся в полосе, снятой до duck, и тоже не должен рисоваться как голос.
+        var staysInPreDuckBand = _ducking && _preDuckSourceInEchoBand && sourcePeak <= preDuckEchoBand;
+        var sourceIsEchoNow = sourcePeak <= gatePeak ||
+                              mirrorsTarget && sourcePeak <= mirrorGatePeak ||
+                              staysInPreDuckBand ||
+                              echoDetected;
+        return new EchoReading(gatePeak, echoDetected, mirrorGatePeak, mirrorsTarget, sourceIsEchoNow);
     }
 
     /// <summary>

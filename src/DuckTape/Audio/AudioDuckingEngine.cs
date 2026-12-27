@@ -497,7 +497,6 @@ public sealed class AudioDuckingEngine : IDisposable
                 var signalFound = sourceFound || microphoneFound;
                 var microphoneAbove = microphoneEnabled && microphoneFound &&
                                       microphonePeak >= settings.ThresholdPercent / 100.0;
-                var displayPeak = Math.Max(sourcePeak, microphonePeak);
 
                 // Голосовые приложения (Discord, Telegram, TeamSpeak, Zoom и др.) возвращают
                 // в свою сессию ослабленный системный звук. Пока цели играют, ожидаемое эхо =
@@ -508,6 +507,12 @@ public sealed class AudioDuckingEngine : IDisposable
                     echo = _echoGuard.Update(sourcePeak, targetPeak, _duckAmount, now, settings.EchoLeakPercent);
                 else
                     _echoGuard.Reset();
+
+                // В звукограмму источников попадает только голос: пик, который фильтр эха
+                // целиком списал на музыку, показываем нулём, чтобы полосы не плясали от эха.
+                // Микрофон не фильтруем: эхо из колонок он слышит как обычный звук.
+                var displaySourcePeak = echo.SourceIsEcho ? 0f : sourcePeak;
+                var displayPeak = Math.Max(displaySourcePeak, microphonePeak);
 
                 // Фильтр выключен (или поправка 0): тот же анализ работает только как подсказка.
                 // Он не меняет порог и не отпускает музыку, а интерфейс сам предложит включить фильтр.
