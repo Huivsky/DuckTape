@@ -44,6 +44,13 @@ DuckTape автоматически приглушает Spotify, Яндекс �
 2. Запустите установщик и пройдите короткое обучение. Права администратора не нужны.
 3. Включите DuckTape кнопкой питания.
 
+Или через Scoop:
+
+```powershell
+scoop bucket add ducktape https://github.com/Huivsky/scoop-ducktape
+scoop install ducktape
+```
+
 Сборка пока не подписана, поэтому Windows SmartScreen может предупредить о неизвестном издателе. Нажмите «Подробнее» и «Выполнить в любом случае». SHA-256 установщика указан на [странице релиза](https://github.com/Huivsky/DuckTape/releases/latest).
 
 ## Бета и обратная связь
@@ -52,7 +59,7 @@ DuckTape автоматически приглушает Spotify, Яндекс �
 
 ## Документы
 
-[Руководство](docs/GUIDE.md) · [сборка из исходников](docs/DEVELOPMENT.md) · [изменения](docs/CHANGELOG.md) · [приватность](docs/PRIVACY.md) · [подпись кода](docs/CODE_SIGNING_POLICY.md) · [сторонние компоненты](docs/THIRD-PARTY-NOTICES.md)
+[Руководство](docs/GUIDE.md) · [сборка из исходников](docs/DEVELOPMENT.md) · [изменения](docs/CHANGELOG.md) · [приватность](docs/PRIVACY.md) · [подпись кода](docs/CODE_SIGNING_POLICY.md) · [дистрибуция](docs/DISTRIBUTION.md) · [сторонние компоненты](docs/THIRD-PARTY-NOTICES.md)
 
 ## Code signing policy / Подпись кода
 
