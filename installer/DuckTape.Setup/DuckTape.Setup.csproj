@@ -11,6 +11,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Version>0.7.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <Product>DuckTape</Product>
     <Authors>Hoovsky</Authors>
     <Copyright>Copyright c 2026 Hoovsky</Copyright>

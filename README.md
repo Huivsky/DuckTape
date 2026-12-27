@@ -51,6 +51,12 @@ scoop bucket add ducktape https://github.com/Huivsky/scoop-ducktape
 scoop install ducktape
 ```
 
+Или через Chocolatey:
+
+```powershell
+choco install ducktape
+```
+
 Копия, установленная через Scoop, WinGet или Chocolatey, обновляется командами менеджера (`scoop update ducktape`, `winget upgrade Hoovsky.DuckTape`, `choco upgrade ducktape`), а не встроенным самообновлением.
 
 Сборка пока не подписана, поэтому Windows SmartScreen может предупредить о неизвестном издателе. Нажмите «Подробнее» и «Выполнить в любом случае». SHA-256 установщика указан на [странице релиза](https://github.com/Huivsky/DuckTape/releases/latest).

@@ -17,7 +17,7 @@ scoop install ducktape
 
 Манифест: `packaging/winget/0.7.0`, идентификатор пакета `Hoovsky.DuckTape`.
 
-Отправлен PR: [microsoft/winget-pkgs#518725](https://github.com/microsoft/winget-pkgs/pull/518725). До его вливания команда `winget install Hoovsky.DuckTape` не работает. После вливания установка будет такой:
+Отправлен PR: [microsoft/winget-pkgs#518725](https://github.com/microsoft/winget-pkgs/pull/518725). Автоматическая проверка пройдена, PR ждёт одобрения модератора. До его вливания команда `winget install Hoovsky.DuckTape` не работает. После вливания установка будет такой:
 
 ```powershell
 winget install Hoovsky.DuckTape
@@ -35,7 +35,7 @@ choco apikey add --source https://push.chocolatey.org/ --key <API-ключ>
 choco push dist\ducktape.0.7.0.nupkg --source https://push.chocolatey.org/
 ```
 
-Пакет скачивает установщик из GitHub Release и проверяет SHA-256. Тихая установка использует `/S /NoDesktop /NoAutoStart /NoLaunch /managed chocolatey`. Обновление установленной копии: `choco upgrade ducktape`. Пакет `ducktape 0.7.0` отправлен в [community.chocolatey.org](https://community.chocolatey.org/packages/ducktape/0.7.0) и проходит автоматические проверки и модерацию. До публикации `choco install ducktape` может быть недоступен. Для обновлений нужен аккаунт на [community.chocolatey.org](https://community.chocolatey.org/) и API-ключ из личного кабинета.
+Пакет скачивает установщик из GitHub Release и проверяет SHA-256. Тихая установка использует `/S /NoDesktop /NoAutoStart /NoLaunch /managed chocolatey`. Обновление установленной копии: `choco upgrade ducktape`. Пакет `ducktape 0.7.0` опубликован в [community.chocolatey.org](https://community.chocolatey.org/packages/ducktape/0.7.0), установка: `choco install ducktape`. Для следующих публикаций нужен аккаунт на [community.chocolatey.org](https://community.chocolatey.org/) и API-ключ из личного кабинета.
 
 ## Пакетные менеджеры и самообновление
 
