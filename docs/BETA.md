@@ -14,6 +14,8 @@
 Get-FileHash .\DuckTape-Setup.exe -Algorithm SHA256
 ```
 
+Если антивирус сообщает об угрозе, не отключайте защиту: порядок действий описан в [ANTIVIRUS.md](ANTIVIRUS.md).
+
 ## Что проверить в первую очередь
 
 1. **Установка и первый запуск.** Установите DuckTape, пройдите обучение, переключите язык RU/EN.
@@ -43,4 +45,4 @@ Get-FileHash .\DuckTape-Setup.exe -Algorithm SHA256
 - Понятно без подсказок, как добавить источник и цель и включить приглушение.
 - Собраны отзывы по интерфейсу от 3–5 разных людей.
 
-Сборки сейчас не подписаны: заявка в SignPath Foundation не одобрена. Windows SmartScreen может предупреждать о неизвестном издателе. Условия описаны в [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
+Сборки сейчас не подписаны: заявка в SignPath Foundation не одобрена. Windows SmartScreen может предупреждать о неизвестном издателе. Условия описаны в [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md). Ложные срабатывания антивирусов и порядок действий описаны в [ANTIVIRUS.md](ANTIVIRUS.md).

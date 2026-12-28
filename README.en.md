@@ -52,7 +52,7 @@ WinGet: the `Hoovsky.DuckTape` package is awaiting moderation, and `winget insta
 
 Copies installed through Scoop, WinGet or Chocolatey update through the package manager (`scoop update ducktape`, `winget upgrade Hoovsky.DuckTape`, `choco upgrade ducktape`), not through the built-in updater.
 
-The build is currently unsigned, so Windows SmartScreen may warn about an unknown publisher. Click "More info" and "Run anyway". The installer SHA-256 is listed on the [release page](https://github.com/Huivsky/DuckTape/releases/latest).
+The build is currently unsigned, so Windows SmartScreen may warn about an unknown publisher. Click "More info" and "Run anyway". The installer SHA-256 is listed on the [release page](https://github.com/Huivsky/DuckTape/releases/latest). If an antivirus flags the file, do not disable protection: follow the [antivirus guide](docs/ANTIVIRUS.md) (in Russian).
 
 ## Voice on the left, music on the right
 
@@ -86,7 +86,7 @@ If you tested DuckTape, please fill in the short [Google Form](https://docs.goog
 
 ## Documentation
 
-[Guide (RU)](docs/GUIDE.md) · [building from source (RU)](docs/DEVELOPMENT.md) · [changelog (RU)](docs/CHANGELOG.md) · [privacy (RU)](docs/PRIVACY.md) · [code signing (RU)](docs/CODE_SIGNING_POLICY.md) · [distribution (RU)](docs/DISTRIBUTION.md) · [third-party notices](docs/THIRD-PARTY-NOTICES.md)
+[Guide (RU)](docs/GUIDE.md) · [building from source (RU)](docs/DEVELOPMENT.md) · [changelog (RU)](docs/CHANGELOG.md) · [privacy (RU)](docs/PRIVACY.md) · [code signing (RU)](docs/CODE_SIGNING_POLICY.md) · [antivirus (RU)](docs/ANTIVIRUS.md) · [distribution (RU)](docs/DISTRIBUTION.md) · [third-party notices](docs/THIRD-PARTY-NOTICES.md)
 
 ## Code signing policy
 

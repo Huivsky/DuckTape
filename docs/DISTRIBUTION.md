@@ -1,6 +1,6 @@
 # Дистрибуция
 
-Релиз `0.7.2` опубликован на GitHub. Scoop уже обновлён до `0.7.2`, пакет Chocolatey `0.7.2` отправлен на automated review, PR WinGet обновлён до `0.7.2` и ждёт одобрения модератора. Сборки не подписаны, поэтому Windows SmartScreen может предупреждать о неизвестном издателе. Контрольные суммы везде берутся из `update.json` и страницы релиза.
+Релиз `0.7.2` опубликован на GitHub. Scoop уже обновлён до `0.7.2`, пакет Chocolatey `0.7.2` одобрен и опубликован, PR WinGet обновлён до `0.7.2` и ждёт одобрения модератора. Сборки не подписаны, поэтому Windows SmartScreen может предупреждать о неизвестном издателе. Контрольные суммы везде берутся из `update.json` и страницы релиза. О ложном срабатывании Kaspersky и ложных срабатываниях антивирусов см. [ANTIVIRUS.md](ANTIVIRUS.md).
 
 ## Scoop
 
@@ -35,13 +35,13 @@ choco apikey add --source https://push.chocolatey.org/ --key <API-ключ>
 choco push dist\ducktape.0.7.2.nupkg --source https://push.chocolatey.org/
 ```
 
-Пакет скачивает установщик из GitHub Release и проверяет SHA-256. Тихая установка использует `/S /NoDesktop /NoAutoStart /NoLaunch /managed chocolatey`. Обновление установленной копии: `choco upgrade ducktape`. Пакет `ducktape 0.7.1` одобрен и опубликован в [community.chocolatey.org](https://community.chocolatey.org/packages/ducktape/0.7.1), установка: `choco install ducktape`. Пакет `ducktape 0.7.2` отправлен 28 декабря 2026 года и ждёт automated review на [community.chocolatey.org](https://community.chocolatey.org/packages/ducktape/0.7.2). Для следующих публикаций нужен аккаунт на [community.chocolatey.org](https://community.chocolatey.org/) и API-ключ из личного кабинета.
+Пакет скачивает установщик из GitHub Release и проверяет SHA-256. Тихая установка использует `/S /NoDesktop /NoAutoStart /NoLaunch /managed chocolatey`. Обновление установленной копии: `choco upgrade ducktape`. Пакет `ducktape 0.7.2` одобрен и опубликован 28 декабря 2026 года в [community.chocolatey.org](https://community.chocolatey.org/packages/ducktape/0.7.2), установка: `choco install ducktape`. Для следующих публикаций нужен аккаунт на [community.chocolatey.org](https://community.chocolatey.org/) и API-ключ из личного кабинета.
 
 ## Пакетные менеджеры и самообновление
 
 Ключ установщика `/managed <id>` пишет в папку установки маркер `DuckTape.managed` с идентификатором `scoop`, `winget` или `chocolatey`. Приложение считает такую копию управляемой: не запускает встроенный установщик обновлений и автоматическую установку после загрузки, а показывает команду обновления своего менеджера. Обычный установщик без `/managed` удаляет маркер, поэтому ручная установка поверх управляемой копии снова включает самообновление.
 
-Установщик `0.7.2` этот ключ поддерживает. В Scoop уже обновлён манифест до `0.7.2`, пакет Chocolatey `0.7.2` отправлен на automated review, PR WinGet обновлён до `0.7.2`. Уже установленные копии `0.7.0`, поставленные из старых пакетов, всё ещё могут самообновляться в обход менеджера, пока сам пакет не обновлён до `0.7.2`. Флаги `/managed` добавлены в манифесты `packaging/*`, а `tools/update-distribution.ps1` сохраняет их и шаблоны `autoupdate` при обновлении версии.
+Установщик `0.7.2` этот ключ поддерживает. В Scoop уже обновлён манифест до `0.7.2`, пакет Chocolatey `0.7.2` опубликован, PR WinGet обновлён до `0.7.2`. Уже установленные копии `0.7.0`, поставленные из старых пакетов, всё ещё могут самообновляться в обход менеджера, пока сам пакет не обновлён до `0.7.2`. Флаги `/managed` добавлены в манифесты `packaging/*`, а `tools/update-distribution.ps1` сохраняет их и шаблоны `autoupdate` при обновлении версии.
 
 ## Новый релиз
 

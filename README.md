@@ -52,7 +52,7 @@ WinGet: пакет `Hoovsky.DuckTape` отправлен на модерацию
 
 Копия, установленная через Scoop, WinGet или Chocolatey, обновляется командами менеджера (`scoop update ducktape`, `winget upgrade Hoovsky.DuckTape`, `choco upgrade ducktape`), а не встроенным самообновлением.
 
-Сборка пока не подписана, поэтому Windows SmartScreen может предупредить о неизвестном издателе. Нажмите «Подробнее» и «Выполнить в любом случае». SHA-256 установщика указан на [странице релиза](https://github.com/Huivsky/DuckTape/releases/latest).
+Сборка пока не подписана, поэтому Windows SmartScreen может предупредить о неизвестном издателе. Нажмите «Подробнее» и «Выполнить в любом случае». SHA-256 установщика указан на [странице релиза](https://github.com/Huivsky/DuckTape/releases/latest). Если антивирус сообщает об угрозе, не отключайте защиту: действуйте по [инструкции](docs/ANTIVIRUS.md).
 
 ## Голос слева, музыка справа
 
@@ -86,7 +86,7 @@ WinGet: пакет `Hoovsky.DuckTape` отправлен на модерацию
 
 ## Документы
 
-[Руководство](docs/GUIDE.md) · [сборка из исходников](docs/DEVELOPMENT.md) · [изменения](docs/CHANGELOG.md) · [приватность](docs/PRIVACY.md) · [подпись кода](docs/CODE_SIGNING_POLICY.md) · [дистрибуция](docs/DISTRIBUTION.md) · [сторонние компоненты](docs/THIRD-PARTY-NOTICES.md)
+[Руководство](docs/GUIDE.md) · [сборка из исходников](docs/DEVELOPMENT.md) · [изменения](docs/CHANGELOG.md) · [приватность](docs/PRIVACY.md) · [подпись кода](docs/CODE_SIGNING_POLICY.md) · [антивирусы](docs/ANTIVIRUS.md) · [дистрибуция](docs/DISTRIBUTION.md) · [сторонние компоненты](docs/THIRD-PARTY-NOTICES.md)
 
 ## Code signing policy / Подпись кода
 
