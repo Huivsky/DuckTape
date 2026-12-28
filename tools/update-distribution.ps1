@@ -67,12 +67,17 @@ function Replace-Required {
         [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Text,
         [Parameter(Mandatory = $true)][string]$Pattern,
         [Parameter(Mandatory = $true)][string]$Replacement,
-        [Parameter(Mandatory = $true)][string]$Description
+        [Parameter(Mandatory = $true)][string]$Description,
+        [switch]$FirstOnly
     )
     if ([regex]::Matches($Text, $Pattern).Count -eq 0) {
         throw "Expected value not found: $Description"
     }
-    return [regex]::Replace($Text, $Pattern, $Replacement)
+    $regex = [regex]::new($Pattern)
+    if ($FirstOnly) {
+        return $regex.Replace($Text, $Replacement, 1)
+    }
+    return $regex.Replace($Text, $Replacement)
 }
 
 function Assert-Hash {
@@ -139,10 +144,13 @@ $expectedInstallerUrl = "https://github.com/Huivsky/DuckTape/releases/download/v
 $scoopPath = Join-Path $repo 'packaging\scoop\ducktape.json'
 $scoop = Read-Text $scoopPath
 $scoop = Replace-Required $scoop '("version"\s*:\s*")[^"]*(")' ('${1}' + $Version + '${2}') 'Scoop version'
-$scoop = Replace-Required $scoop '(?m)^(\s*"url"\s*:\s*")[^"]*(")' ('${1}' + $downloadUrl + '${2}') 'Scoop installer url'
-$scoop = Replace-Required $scoop '(?m)^(\s*"hash"\s*:\s*")[0-9a-fA-F]{64}(")' ('${1}' + $installerSha256 + '${2}') 'Scoop installer hash'
+$scoop = Replace-Required $scoop '(?m)^(\s*"url"\s*:\s*")[^"]*(")' ('${1}' + $downloadUrl + '${2}') 'Scoop installer url' -FirstOnly
+$scoop = Replace-Required $scoop '(?m)^(\s*"hash"\s*:\s*")[0-9a-fA-F]{64}(")' ('${1}' + $installerSha256 + '${2}') 'Scoop installer hash' -FirstOnly
 if ($scoop -notmatch '"/managed"') {
     throw "Scoop manifest is missing the /managed scoop args: $scoopPath"
+}
+if ($scoop -notmatch 'releases/download/v\$version/DuckTape-Setup\.exe' -or $scoop -notmatch 'releases/download/v\$version/update\.json') {
+    throw "Scoop autoupdate placeholders were not preserved: $scoopPath"
 }
 try {
     $null = $scoop | ConvertFrom-Json
