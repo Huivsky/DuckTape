@@ -4,7 +4,7 @@
 
 <h1 align="center">This duck keeps your music down</h1>
 
-<p align="center"><strong>Version 0.7.1</strong> · Windows 10/11 x64 · GPL-3.0-or-later</p>
+<p align="center"><strong>Version 0.7.2</strong> · Windows 10/11 x64 · GPL-3.0-or-later</p>
 
 <p align="center">
   <a href="https://github.com/Huivsky/DuckTape/releases/latest"><img src="https://img.shields.io/github/v/release/Huivsky/DuckTape?label=release&color=blue" alt="Latest release"></a>
@@ -80,7 +80,7 @@ The build is currently unsigned, so Windows SmartScreen may warn about an unknow
 
 ## Feedback
 
-Version `0.7.1`: the main scenario works, and the installer and auto-updates are ready. Report bugs and ideas in [Issues](https://github.com/Huivsky/DuckTape/issues/new/choose), and report vulnerabilities privately as described in [docs/SECURITY.md](docs/SECURITY.md).
+Version `0.7.2`: the main scenario works, and the installer and auto-updates are ready. Report bugs and ideas in [Issues](https://github.com/Huivsky/DuckTape/issues/new/choose), and report vulnerabilities privately as described in [docs/SECURITY.md](docs/SECURITY.md).
 
 If you tested DuckTape, please fill in the short [Google Form](https://docs.google.com/forms/d/e/1FAIpQLScDw4sP0ufDLYdqi-VLXOiS8ds2zU-w1ld52MbgaGNtlb-vpw/viewform): 9 questions, about a minute. Details and the question list are in [docs/FEEDBACK.md](docs/FEEDBACK.md).
 
