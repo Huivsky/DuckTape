@@ -13,6 +13,7 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using DuckTape.Audio;
+using DuckTape.Ui;
 using Path = System.Windows.Shapes.Path;
 
 namespace DuckTape;
@@ -330,6 +331,7 @@ public partial class MainWindow
     {
         if (!IsVisible) ResetFeedbackVisibility();
         UpdateEngineUiState();
+        if (IsVisible) WindowReveal.Refresh(this);
         if (!_mascotInitialized || _mascotTimer == null) return;
         if (IsVisible)
         {

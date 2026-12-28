@@ -20,6 +20,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
+using DuckTape.Ui;
 
 namespace DuckTape;
 
@@ -210,6 +211,10 @@ public partial class MainWindow
         _lastWindowState = WindowState;
         if (WindowState == WindowState.Minimized) ResetFeedbackVisibility();
         UpdateEngineUiState();
-        if (restored) OnMascotWindowRestored();
+        if (restored)
+        {
+            WindowReveal.Refresh(this);
+            OnMascotWindowRestored();
+        }
     }
 }
