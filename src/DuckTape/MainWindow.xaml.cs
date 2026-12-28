@@ -105,6 +105,7 @@ public partial class MainWindow : Window
         IsVisibleChanged += MainWindow_IsVisibleChanged;
         StateChanged += MainWindow_StateChanged;
         SourceInitialized += MainWindow_SourceInitialized;
+        StartFeedbackTimer();
     }
 
     // ──────────────────── settings <-> ui ────────────────────
@@ -204,6 +205,19 @@ public partial class MainWindow : Window
         };
         changelog.Click += (_, _) => OpenExternalChangelog();
         FooterText.Inlines.Add(changelog);
+
+        if (Feedback.IsAvailable)
+        {
+            FooterText.Inlines.Add(new Run(" · "));
+            var feedback = new Hyperlink(new Run(Loc.T("Оставить отзыв")))
+            {
+                Foreground = (Brush)FindResource("Amber"),
+                TextDecorations = TextDecorations.Underline
+            };
+            feedback.Click += (_, _) => OpenFeedbackForm();
+            FooterText.Inlines.Add(feedback);
+        }
+
         FooterText.Inlines.Add(new Run(" · "));
 
         var settingsPath = new Hyperlink(new Run(SettingsStore.SettingsPath))

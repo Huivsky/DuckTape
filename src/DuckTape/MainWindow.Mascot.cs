@@ -328,6 +328,7 @@ public partial class MainWindow
 
     private void MainWindow_IsVisibleChanged(object? sender, DependencyPropertyChangedEventArgs e)
     {
+        if (!IsVisible) ResetFeedbackVisibility();
         UpdateEngineUiState();
         if (!_mascotInitialized || _mascotTimer == null) return;
         if (IsVisible)

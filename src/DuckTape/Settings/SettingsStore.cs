@@ -148,6 +148,10 @@ public sealed class SettingsStore
                 if (loaded.SettingsVersion < 9)
                     Log.Info("settings.migrate", "Добавлены настройки обновлений версии 9");
 
+                // Версия < 10: счётчик работы и приглашение оставить отзыв. Старые файлы получают нули и false.
+                if (loaded.SettingsVersion < 10)
+                    Log.Info("settings.migrate", "Добавлены настройки отзыва версии 10");
+
                 var fixes = loaded.Normalize();
                 if (fixes > 0) Log.Info("settings.validate", "Исправлено значений вне диапазона: " + fixes);
 

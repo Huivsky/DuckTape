@@ -742,7 +742,7 @@ internal static class Program
         var s = store.Current;
         var saved = s.FindProfile("Игровые цели (2)");
         failures += Check("59. v4 → v5: обычный список активен, игровой сохранён без конфликта имён",
-            s.SettingsVersion == 9 && s.Profile == "Работа" && s.Targets is [{ Process: "Spotify", LevelPercent: 15 }] &&
+            s.SettingsVersion == 10 && s.Profile == "Работа" && s.Targets is [{ Process: "Spotify", LevelPercent: 15 }] &&
             s.FindProfile("Игровые цели")?.HoldMs == 456 && saved is { HoldMs: 1234, Sources: null, AutoProcess: "" } &&
             saved.Targets is [{ Process: "cs2", LevelPercent: 60 }, { Process: "game*", Enabled: false }], "без слияния");
         failures += Check("60. Устаревший хоткей удалён, порядок других действий сохранён",
@@ -793,7 +793,7 @@ internal static class Program
         store.Save();
         s = Load().Current;
         failures += Check("67. v5 → v6: панель профилей остаётся включённой",
-            s.SettingsVersion == 9 && s.ShowProfiles && s.Profile == "Работа", "опция сохранена");
+            s.SettingsVersion == 10 && s.ShowProfiles && s.Profile == "Работа", "опция сохранена");
         store = Load("""{"SettingsVersion":6,"ShowProfiles":false,"Targets":[]}""");
         store.Save();
         s = Load().Current;
@@ -803,13 +803,13 @@ internal static class Program
         store.Save();
         s = Load().Current;
         failures += Check("87. v7 → v8: обучение у старых настроек пройдено, подсказки и версия очищены",
-            s.SettingsVersion == 9 && s.OnboardingCompleted && s.OnboardingStep == OnboardingTour.LastStep &&
+            s.SettingsVersion == 10 && s.OnboardingCompleted && s.OnboardingStep == OnboardingTour.LastStep &&
             s.SeenHints.SequenceEqual(new[] { "sources" }) && s.LastRunVersion == "0.4.0" && s.SeenVersion == "",
             "миграция без потери подсказок");
         File.Delete(path);
         s = Load().Current;
         failures += Check("88. Чистая установка: обучение первого запуска ещё не пройдено",
-            s.SettingsVersion == 9 && !s.OnboardingCompleted && s.OnboardingStep == 0 &&
+            s.SettingsVersion == 10 && !s.OnboardingCompleted && s.OnboardingStep == 0 &&
             s.SeenHints.Count == 0 && s.LastRunVersion == "" && s.SeenVersion == "", "новый settings.json");
         s.ShowProfiles = true;
         s.OnboardingCompleted = true;
@@ -840,13 +840,13 @@ internal static class Program
         store.Save();
         s = Load().Current;
         failures += Check("97. v8 → v9: автообновление выключено по умолчанию, поля пустые",
-            s.SettingsVersion == 9 && !s.AutoUpdateCheck && !s.AutoInstallUpdate &&
+            s.SettingsVersion == 10 && !s.AutoUpdateCheck && !s.AutoInstallUpdate &&
             s.SkippedUpdateVersion == "" && s.LastUpdateCheckUtc == "", "новые поля версии 9");
         store = Load("""{"SettingsVersion":8,"AutoUpdateCheck":true,"AutoInstallUpdate":true,"SkippedUpdateVersion":" 0.5.0 ","LastUpdateCheckUtc":" 2026-12-21T10:00:00.0000000+00:00 ","Targets":[]}""");
         store.Save();
         s = Load().Current;
         failures += Check("97б. v8 → v9: включённые проверки и значения сохраняются",
-            s.SettingsVersion == 9 && s.AutoUpdateCheck && s.AutoInstallUpdate &&
+            s.SettingsVersion == 10 && s.AutoUpdateCheck && s.AutoInstallUpdate &&
             s.SkippedUpdateVersion == "0.5.0" &&
             s.LastUpdateCheckUtc == "2026-12-21T10:00:00.0000000+00:00", "без сброса");
         store = Load("""{"SettingsVersion":8,"SkippedUpdateVersion":"bad","LastUpdateCheckUtc":"вчера","Targets":[]}""");
@@ -854,6 +854,18 @@ internal static class Program
         s = Load().Current;
         failures += Check("97в. v9: мусор в версии пропуска и времени проверки очищается",
             s.SkippedUpdateVersion == "" && s.LastUpdateCheckUtc == "", "Normalize");
+        store = Load("""{"SettingsVersion":9,"Targets":[]}""");
+        store.Save();
+        s = Load().Current;
+        failures += Check("103. v9 → v10: счётчик работы и приглашение оставить отзыв пустые",
+            s.SettingsVersion == 10 && s.FeedbackUsageSeconds == 0 && !s.FeedbackPromptDismissed,
+            "новые поля версии 10");
+        s.FeedbackUsageSeconds = 321;
+        s.FeedbackPromptDismissed = true;
+        var feedbackCopy = s.Clone();
+        failures += Check("104. Clone копирует счётчик работы и отказ от приглашения",
+            feedbackCopy.FeedbackUsageSeconds == 321 && feedbackCopy.FeedbackPromptDismissed,
+            "поля версии 10");
         File.Delete(path);
         return failures;
     }

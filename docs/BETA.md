@@ -27,7 +27,7 @@ Get-FileHash .\DuckTape-Setup.exe -Algorithm SHA256
 
 ## Что прислать
 
-Создайте issue по шаблону и укажите:
+Пройдите короткую [Google Форму для тестировщиков](https://docs.google.com/forms/d/e/1FAIpQLScDw4sP0ufDLYdqi-VLXOiS8ds2zU-w1ld52MbgaGNtlb-vpw/viewform): 9 вопросов, около минуты. Она про общий опыт и впечатления, а для багов лучше создать issue по шаблону и указать:
 
 - версию DuckTape (видна в футере настроек) и версию Windows;
 - аудиоустройство/гарнитуру и какие приложения участвуют;

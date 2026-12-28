@@ -208,6 +208,7 @@ public partial class MainWindow
         }
         var restored = WindowState == WindowState.Normal && _lastWindowState == WindowState.Minimized;
         _lastWindowState = WindowState;
+        if (WindowState == WindowState.Minimized) ResetFeedbackVisibility();
         UpdateEngineUiState();
         if (restored) OnMascotWindowRestored();
     }

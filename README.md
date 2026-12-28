@@ -82,6 +82,8 @@ WinGet: пакет `Hoovsky.DuckTape` отправлен на модерацию
 
 Версия `0.7.1`: основной сценарий работает, установщик и автообновление готовы. Ошибки и пожелания присылайте в [Issues](https://github.com/Huivsky/DuckTape/issues/new/choose), уязвимости приватно по [docs/SECURITY.md](docs/SECURITY.md).
 
+Если вы тестировали DuckTape, заполните короткую [Google Форму](https://docs.google.com/forms/d/e/1FAIpQLScDw4sP0ufDLYdqi-VLXOiS8ds2zU-w1ld52MbgaGNtlb-vpw/viewform): 9 вопросов, около минуты. Подробности и список вопросов в [docs/FEEDBACK.md](docs/FEEDBACK.md).
+
 ## Документы
 
 [Руководство](docs/GUIDE.md) · [сборка из исходников](docs/DEVELOPMENT.md) · [изменения](docs/CHANGELOG.md) · [приватность](docs/PRIVACY.md) · [подпись кода](docs/CODE_SIGNING_POLICY.md) · [дистрибуция](docs/DISTRIBUTION.md) · [сторонние компоненты](docs/THIRD-PARTY-NOTICES.md)

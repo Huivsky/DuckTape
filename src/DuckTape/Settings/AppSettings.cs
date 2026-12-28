@@ -205,7 +205,7 @@ public sealed class HotkeyBinding
 public sealed class AppSettings
 {
     /// <summary>Текущая версия схемы настроек. Повышается, когда нужна миграция старых файлов.</summary>
-    public const int CurrentVersion = 9;
+    public const int CurrentVersion = 10;
 
     /// <summary>Версия схемы в файле. 0 или 1 означают версии до перехода на точное сопоставление процессов,
     /// 2 означает горячую клавишу с одним действием (<see cref="HotkeyBinding.Action"/>),
@@ -214,7 +214,8 @@ public sealed class AppSettings
     /// 5 соответствует версиям до опции «Использовать профили» (<see cref="ShowProfiles"/>),
     /// 6 соответствует версиям до параметров действий горячих клавиш: профиль, пауза, своё время и процент,
     /// 7 соответствует версиям до обучения первого запуска, подсказок и просмотренных версий,
-    /// 8 соответствует версиям до автообновления, пропуска версии и настройки немедленной установки.</summary>
+    /// 8 соответствует версиям до автообновления, пропуска версии и настройки немедленной установки,
+    /// 9 соответствует версиям до счётчика работы и приглашения оставить отзыв.</summary>
     public int SettingsVersion { get; set; }
 
     public bool Enabled { get; set; } = true;
@@ -366,6 +367,12 @@ public sealed class AppSettings
 
     /// <summary>Время последней проверки обновлений в UTC (ISO 8601). Пустая строка означает, что проверок ещё не было.</summary>
     public string LastUpdateCheckUtc { get; set; } = "";
+
+    /// <summary>Сколько секунд DuckTape работал (включая работу в трее): после порога предлагаем оставить отзыв.</summary>
+    public int FeedbackUsageSeconds { get; set; }
+
+    /// <summary>Плашка с приглашением оставить отзыв больше не показывается: нажали «Потом» или уже открыли форму.</summary>
+    public bool FeedbackPromptDismissed { get; set; }
 
     public List<TargetRule> Targets { get; set; } = DefaultTargets();
 
@@ -614,6 +621,8 @@ public sealed class AppSettings
         AutoInstallUpdate = AutoInstallUpdate,
         SkippedUpdateVersion = SkippedUpdateVersion,
         LastUpdateCheckUtc = LastUpdateCheckUtc,
+        FeedbackUsageSeconds = FeedbackUsageSeconds,
+        FeedbackPromptDismissed = FeedbackPromptDismissed,
         Targets = (Targets ?? new List<TargetRule>()).Select(t => t.Clone()).ToList()
     };
 
@@ -826,6 +835,7 @@ public sealed class AppSettings
         ManualChangePercent = Clamp(ManualChangePercent, 1, 50);
         DuckPulsePercent = Clamp(DuckPulsePercent, 0, 100);
         VolumeLimitPercent = Clamp(VolumeLimitPercent, 10, 100);
+        FeedbackUsageSeconds = Clamp(FeedbackUsageSeconds, 0, int.MaxValue);
 
         if (!System.Enum.IsDefined(TrayClick)) { TrayClick = TrayClickAction.ToggleWindow; fixes++; }
         if (!System.Enum.IsDefined(TrayDoubleClick)) { TrayDoubleClick = TrayClickAction.None; fixes++; }

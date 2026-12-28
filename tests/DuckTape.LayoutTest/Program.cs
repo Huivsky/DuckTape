@@ -103,6 +103,7 @@ internal static class Program
         window.ReloadFromSettings();
         if (!CheckNoTapeScroll(window, root, "banner-enabled")) return 4;
         if (!CheckBannerSlot(window, root)) return 4;
+        if (!CheckFeedbackBanner(window, root)) return 4;
 
         var size = new Size(window.Width, window.Height);
         var issues = 0;
@@ -291,7 +292,11 @@ internal static class Program
                 ? gotIt.TranslatePoint(new Point(0, 0), root).X -
                   (changeLog.TranslatePoint(new Point(0, 0), root).X + changeLog.ActualWidth)
                 : -1;
-            var buttonsOk = changeLog != null && gotIt != null && buttons.Count == 3 && gap >= 8 &&
+            var expectedButtons = Feedback.IsAvailable ? 4 : 3;
+            var feedbackOk = !Feedback.IsAvailable ||
+                             buttons.Any(b => ButtonLabel(b).Contains(Loc.T("Оставить отзыв"), StringComparison.Ordinal));
+            var buttonsOk = changeLog != null && gotIt != null && buttons.Count == expectedButtons && gap >= 8 &&
+                            feedbackOk &&
                             !labels.Any(l => l.Contains("История на GitHub", StringComparison.Ordinal)) &&
                             !labels.Any(l => l.Contains("GitHub", StringComparison.Ordinal));
             if (!iconOk || !buttonsOk)
@@ -300,7 +305,7 @@ internal static class Program
                 Console.WriteLine($"WHATSNEW FAIL [{lang} update={update}] icon={iconOk} buttons='{string.Join(" | ", labels)}' gap={gap:F1}");
             }
             Console.WriteLine($"WHATSNEW {lang} update={update} {size.Width}x{size.Height} checked={count} " +
-                              $"icon=sparkles change-log-gap={gap:F0} buttons=2");
+                              $"icon=sparkles change-log-gap={gap:F0} buttons={expectedButtons - 1}");
             if (count < 8)
             {
                 Console.WriteLine($"WHATSNEW FAIL [{lang} update={update}] empty content");
@@ -1544,6 +1549,105 @@ internal static class Program
         return ok;
     }
 
+    /// <summary>Плашка отзыва: не видна без времени работы в окне, затем показывается и не ломает «Ленту» даже при выключенном DuckTape.</summary>
+    private static bool CheckFeedbackBanner(MainWindow window, FrameworkElement root)
+    {
+        var banner = window.FindName("FeedbackBanner") as FrameworkElement;
+        if (banner == null)
+        {
+            Console.WriteLine("FEEDBACK FAIL: FeedbackBanner not found");
+            return false;
+        }
+        if (!Feedback.IsAvailable)
+        {
+            if (banner.Visibility == Visibility.Visible)
+            {
+                Console.WriteLine("FEEDBACK FAIL: banner visible without form url");
+                return false;
+            }
+            Console.WriteLine("FEEDBACK banner=skipped (form url not set)");
+            return true;
+        }
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var timer = typeof(MainWindow).GetField("_feedbackVisibleSeconds", flags);
+        var update = typeof(MainWindow).GetMethod("UpdateFeedbackBanner", flags);
+        if (timer == null || update == null)
+        {
+            Console.WriteLine("FEEDBACK FAIL: internals not found");
+            return false;
+        }
+        var ok = true;
+        var size = new Size(window.Width, window.Height);
+        var tape = (ScrollViewer)window.FindName("PaneTape");
+        var header = (FrameworkElement)window.FindName("TapeHeader");
+        void Layout()
+        {
+            root.Measure(size);
+            root.Arrange(new Rect(size));
+            root.UpdateLayout();
+        }
+
+        // Одного времени работы мало: без открытого окна плашка не появляется.
+        App.Store.Current.FeedbackUsageSeconds = (int)Feedback.UsageBeforePrompt.TotalSeconds + 5;
+        window.ReloadFromSettings();
+        Layout();
+        if (banner.Visibility == Visibility.Visible)
+        {
+            Console.WriteLine("FEEDBACK FAIL: visible without visible-window time");
+            ok = false;
+        }
+
+        timer.SetValue(window, (int)Feedback.VisibleBeforePrompt.TotalSeconds + 1);
+        update.Invoke(window, null);
+        Layout();
+        if (banner.Visibility != Visibility.Visible || banner.ActualHeight <= 0)
+        {
+            Console.WriteLine("FEEDBACK FAIL: not shown after thresholds");
+            ok = false;
+        }
+        else
+        {
+            var headerBottom = header.TranslatePoint(new Point(0, header.ActualHeight), root).Y;
+            var bannerTop = banner.TranslatePoint(new Point(0, 0), root).Y;
+            if (headerBottom > bannerTop + 0.5)
+            {
+                Console.WriteLine($"FEEDBACK FAIL: headerBottom={headerBottom:F1} bannerTop={bannerTop:F1}");
+                ok = false;
+            }
+        }
+
+        // Выключенный DuckTape: плашка остаётся вместе с напоминанием включить.
+        App.Store.Current.Enabled = false;
+        window.ReloadFromSettings();
+        Layout();
+        var disabled = (FrameworkElement)window.FindName("DisabledBanner");
+        if (banner.Visibility != Visibility.Visible || disabled.Visibility != Visibility.Visible)
+        {
+            Console.WriteLine($"FEEDBACK FAIL: disabled state banner={banner.Visibility} disabled={disabled.Visibility}");
+            ok = false;
+        }
+        if (tape.ScrollableWidth > 0.5)
+        {
+            Console.WriteLine($"FEEDBACK FAIL: horizontal scroll width={tape.ScrollableWidth:F1}");
+            ok = false;
+        }
+
+        // Сброс, чтобы не влиять на остальные проверки.
+        App.Store.Current.Enabled = true;
+        App.Store.Current.FeedbackUsageSeconds = 0;
+        timer.SetValue(window, 0);
+        window.ReloadFromSettings();
+        update.Invoke(window, null);
+        Layout();
+        if (banner.Visibility == Visibility.Visible)
+        {
+            Console.WriteLine("FEEDBACK FAIL: not hidden after reset");
+            ok = false;
+        }
+        if (ok) Console.WriteLine("FEEDBACK banner=under-header disabled-state=ok");
+        return ok;
+    }
+
     /// <summary>Кнопки не увеличиваются при наведении и не наезжают на соседние.</summary>
     private static bool CheckButtonTemplate()
     {
@@ -1730,14 +1834,17 @@ internal static class Program
         }
         var bottomText = Flatten(bottom);
         var links = bottom.Inlines.OfType<Hyperlink>().Count();
-        var ok = links == 2 &&
+        var expectedLinks = Feedback.IsAvailable ? 3 : 2;
+        var feedbackOk = !Feedback.IsAvailable ||
+                         bottomText.Contains(Loc.T("Оставить отзыв"), StringComparison.Ordinal);
+        var ok = links == expectedLinks && feedbackOk &&
                  bottomText.Contains("DuckTape", StringComparison.Ordinal) &&
                  bottomText.Contains(Loc.T("Что нового"), StringComparison.Ordinal) &&
                  !bottomText.Contains("changelog", StringComparison.OrdinalIgnoreCase) &&
                  bottomText.Contains(SettingsStore.SettingsPath, StringComparison.Ordinal) &&
                  !bottomText.Contains(Loc.T("Как это работает"), StringComparison.Ordinal) &&
                  !bottomText.Contains(Loc.T("История на GitHub"), StringComparison.Ordinal);
-        Console.WriteLine(ok ? $"FOOTER [{lang}] links=2 whats-new=ok" : $"FOOTER FAIL [{lang}] links={links} bottom='{bottomText}'");
+        Console.WriteLine(ok ? $"FOOTER [{lang}] links={expectedLinks} whats-new=ok" : $"FOOTER FAIL [{lang}] links={links} bottom='{bottomText}'");
         return ok;
     }
 

@@ -42,6 +42,7 @@ public partial class WhatsNewWindow : Window
         _currentVersion = currentVersion;
         _previousVersion = previousVersion;
         InitializeComponent();
+        if (!Feedback.IsAvailable) FeedbackButton.Visibility = Visibility.Collapsed;
         Loc.TranslateTree(this);
         Loc.LanguageChanged += OnLanguageChanged;
         Closed += (_, _) => Loc.LanguageChanged -= OnLanguageChanged;
@@ -135,6 +136,8 @@ public partial class WhatsNewWindow : Window
     }
 
     private void OpenChangelog_Click(object sender, RoutedEventArgs e) => MainWindow.OpenExternalChangelog();
+
+    private void OpenFeedback_Click(object sender, RoutedEventArgs e) => MainWindow.OpenFeedbackForm();
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 

@@ -776,6 +776,13 @@ public static class Loc
         ["Если открыть журнал не удалось, DuckTape показывает сообщение с причиной."] = "If the log cannot be opened, DuckTape shows a message with the reason.",
         ["DuckTape установлен через {0}. Обновляйте его командой {1} в терминале."] = "DuckTape is installed through {0}. Update it with the {1} command in a terminal.",
         ["DuckTape установлен через менеджер пакетов. Обновляйте его средствами этого менеджера."] = "DuckTape is installed through a package manager. Update it through that package manager.",
+
+        // отзыв о тестировании: ссылки в настройках и «Что нового», плашка на «Ленте»
+        ["Оставить отзыв"] = "Leave feedback",
+        ["Потом"] = "Later",
+        ["Нравится DuckTape?"] = "Enjoying DuckTape?",
+        ["Не хочешь оставить короткий отзыв о демо? Это займёт около минуты и поможет доработать приложение."] = "Would you leave a short review of the demo? It takes about a minute and helps improve the app.",
+        ["Не удалось открыть форму отзыва. Подробности записаны в duck.log."] = "Could not open the feedback form. Details are in duck.log.",
     };
 
     /// <summary>Для smoke-теста: все ли ключи из списка имеют английский перевод.</summary>
