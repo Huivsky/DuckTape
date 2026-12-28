@@ -82,7 +82,7 @@ The build is currently unsigned, so Windows SmartScreen may warn about an unknow
 
 Version `0.7.2`: the main scenario works, and the installer and auto-updates are ready. Report bugs and ideas in [Issues](https://github.com/Huivsky/DuckTape/issues/new/choose), and report vulnerabilities privately as described in [docs/SECURITY.md](docs/SECURITY.md).
 
-If you tested DuckTape, please fill in the short [Google Form](https://docs.google.com/forms/d/e/1FAIpQLScDw4sP0ufDLYdqi-VLXOiS8ds2zU-w1ld52MbgaGNtlb-vpw/viewform): 9 questions, about a minute. Details and the question list are in [docs/FEEDBACK.md](docs/FEEDBACK.md).
+If you tested DuckTape, please fill in the short [Google Form](https://docs.google.com/forms/d/e/1FAIpQLScDw4sP0ufDLYdqi-VLXOiS8ds2zU-w1ld52MbgaGNtlb-vpw/viewform): 9 questions, about a minute. The Leave feedback link is also available in Settings and in What's new. Details and the question list are in [docs/FEEDBACK.md](docs/FEEDBACK.md).
 
 ## Documentation
 
