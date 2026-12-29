@@ -11,7 +11,7 @@
     <RootNamespace>DuckTape</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\DuckTape.ico</ApplicationIcon>
-    <Version>0.7.2</Version>
+    <Version>0.7.3</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <Product>DuckTape</Product>

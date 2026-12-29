@@ -1,4 +1,16 @@
 {
+  "0.7.3": {
+    "ru": [
+      "Меню в системном трее переделано: аккуратная тёмная панель, понятные пункты «Включить» / «Выключить», ручное приглушение с возвратом громкости и подменю профилей.",
+      "В шапке меню трея теперь видны состояние и активный профиль, а подсказка иконки называет состояние словами.",
+      "Исправлена неполная отрисовка окна после показа из трея: интерфейс сразу перерисовывается целиком."
+    ],
+    "en": [
+      "The system tray menu has been redesigned: a clean dark panel with clear Turn on / Turn off, manual duck with Restore volume, and a profiles submenu.",
+      "The tray menu header now shows the current state and active profile, and the icon tooltip describes the state in words.",
+      "Fixed incomplete window rendering after restoring from the tray: the interface now redraws completely right away."
+    ]
+  },
   "0.7.2": {
     "ru": [
       "В «Настройках» и окне «Что нового» появилась ссылка «Оставить отзыв», а на «Ленте» после 10 минут работы и 15 секунд открытого окна показывается плашка с приглашением заполнить короткую Google Форму.",
