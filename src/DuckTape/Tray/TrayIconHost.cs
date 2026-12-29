@@ -18,8 +18,6 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Linq;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Forms;
 using DuckTape.Audio;
@@ -36,16 +34,13 @@ public sealed class TrayIconHost : IDisposable
     private readonly MainWindow _window;
     private readonly AudioDuckingEngine _engine;
     private readonly SettingsStore _store;
-    private readonly ToolStripMenuItem _pauseItem;
-    private readonly ToolStripMenuItem _profileItem;
-    private readonly ToolStripMenuItem _forceDuckItem;
-    private readonly ToolStripMenuItem _updateItem;
 
     private Icon? _idleIcon;
     private Icon? _duckIcon;
     private Icon? _errorIcon;
     private Icon? _offIcon;
     private EngineStatus _lastStatus = (EngineStatus)(-1);
+    private TrayMenuWindow? _openMenu;
     private bool _disposed;
 
     public TrayIconHost(MainWindow window, AudioDuckingEngine engine, SettingsStore store)
@@ -62,82 +57,11 @@ public sealed class TrayIconHost : IDisposable
             _offIcon = BuildIcon(baseBitmap, TrayLook.Off);
         }
 
-        var menu = new ContextMenuStrip
-        {
-            ShowImageMargin = false,
-            ShowCheckMargin = false,
-            Renderer = new DuckMenuRenderer(),
-            BackColor = DuckMenuColors.Back,
-            ForeColor = DuckMenuColors.Text,
-            Font = new Font("Segoe UI", 9.5f),
-            Padding = new Padding(4, 6, 4, 6),
-            DropShadowEnabled = true
-        };
-
-        var header = new ToolStripLabel("DuckTape")
-        {
-            Font = new Font("Segoe UI Semibold", 10f),
-            ForeColor = DuckMenuColors.Amber,
-            Padding = new Padding(8, 4, 8, 6)
-        };
-        menu.Items.Add(header);
-        menu.Items.Add(new ToolStripSeparator());
-
-        _pauseItem = new ToolStripMenuItem(Loc.T("Приостановить"), null, (_, _) =>
-        {
-            _engine.TogglePaused();
-            UpdatePauseText();
-        });
-
-        _profileItem = Item("Профиль", null);
-        if (_profileItem.DropDown is ToolStripDropDownMenu profileMenu)
-        {
-            profileMenu.ShowImageMargin = false;
-            profileMenu.ShowCheckMargin = false;
-            profileMenu.Renderer = new DuckMenuRenderer();
-            profileMenu.BackColor = DuckMenuColors.Back;
-            profileMenu.ForeColor = DuckMenuColors.Text;
-            profileMenu.Font = new Font("Segoe UI", 9.5f);
-            profileMenu.Padding = new Padding(4, 6, 4, 6);
-        }
-        RebuildProfileMenu();
-        _profileItem.DropDownOpening += (_, _) => RebuildProfileMenu();
-
-        menu.Items.Add(_pauseItem);
-        menu.Items.Add(_profileItem);
-        menu.Items.Add(new ToolStripSeparator());
-        _forceDuckItem = new ToolStripMenuItem(Loc.T("Приглушить сейчас")) { Tag = "Приглушить сейчас" };
-        _forceDuckItem.Click += (_, _) => ForceDuckFromSettings();
-        UpdateForceDuckText();
-        menu.Items.Add(_forceDuckItem);
-        menu.Items.Add(Item("Восстановить громкость", (_, _) => _engine.RestoreNow()));
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(Item("Открыть DuckTape", (_, _) => RunOnUi(ShowWindow)));
-        menu.Items.Add(Item("Настройки", (_, _) => RunOnUi(() => { ShowWindow(); _window.OpenSettingsTab(); })));
-        _updateItem = Item("Проверить обновления", null);
-        _updateItem.Click += async (_, _) => await RunUpdateItemAsync();
-        menu.Items.Add(_updateItem);
-        menu.Items.Add(Item("Открыть лог", (_, _) => Diagnostics.Log.TryOpen(out _)));
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(Item("Выход", (_, _) => RunOnUi(App.RequestExit)));
-
-        foreach (ToolStripItem item in menu.Items)
-            if (item is ToolStripMenuItem mi) StyleItem(mi);
-
-        // Подписи с текущей длительностью и состоянием паузы обновляются при каждом открытии меню.
-        menu.Opening += (_, _) =>
-        {
-            UpdateForceDuckText();
-            UpdatePauseText();
-            UpdateUpdateItemText();
-        };
-
         _icon = new NotifyIcon
         {
             Icon = _idleIcon,
             Visible = true,
-            Text = "DuckTape",
-            ContextMenuStrip = menu
+            Text = "DuckTape"
         };
 
         // Что делает одиночный и двойной клик, решает пользователь в «Настройки → Интерфейс».
@@ -149,82 +73,160 @@ public sealed class TrayIconHost : IDisposable
         {
             if (e.Button == MouseButtons.Left) RunOnUi(() => RunTrayAction(_store.Current.TrayDoubleClick));
         };
+        _icon.MouseUp += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Right) RunOnUi(ShowMenuAtCursor);
+        };
 
         _engine.SnapshotChanged += OnSnapshot;
-        Loc.LanguageChanged += RetranslateMenu;
+        _store.Changed += OnSettingsChanged;
+        Loc.LanguageChanged += OnLanguageChanged;
         if (App.Updates != null) App.Updates.AvailableChanged += OnUpdateAvailableChanged;
-        UpdatePauseText();
-        UpdateUpdateItemText();
+
+        UpdateTrayPresentation();
     }
 
-    /// <summary>Пункт меню трея: открывает окно обновления или запускает ручную проверку и сообщает результат.</summary>
-    private async Task RunUpdateItemAsync()
+    private void OnSettingsChanged(AppSettings settings) =>
+        RunOnUi(UpdateTrayPresentation);
+
+    private void OnLanguageChanged() =>
+        RunOnUi(UpdateTrayPresentation);
+
+    private void OnUpdateAvailableChanged() =>
+        RunOnUi(RefreshOpenMenu);
+
+    private void UpdateTrayPresentation()
     {
+        if (_disposed) return;
         try
         {
-            if (App.Updates?.Available is { } ready)
+            UpdateTrayIcon();
+            UpdateTrayTooltip();
+            RefreshOpenMenu();
+        }
+        catch (Exception ex) { Log.Warn("tray.presentation", ex); }
+    }
+
+    private void UpdateTrayIcon()
+    {
+        if (_disposed) return;
+        var status = !_store.Current.Enabled || _engine.Paused ? EngineStatus.Off : _lastStatus;
+        _icon.Icon = status switch
+        {
+            EngineStatus.Ducking => _duckIcon,
+            EngineStatus.SourceMissing or EngineStatus.DeviceMissing => _errorIcon,
+            EngineStatus.Listening => _idleIcon,
+            EngineStatus.Off => _offIcon,
+            _ => _idleIcon
+        };
+    }
+
+    private void UpdateTrayTooltip()
+    {
+        if (_disposed) return;
+        var text = TrayMenuModelFactory.Tooltip(_store.Current, _engine.Paused, _lastStatus);
+        if (_icon.Text != text) _icon.Text = text;
+    }
+
+    private TrayMenuModel BuildMenuModel() => TrayMenuModelFactory.Build(
+        _store.Current,
+        _engine.Paused,
+        _lastStatus,
+        _engine.ForceDucked,
+        App.Updates?.Available?.Version);
+
+    private void RefreshOpenMenu()
+    {
+        if (_disposed) return;
+        try { _openMenu?.Refresh(); }
+        catch (Exception ex) { Log.Warn("tray.menu-refresh", ex); }
+    }
+
+    private void ShowMenuAtCursor()
+    {
+        if (_disposed) return;
+        CloseOpenMenu();
+        try
+        {
+            var cursor = Cursor.Position;
+            var menu = new TrayMenuWindow(
+                getModel: BuildMenuModel,
+                togglePower: TogglePowerFromTray,
+                forceDuckOrRestore: ToggleForceDuckFromTray,
+                selectProfile: ApplyProfileFromTray,
+                openWindow: ShowWindow,
+                openSettings: OpenSettingsFromTray,
+                openUpdate: OpenUpdateFromTray,
+                exit: App.RequestExit);
+            menu.Closed += (_, _) =>
             {
-                App.ShowUpdateWindow(ready);
-                return;
-            }
-            var result = await App.CheckForUpdatesAsync(manual: true);
-            UpdateUpdateItemText();
-            if (result.Status == UpdateCheckStatus.Available && result.Manifest != null)
-            {
-                App.ShowUpdateWindow(result.Manifest);
-                return;
-            }
-            var message = result.Status switch
-            {
-                UpdateCheckStatus.UpToDate => Loc.F("Обновлений нет: версия {0} — последняя.", App.AppVersion),
-                UpdateCheckStatus.Skipped when result.Manifest != null => Loc.F("Версия {0} пропущена.", result.Manifest.Version),
-                _ => Loc.T("Не удалось проверить обновления. Подробности записаны в duck.log.")
+                if (ReferenceEquals(_openMenu, menu)) _openMenu = null;
             };
-            ShowInfo(message);
+            _openMenu = menu;
+            menu.ShowMenu(cursor.X, cursor.Y);
         }
-        catch (Exception ex) { Log.Warn("tray.update", ex); }
-    }
-
-    private void OnUpdateAvailableChanged() => RunOnUi(UpdateUpdateItemText);
-
-    private void UpdateUpdateItemText()
-    {
-        if (_updateItem == null) return;
-        _updateItem.Text = App.Updates?.Available is { } update
-            ? Loc.F("Доступно обновление {0}", update.Version)
-            : Loc.T("Проверить обновления");
-    }
-
-    /// <summary>
-    /// Подменю профилей: встроенные и свои, активный отмечен точкой (и «изменён», если после выбора что-то подвинули).
-    /// Пересобирается при каждом открытии, поэтому всегда совпадает с настройками.
-    /// </summary>
-    private void RebuildProfileMenu()
-    {
-        try
+        catch (Exception ex)
         {
-            var s = _store.Current;
-            var names = s.AvailableProfileNames().ToList();
-            _profileItem.DropDownItems.Clear();
-            foreach (var profile in names)
-            {
-                var name = profile; // идентификатор в settings.json остаётся как есть, переводится только подпись встроенных
-                var item = Item(name, (_, _) =>
-                {
-                    _store.Current.ApplyProfile(name);
-                    _store.NotifyChanged();
-                    RunOnUi(() => _window.ReloadFromSettings());
-                });
-                StyleItem(item);
-                if (string.Equals(s.Profile, name, StringComparison.OrdinalIgnoreCase))
-                {
-                    item.Text = Loc.T(name) + "  \u2022" + (s.IsProfileModified() ? " " + Loc.T("изменён") : "");
-                    item.ForeColor = DuckMenuColors.Amber;
-                }
-                _profileItem.DropDownItems.Add(item);
-            }
+            Log.Warn("tray.menu", ex);
+            _openMenu = null;
         }
-        catch (Exception ex) { Log.Warn("tray.profiles", ex); }
+    }
+
+    private void CloseOpenMenu()
+    {
+        var menu = _openMenu;
+        _openMenu = null;
+        if (menu == null) return;
+        try { menu.Dismiss(); }
+        catch (Exception ex) { Log.Warn("tray.menu-close", ex); }
+    }
+
+    private void TogglePowerFromTray()
+    {
+        var s = _store.Current;
+        var turningOn = !s.Enabled || _engine.Paused;
+        if (turningOn)
+        {
+            if (_engine.Paused) _engine.SetPaused(false);
+            s.Enabled = true;
+        }
+        else
+        {
+            s.Enabled = false;
+        }
+        _store.NotifyChanged();
+        _window.ReloadFromSettings();
+        UpdateTrayPresentation();
+    }
+
+    private void ToggleForceDuckFromTray()
+    {
+        if (_engine.ForceDucked)
+        {
+            _engine.RestoreNow();
+            return;
+        }
+        ForceDuckFromSettings();
+    }
+
+    private void ApplyProfileFromTray(string name)
+    {
+        if (!_store.Current.HasProfile(name)) return;
+        _store.Current.ApplyProfile(name);
+        _store.NotifyChanged();
+        _window.ReloadFromSettings();
+        UpdateTrayPresentation();
+    }
+
+    private void OpenSettingsFromTray()
+    {
+        ShowWindow();
+        _window.OpenSettingsTab();
+    }
+
+    private void OpenUpdateFromTray()
+    {
+        if (App.Updates?.Available is { } update) App.ShowUpdateWindow(update);
     }
 
     /// <summary>Короткое уведомление Windows от трея (например, об автопереключении профиля).</summary>
@@ -233,44 +235,6 @@ public sealed class TrayIconHost : IDisposable
         if (_disposed) return;
         try { _icon.ShowBalloonTip(3000, "DuckTape", text, ToolTipIcon.Info); }
         catch (Exception ex) { Log.Warn("tray.notify", ex); }
-    }
-
-    /// <summary>Пункт меню, помнящий свою русскую подпись в Tag, чтобы его можно было перевести на лету.</summary>
-    private static ToolStripMenuItem Item(string ru, EventHandler? onClick) =>
-        new(Loc.T(ru), null, onClick) { Tag = ru };
-
-    /// <summary>Переводит уже созданное меню трея после смены языка.</summary>
-    private void RetranslateMenu()
-    {
-        void Walk(ToolStripItemCollection items)
-        {
-            foreach (ToolStripItem item in items)
-            {
-                if (item is ToolStripMenuItem mi)
-                {
-                    if (mi.Tag is string ru) mi.Text = Loc.T(ru);
-                    if (mi.HasDropDownItems) Walk(mi.DropDownItems);
-                }
-            }
-        }
-
-        try
-        {
-            if (_icon.ContextMenuStrip != null) Walk(_icon.ContextMenuStrip.Items);
-            UpdatePauseText();
-            UpdateForceDuckText();
-            UpdateUpdateItemText();
-        }
-        catch (Exception ex) { Log.Warn("tray.retranslate", ex); }
-    }
-
-    private void UpdateForceDuckText()
-    {
-        if (_forceDuckItem == null) return;
-        var seconds = _store.Current.ManualDuckSeconds;
-        _forceDuckItem.Text = seconds > 0
-            ? Loc.F("Приглушить сейчас ({0} с)", seconds)
-            : Loc.T("Приглушить сейчас");
     }
 
     private void ForceDuckFromSettings()
@@ -287,20 +251,7 @@ public sealed class TrayIconHost : IDisposable
         var previous = _lastStatus;
         _lastStatus = snapshot.Status;
         NotifyIfNeeded(previous, snapshot.Status);
-
-        try
-        {
-            _icon.Icon = snapshot.Status switch
-            {
-                EngineStatus.Ducking => _duckIcon,
-                EngineStatus.SourceMissing or EngineStatus.DeviceMissing => _errorIcon,
-                EngineStatus.Listening => _idleIcon,
-                _ => _offIcon
-            };
-
-            _icon.Text = "DuckTape";
-        }
-        catch (Exception ex) { Log.Warn("tray.icon", ex); }
+        RunOnUi(UpdateTrayPresentation);
     }
 
     /// <summary>Системное уведомление при ошибке устройства и при выключении/паузе, если включено в настройках.</summary>
@@ -320,18 +271,16 @@ public sealed class TrayIconHost : IDisposable
             }
             else if (settings.NotifyOnDisable && status == EngineStatus.Off && previous != EngineStatus.Off)
             {
-                _icon.ShowBalloonTip(3000, "DuckTape", _engine.Paused ? Loc.T("Приглушение на паузе.") : Loc.T("DuckTape выключен."),
-                    ToolTipIcon.Info);
+                RunOnUi(() =>
+                {
+                    if (_disposed) return;
+                    _icon.ShowBalloonTip(3000, "DuckTape",
+                        _engine.Paused ? Loc.T("Приглушение на паузе.") : Loc.T("DuckTape выключен."),
+                        ToolTipIcon.Info);
+                });
             }
         }
         catch (Exception ex) { Log.Warn("tray.notify", ex); }
-    }
-
-    private static void StyleItem(ToolStripMenuItem item)
-    {
-        item.ForeColor = DuckMenuColors.Text;
-        item.Padding = new Padding(6, 5, 18, 5);
-        item.AutoSize = true;
     }
 
     /// <summary>Действие клика по иконке: то же, что умеют горячие клавиши.</summary>
@@ -340,7 +289,10 @@ public sealed class TrayIconHost : IDisposable
         switch (action)
         {
             case TrayClickAction.ToggleWindow: ToggleWindow(); break;
-            case TrayClickAction.TogglePause: _engine.TogglePaused(); UpdatePauseText(); break;
+            case TrayClickAction.TogglePause:
+                _engine.TogglePaused();
+                UpdateTrayPresentation();
+                break;
             case TrayClickAction.ToggleEnabled:
                 _store.Current.Enabled = !_store.Current.Enabled;
                 _store.NotifyChanged();
@@ -351,17 +303,12 @@ public sealed class TrayIconHost : IDisposable
         }
     }
 
-    private void UpdatePauseText()
-    {
-        _pauseItem.Text = _engine.Paused ? Loc.T("Продолжить") : Loc.T("Приостановить");
-    }
-
     private static void RunOnUi(Action action)
     {
         var dispatcher = Application.Current?.Dispatcher;
         if (dispatcher == null) return;
         if (dispatcher.CheckAccess()) action();
-        else dispatcher.Invoke(action);
+        else dispatcher.BeginInvoke(action);
     }
 
     private void ShowWindow()
@@ -497,99 +444,6 @@ public sealed class TrayIconHost : IDisposable
         }
     }
 
-    private static class DuckMenuColors
-    {
-        public static readonly Color Back = Color.FromArgb(0x12, 0x1C, 0x25);
-        public static readonly Color Hover = Color.FromArgb(0x33, 0x28, 0x17);
-        public static readonly Color Border = Color.FromArgb(0x35, 0x47, 0x54);
-        public static readonly Color Line = Color.FromArgb(0x27, 0x36, 0x42);
-        public static readonly Color Text = Color.FromArgb(0xF7, 0xF2, 0xE8);
-        public static readonly Color TextDim = Color.FromArgb(0x82, 0x91, 0x9E);
-        public static readonly Color Amber = Color.FromArgb(0xF0, 0xAD, 0x42);
-    }
-
-    /// <summary>Тёмное меню трея в палитре приложения: скруглённая янтарная подсветка, тонкие разделители.</summary>
-    private sealed class DuckMenuRenderer : ToolStripProfessionalRenderer
-    {
-        public DuckMenuRenderer() : base(new DuckColorTable()) { RoundedEdges = false; }
-
-        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
-        {
-            using var brush = new SolidBrush(DuckMenuColors.Back);
-            e.Graphics.FillRectangle(brush, e.AffectedBounds);
-        }
-
-        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
-        {
-            using var pen = new Pen(DuckMenuColors.Border);
-            e.Graphics.DrawRectangle(pen, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
-        }
-
-        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
-        {
-            var g = e.Graphics;
-            var rect = new Rectangle(3, 1, e.Item.Width - 6, e.Item.Height - 2);
-            using (var back = new SolidBrush(DuckMenuColors.Back))
-                g.FillRectangle(back, new Rectangle(System.Drawing.Point.Empty, e.Item.Size));
-            if (!e.Item.Selected && !(e.Item is ToolStripMenuItem { DropDown.Visible: true })) return;
-            if (!e.Item.Enabled) return;
-
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using var path = Rounded(rect, 6);
-            using var fill = new SolidBrush(DuckMenuColors.Hover);
-            using var pen = new Pen(Color.FromArgb(150, DuckMenuColors.Amber));
-            g.FillPath(fill, path);
-            g.DrawPath(pen, path);
-        }
-
-        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
-        {
-            if (e.Item is ToolStripMenuItem)
-                e.TextColor = !e.Item.Enabled ? DuckMenuColors.TextDim : e.Item.Selected ? DuckMenuColors.Amber : DuckMenuColors.Text;
-            base.OnRenderItemText(e);
-        }
-
-        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
-        {
-            using var back = new SolidBrush(DuckMenuColors.Back);
-            e.Graphics.FillRectangle(back, new Rectangle(System.Drawing.Point.Empty, e.Item.Size));
-            using var pen = new Pen(DuckMenuColors.Line);
-            var y = e.Item.Height / 2;
-            e.Graphics.DrawLine(pen, 10, y, e.Item.Width - 10, y);
-        }
-
-        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
-        {
-            e.ArrowColor = e.Item != null && e.Item.Selected ? DuckMenuColors.Amber : DuckMenuColors.TextDim;
-            base.OnRenderArrow(e);
-        }
-
-        private static GraphicsPath Rounded(Rectangle r, int radius)
-        {
-            var d = radius * 2;
-            var path = new GraphicsPath();
-            path.AddArc(r.X, r.Y, d, d, 180, 90);
-            path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-            path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-            path.CloseFigure();
-            return path;
-        }
-    }
-
-    private sealed class DuckColorTable : ProfessionalColorTable
-    {
-        public override Color ToolStripDropDownBackground => DuckMenuColors.Back;
-        public override Color MenuBorder => DuckMenuColors.Border;
-        public override Color MenuItemBorder => DuckMenuColors.Amber;
-        public override Color MenuItemSelected => DuckMenuColors.Hover;
-        public override Color ImageMarginGradientBegin => DuckMenuColors.Back;
-        public override Color ImageMarginGradientMiddle => DuckMenuColors.Back;
-        public override Color ImageMarginGradientEnd => DuckMenuColors.Back;
-        public override Color SeparatorDark => DuckMenuColors.Line;
-        public override Color SeparatorLight => DuckMenuColors.Line;
-    }
-
     public void Dispose()
     {
         if (_disposed) return;
@@ -597,8 +451,10 @@ public sealed class TrayIconHost : IDisposable
         try
         {
             _engine.SnapshotChanged -= OnSnapshot;
-            Loc.LanguageChanged -= RetranslateMenu;
+            _store.Changed -= OnSettingsChanged;
+            Loc.LanguageChanged -= OnLanguageChanged;
             if (App.Updates != null) App.Updates.AvailableChanged -= OnUpdateAvailableChanged;
+            CloseOpenMenu();
             _icon.Visible = false;
             _icon.Dispose();
             _idleIcon?.Dispose();

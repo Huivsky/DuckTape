@@ -13,6 +13,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using DuckTape.Audio;
 using DuckTape.Settings;
+using DuckTape.Tray;
 using DuckTape.Ui;
 
 namespace DuckTape.LayoutTest;
@@ -49,6 +50,7 @@ internal static class Program
         var baseHeight = window.Height;
         if (!CheckNoTapeScroll(window, root, "startup")) return 4;
         if (!CheckButtonTemplate()) return 4;
+        if (!CheckTrayMenu(lang)) return 4;
 
         // Профили: панель внизу добавляет окну ровно свою высоту, а без неё внизу «Ленты»
         // не остаётся пустого места; при включении и выключении окно пересчитывает размер.
@@ -1645,6 +1647,176 @@ internal static class Program
             ok = false;
         }
         if (ok) Console.WriteLine("FEEDBACK banner=under-header disabled-state=ok");
+        return ok;
+    }
+
+    /// <summary>Меню трея: состав, подписи, состояния и размеры не зависят от языка и не обрезаются.</summary>
+    private static bool CheckTrayMenu(string lang)
+    {
+        var ok = true;
+        var failures = new List<string>();
+        var settings = new AppSettings();
+        settings.ApplyProfile("Работа");
+        settings.ManualDuckSeconds = 30;
+        var paused = false;
+        var status = EngineStatus.Listening;
+        var forceDucked = false;
+        var hasUpdate = true;
+        TrayMenuModel Model() => TrayMenuModelFactory.Build(settings, paused, status, forceDucked, hasUpdate ? "0.7.3" : null);
+
+        var menu = new TrayMenuWindow(
+            Model,
+            () => { }, () => { }, _ => { }, () => { }, () => { }, () => { }, () => { },
+            dismissOnDeactivate: false);
+        var root = (FrameworkElement)menu.Content;
+        void Layout()
+        {
+            root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            root.Arrange(new Rect(root.DesiredSize));
+            root.UpdateLayout();
+        }
+        T Find<T>(string name) where T : FrameworkElement =>
+            (T)menu.FindName(name) ?? throw new InvalidOperationException(name);
+        void Expect(string name, string expected)
+        {
+            var actual = Find<TextBlock>(name).Text;
+            if (actual == expected) return;
+            ok = false;
+            failures.Add($"{name}=[{actual}] expected [{expected}]");
+        }
+        void ExpectBrush(string name, string resourceKey)
+        {
+            var actual = name == "StatusDot"
+                ? (Find<System.Windows.Shapes.Ellipse>(name).Fill as SolidColorBrush)?.Color
+                : (Find<TextBlock>(name).Foreground as SolidColorBrush)?.Color;
+            var expected = (Application.Current.FindResource(resourceKey) as SolidColorBrush)?.Color;
+            if (actual == expected) return;
+            ok = false;
+            failures.Add($"{name} color {actual} expected {resourceKey} {expected}");
+        }
+
+        Layout();
+        var profileLine = Loc.F("Профиль: {0}", Loc.T("Работа"));
+        Expect("PowerText", Loc.T("Выключить"));
+        Expect("ForceText", Loc.F("Приглушить сейчас ({0} с)", 30));
+        Expect("ProfileText", profileLine);
+        Expect("StatusLine", Loc.T("Слушает") + " · " + profileLine);
+        Expect("OpenText", Loc.T("Открыть DuckTape"));
+        Expect("SettingsText", Loc.T("Настройки"));
+        Expect("ExitText", Loc.T("Выход"));
+        Expect("UpdateText", Loc.F("Доступно обновление {0}", "0.7.3"));
+        ExpectBrush("StatusDot", "Good");
+        ExpectBrush("StatusLine", "Text");
+
+        var shell = Find<Border>("Shell");
+        var mainButtons = new[] { "PowerButton", "ForceButton", "ProfileButton", "OpenButton", "SettingsButton", "UpdateButton", "ExitButton" };
+        foreach (var name in mainButtons)
+        {
+            var button = Find<Control>(name);
+            if (button.Visibility != Visibility.Visible) continue;
+            if (button.ActualWidth < 200 || button.ActualHeight < 28)
+            {
+                ok = false;
+                failures.Add($"{name} {button.ActualWidth:F0}x{button.ActualHeight:F0} too small");
+                continue;
+            }
+            var origin = button.TransformToAncestor(shell).Transform(new Point(0, 0));
+            if (origin.X < -0.5 || origin.Y < -0.5 ||
+                origin.X + button.ActualWidth > shell.ActualWidth + 0.5 ||
+                origin.Y + button.ActualHeight > shell.ActualHeight + 0.5)
+            {
+                ok = false;
+                failures.Add($"{name} outside shell");
+            }
+        }
+        foreach (var name in new[] { "PowerText", "ForceText", "ProfileText", "OpenText", "SettingsText", "UpdateText", "ExitText", "StatusLine" })
+        {
+            var text = Find<TextBlock>(name);
+            if (text.ActualWidth <= 0 || text.ActualHeight <= 0)
+            {
+                ok = false;
+                failures.Add($"{name} not rendered {text.ActualWidth:F1}x{text.ActualHeight:F1}");
+            }
+        }
+        var heightWithUpdate = shell.ActualHeight;
+
+        forceDucked = true;
+        status = EngineStatus.Ducking;
+        menu.Refresh();
+        Layout();
+        Expect("ForceText", Loc.T("Вернуть громкость"));
+        if (!Find<TextBlock>("StatusLine").Text.StartsWith(Loc.T("Приглушает"), StringComparison.Ordinal))
+        {
+            ok = false;
+            failures.Add("ducking status missing");
+        }
+        ExpectBrush("StatusDot", "Amber");
+        ExpectBrush("StatusLine", "Amber");
+
+        forceDucked = false;
+        paused = true;
+        status = EngineStatus.Listening;
+        menu.Refresh();
+        Layout();
+        Expect("PowerText", Loc.T("Включить"));
+        if (!Find<TextBlock>("StatusLine").Text.StartsWith(Loc.T("Пауза"), StringComparison.Ordinal))
+        {
+            ok = false;
+            failures.Add("paused status missing");
+        }
+        ExpectBrush("StatusDot", "TextDim");
+        ExpectBrush("StatusLine", "TextSoft");
+
+        paused = false;
+        settings.Enabled = false;
+        menu.Refresh();
+        Layout();
+        Expect("PowerText", Loc.T("Включить"));
+        if (!Find<TextBlock>("StatusLine").Text.StartsWith(Loc.T("Выключен"), StringComparison.Ordinal))
+        {
+            ok = false;
+            failures.Add("off status missing");
+        }
+
+        settings.Enabled = true;
+        status = EngineStatus.DeviceMissing;
+        menu.Refresh();
+        Layout();
+        Expect("StatusLine", Loc.T("Нет устройства") + " · " + profileLine);
+        ExpectBrush("StatusDot", "Danger");
+        status = EngineStatus.SourceMissing;
+        menu.Refresh();
+        Layout();
+        Expect("StatusLine", Loc.T("Нет источника") + " · " + profileLine);
+
+        status = EngineStatus.Listening;
+        hasUpdate = false;
+        menu.Refresh();
+        Layout();
+        if (Find<Control>("UpdateButton").Visibility != Visibility.Collapsed)
+        {
+            ok = false;
+            failures.Add("update item should be collapsed");
+        }
+        if (shell.ActualHeight >= heightWithUpdate - 10)
+        {
+            ok = false;
+            failures.Add($"menu height without update {shell.ActualHeight:F0} vs {heightWithUpdate:F0}");
+        }
+        hasUpdate = true;
+        forceDucked = true;
+        status = EngineStatus.Ducking;
+        menu.Refresh();
+        Layout();
+        if (Find<Control>("UpdateButton").Visibility != Visibility.Visible)
+        {
+            ok = false;
+            failures.Add("update item should be visible");
+        }
+
+        Console.WriteLine(ok
+            ? $"TRAY MENU [{lang}] items=7 header=status+profile states=ok"
+            : $"TRAY MENU FAIL [{lang}]: " + string.Join("; ", failures));
         return ok;
     }
 

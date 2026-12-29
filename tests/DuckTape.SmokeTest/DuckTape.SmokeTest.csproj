@@ -20,6 +20,7 @@
     <Compile Include="..\..\src\DuckTape\Ui\Loc.cs" LinkBase="Ui" />
     <Compile Include="..\..\src\DuckTape\Ui\SliderMath.cs" LinkBase="Ui" />
     <Compile Include="..\..\src\DuckTape\Tray\GlobalHotkeys.cs" LinkBase="Tray" />
+    <Compile Include="..\..\src\DuckTape\Tray\TrayMenuModel.cs" LinkBase="Tray" />
     <Compile Include="..\..\src\DuckTape\Ui\AppIconLocator.cs" LinkBase="Ui" />
     <Compile Include="..\..\src\DuckTape\Ui\AppLogos.cs" LinkBase="Ui" />
     <Compile Include="..\..\src\DuckTape\Ui\AppLogos.g.cs" LinkBase="Ui" />

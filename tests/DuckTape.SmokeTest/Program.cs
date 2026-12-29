@@ -263,6 +263,7 @@ internal static class Program
         failures += RunInstallerLaunchArgsTests();
         failures += RunUpdateTests();
         failures += RunLocalizationCoverageTests();
+        failures += RunTrayMenuTests();
         return failures;
     }
 
@@ -897,7 +898,11 @@ internal static class Program
             var keys = new[] { "Лента", "Приложения", "Горячие клавиши", "Вернуть громкость", "Открыть лог",
                                "Пауза / продолжить", "Приглушить", "Открыть DuckTape", "Открыть / скрыть окно", "Выход",
                                "Приглушить сейчас", "Только микрофон", "Пауза", "на", "до отмены", "DuckTape вкл/выкл",
-                               "Сбросить ручные изменения", "Приглушить по кнопке на" };
+                               "Сбросить ручные изменения", "Приглушить по кнопке на",
+                               "Профиль: {0}", "Слушает", "Приглушает", "Нет источника", "Нет устройства",
+                               "Выключен", "Включить", "Выключить",
+                               "DuckTape: слушает", "DuckTape: приглушает", "DuckTape: пауза", "DuckTape: выключен",
+                               "DuckTape: нет источника", "DuckTape: нет устройства" };
             var missing = string.Join(", ", Loc.MissingTranslations(keys));
             failures += Check("39. Loc: ключевые строки переведены", missing.Length == 0,
                 missing.Length == 0 ? keys.Length + " строк" : "нет: " + missing);
@@ -1492,6 +1497,105 @@ internal static class Program
         failures += Check("92. Настройки обучения: шаг ограничен, копия не делит список подсказок",
             settings.OnboardingStep == 3 && settings.SeenHints.Count == 0 && clone.SeenHints.Count == 1,
             "шаг " + settings.OnboardingStep + " из " + OnboardingTour.Count);
+        return failures;
+    }
+
+    private static int RunTrayMenuTests()
+    {
+        var failures = 0;
+        var before = Loc.Language;
+        try
+        {
+            Loc.SetLanguage(Loc.Russian);
+            var s = new AppSettings();
+            s.ApplyProfile("Работа");
+            s.ManualDuckSeconds = 30;
+            var listening = TrayMenuModelFactory.Build(s, false, EngineStatus.Listening, false, null);
+            var forced = TrayMenuModelFactory.Build(s, false, EngineStatus.Ducking, true, "0.7.3");
+            s.DuckLevelPercent = Math.Clamp(s.DuckLevelPercent + 5, 1, 99);
+            var modified = TrayMenuModelFactory.Build(s, false, EngineStatus.Listening, false, null);
+            var paused = TrayMenuModelFactory.Build(s, true, EngineStatus.Listening, false, null);
+            var engineOff = TrayMenuModelFactory.Build(s, false, EngineStatus.Off, false, null);
+            var deviceMissing = TrayMenuModelFactory.Build(s, false, EngineStatus.DeviceMissing, false, null);
+            var sourceMissing = TrayMenuModelFactory.Build(s, false, EngineStatus.SourceMissing, false, null);
+            s.ManualDuckSeconds = 0;
+            var indefinite = TrayMenuModelFactory.Build(s, false, EngineStatus.Listening, false, null);
+            s.Enabled = false;
+            var disabled = TrayMenuModelFactory.Build(s, true, EngineStatus.Listening, true, null);
+            var active = modified.Profiles.FirstOrDefault(p => p.IsActive);
+            failures += Check("112. Меню трея: статус, питание, ручное приглушение, профили и обновление",
+                listening.StatusKind == TrayMenuStatusKind.Listening &&
+                listening.StatusText == "Слушает" &&
+                listening.PowerActionText == "Выключить" &&
+                listening.ForceDuckActionText == "Приглушить сейчас (30 с)" &&
+                listening.UpdateText == null && listening.ProfileName == "Работа" &&
+                forced.StatusKind == TrayMenuStatusKind.Ducking &&
+                forced.StatusText == "Приглушает" &&
+                forced.ForceDuckActionText == "Вернуть громкость" &&
+                forced.UpdateText == "Доступно обновление 0.7.3" &&
+                paused.StatusKind == TrayMenuStatusKind.Paused && paused.StatusText == "Пауза" &&
+                paused.PowerActionText == "Включить" &&
+                engineOff.StatusKind == TrayMenuStatusKind.Off && engineOff.StatusText == "Выключен" &&
+                disabled.StatusKind == TrayMenuStatusKind.Off && disabled.StatusText == "Выключен" &&
+                disabled.PowerActionText == "Включить" &&
+                deviceMissing.StatusKind == TrayMenuStatusKind.Error && deviceMissing.StatusText == "Нет устройства" &&
+                sourceMissing.StatusKind == TrayMenuStatusKind.Error && sourceMissing.StatusText == "Нет источника" &&
+                indefinite.ForceDuckActionText == "Приглушить сейчас" &&
+                active != null && active.IsActive && active.IsModified && active.ModifiedText == "изменён" &&
+                listening.Profiles.Count >= 3 && listening.Profiles.Count(p => p.IsActive) == 1,
+                $"{listening.StatusText}/{listening.PowerActionText}/{listening.ForceDuckActionText}; " +
+                $"{forced.ForceDuckActionText}; {paused.StatusText}/{paused.PowerActionText}; " +
+                $"{disabled.StatusText}/{disabled.PowerActionText}; профилей {listening.Profiles.Count}");
+
+            var enabled = new AppSettings();
+            var disabledSettings = new AppSettings { Enabled = false };
+            var tooltipRu = new[]
+            {
+                TrayMenuModelFactory.Tooltip(enabled, false, EngineStatus.Listening),
+                TrayMenuModelFactory.Tooltip(enabled, false, EngineStatus.Ducking),
+                TrayMenuModelFactory.Tooltip(enabled, true, EngineStatus.Ducking),
+                TrayMenuModelFactory.Tooltip(disabledSettings, false, EngineStatus.Listening),
+                TrayMenuModelFactory.Tooltip(disabledSettings, true, EngineStatus.Ducking),
+                TrayMenuModelFactory.Tooltip(enabled, false, EngineStatus.SourceMissing),
+                TrayMenuModelFactory.Tooltip(enabled, false, EngineStatus.DeviceMissing)
+            };
+            var tooltipRuOk = tooltipRu.SequenceEqual(new[]
+            {
+                "DuckTape: слушает", "DuckTape: приглушает", "DuckTape: пауза", "DuckTape: выключен",
+                "DuckTape: выключен", "DuckTape: нет источника", "DuckTape: нет устройства"
+            }) && tooltipRu.All(t => t.Length <= TrayMenuModelFactory.TooltipMaxLength);
+
+            Loc.SetLanguage(Loc.English);
+            var enListening = TrayMenuModelFactory.Build(enabled, false, EngineStatus.Listening, false, null);
+            var enPaused = TrayMenuModelFactory.Build(enabled, true, EngineStatus.Listening, true, "0.7.3");
+            var tooltipEn = new[]
+            {
+                TrayMenuModelFactory.Tooltip(enabled, false, EngineStatus.Listening),
+                TrayMenuModelFactory.Tooltip(enabled, false, EngineStatus.Ducking),
+                TrayMenuModelFactory.Tooltip(enabled, true, EngineStatus.Listening),
+                TrayMenuModelFactory.Tooltip(disabledSettings, false, EngineStatus.Listening),
+                TrayMenuModelFactory.Tooltip(enabled, false, EngineStatus.SourceMissing),
+                TrayMenuModelFactory.Tooltip(enabled, false, EngineStatus.DeviceMissing)
+            };
+            var tooltipEnOk = tooltipEn.SequenceEqual(new[]
+            {
+                "DuckTape: listening", "DuckTape: ducking", "DuckTape: paused", "DuckTape: off",
+                "DuckTape: source missing", "DuckTape: no output device"
+            }) && tooltipEn.All(t => t.Length <= TrayMenuModelFactory.TooltipMaxLength);
+            failures += Check("113. Трей: подсказка иконки отражает состояние и переводится",
+                tooltipRuOk && tooltipEnOk &&
+                enListening.StatusText == "Listening" && enListening.PowerActionText == "Turn off" &&
+                enListening.ForceDuckActionText == "Duck now" &&
+                enPaused.StatusText == "Pause" && enPaused.PowerActionText == "Turn on" &&
+                enPaused.ForceDuckActionText == "Restore volume" &&
+                enPaused.UpdateText == "Update 0.7.3 is available" &&
+                TrayMenuModelFactory.ManualDuckText(30) == "Duck now (30 s)",
+                string.Join(" | ", tooltipRu) + " / " + string.Join(" | ", tooltipEn));
+        }
+        finally
+        {
+            Loc.SetLanguage(before);
+        }
         return failures;
     }
 
