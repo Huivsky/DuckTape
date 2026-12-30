@@ -110,8 +110,16 @@ finally {
     $ecdsa.Dispose()
 }
 
+# Плоские поля нужны для обновления со старых версий (0.7.2 и 0.7.3): они читают
+# version/notes/setup напрямую и не знают про подписанный конверт. Новые версии
+# проверяют подпись payload и не доверяют этим полям.
 $envelope = [ordered]@{
     schema = 1
+    version = $payload.version
+    publishedAt = $payload.publishedAt
+    channel = $payload.channel
+    notes = $payload.notes
+    setup = $payload.setup
     payload = [Convert]::ToBase64String($payloadBytes)
     signature = [Convert]::ToBase64String($signature)
 }

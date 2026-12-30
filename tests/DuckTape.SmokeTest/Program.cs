@@ -1977,6 +1977,41 @@ internal static class Program
                 (unsignedError ?? "ok") + " / " + (wrongKeyError ?? "ok") + " / " +
                 (brokenSignatureError ?? "ok") + " / " + (pinnedError ?? "ok"));
 
+            var flatFields = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, System.Text.Json.JsonElement>>(payloadJson)!;
+            var hybridFields = new Dictionary<string, object?>();
+            foreach (var field in flatFields) hybridFields[field.Key] = field.Value;
+            var hybridPayloadBytes = Encoding.UTF8.GetBytes(payloadJson);
+            var hybridSignature = testKey.SignData(hybridPayloadBytes, HashAlgorithmName.SHA256,
+                DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+            hybridFields["payload"] = Convert.ToBase64String(hybridPayloadBytes);
+            hybridFields["signature"] = Convert.ToBase64String(hybridSignature);
+            var hybridJson = System.Text.Json.JsonSerializer.Serialize(hybridFields);
+            var hybridSignedOk = UpdateFeed.TryParse(hybridJson, testPublicKey, out var hybridManifest, out var hybridError) &&
+                                 hybridManifest?.Version == "0.6.0" &&
+                                 hybridManifest.Setup.Url == setupUrl &&
+                                 hybridManifest.Setup.Sha256 == payloadHash;
+            var legacyJsonOptions = new System.Text.Json.JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true,
+                AllowTrailingCommas = true,
+                ReadCommentHandling = System.Text.Json.JsonCommentHandling.Skip
+            };
+            var legacyManifest = System.Text.Json.JsonSerializer.Deserialize<UpdateManifest>(hybridJson, legacyJsonOptions);
+            var legacyVersion = (legacyManifest?.Version ?? "").Trim().TrimStart('v', 'V');
+            var legacyOk = legacyManifest != null &&
+                           legacyManifest.Schema == UpdateFeed.CurrentSchema &&
+                           legacyVersion == "0.6.0" &&
+                           legacyManifest.Channel == "Stable" &&
+                           legacyManifest.PublishedAt == new DateTimeOffset(2026, 12, 22, 10, 0, 0, TimeSpan.Zero) &&
+                           legacyManifest.Notes.Ru.Count == 3 &&
+                           legacyManifest.Notes.En.Count == 3 &&
+                           legacyManifest.Setup.Url == setupUrl &&
+                           legacyManifest.Setup.Size == payload.Length &&
+                           legacyManifest.Setup.Sha256 == payloadHash;
+            failures += Check("123. Гибридный update.json: подпись для новых версий и поля для 0.7.2 и 0.7.3",
+                hybridSignedOk && legacyOk,
+                (hybridError ?? "ok") + " / legacy=" + legacyOk);
+
             var now = new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero);
             var beta = new UpdateManifest
             {
