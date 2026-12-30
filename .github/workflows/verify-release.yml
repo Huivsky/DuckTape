@@ -162,7 +162,7 @@ jobs:
 
             Invoke-Setup $setup $installArgs
             $app = Get-Item -LiteralPath (Join-Path $installDir 'DuckTape.exe')
-            Assert-True ($app.VersionInfo.ProductVersion -like '0.7.0*') "updated DuckTape.exe version is $($app.VersionInfo.ProductVersion)"
+            Assert-True ($app.VersionInfo.ProductVersion -like "$version*") "updated DuckTape.exe version is $($app.VersionInfo.ProductVersion)"
             Assert-True (Test-Path -LiteralPath (Join-Path $installDir 'DuckTapeUninstall.exe')) 'uninstaller is installed'
             foreach ($file in @('LICENSE', 'THIRD-PARTY-NOTICES.md', 'DOTNET-LICENSE.txt', 'DOTNET-THIRD-PARTY-NOTICES.txt')) {
               Assert-True (Test-Path -LiteralPath (Join-Path $installDir $file)) "installed file $file is present"
