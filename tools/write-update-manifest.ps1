@@ -5,8 +5,9 @@
 .DESCRIPTION
     The manifest payload is signed with ECDSA P-256 (SHA-256, IEEE P1363 signature) using an
     offline update signing key. The app verifies it with the public key embedded in UpdateFeed.cs.
-    The private key comes from DUCKTAPE_UPDATE_SIGNING_KEY (PEM text or path to PEM) or from
-    -PrivateKeyPath. The default local key path is %USERPROFILE%\.ducktape\update-signing-key.pem.
+    The private key comes from DUCKTAPE_UPDATE_SIGNING_KEY (PEM text or path to PEM), the CI
+    UPDATE_SIGNING_KEY variable, or -PrivateKeyPath. The default local key path is
+    %USERPROFILE%\.ducktape\update-signing-key.pem.
 .PARAMETER SetupPath
     Path to the final DuckTape-Setup.exe. When SignPath is enabled this must be the signed file.
 .PARAMETER OutputPath
@@ -53,6 +54,9 @@ if ($notesRu.Count -eq 0 -or $notesEn.Count -eq 0) {
 
 $keyMaterial = [string]$env:DUCKTAPE_UPDATE_SIGNING_KEY
 if ([string]::IsNullOrWhiteSpace($keyMaterial)) {
+    $keyMaterial = [string]$env:UPDATE_SIGNING_KEY
+}
+if ([string]::IsNullOrWhiteSpace($keyMaterial)) {
     $keyPath = $PrivateKeyPath
     if ([string]::IsNullOrWhiteSpace($keyPath)) {
         $keyPath = Join-Path (Join-Path $HOME '.ducktape') 'update-signing-key.pem'
@@ -61,7 +65,7 @@ if ([string]::IsNullOrWhiteSpace($keyMaterial)) {
         $keyPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($keyPath)
     }
     if (-not (Test-Path -LiteralPath $keyPath -PathType Leaf)) {
-        throw "Update signing key is missing: $keyPath. Set DUCKTAPE_UPDATE_SIGNING_KEY or place the key there."
+        throw "Update signing key is missing: $keyPath. Set DUCKTAPE_UPDATE_SIGNING_KEY (or UPDATE_SIGNING_KEY in CI) or place the key there."
     }
     $keyMaterial = [System.IO.File]::ReadAllText($keyPath)
 }
