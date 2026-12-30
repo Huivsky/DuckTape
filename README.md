@@ -4,7 +4,7 @@
 
 <h1 align="center">Эта утка держит твою музыку потише</h1>
 
-<p align="center"><strong>Версия 0.7.4</strong> · Windows 10/11 x64 · GPL-3.0-or-later</p>
+<p align="center"><strong>Версия 0.7.5</strong> · Windows 10/11 x64 · GPL-3.0-or-later</p>
 
 <p align="center">
   <a href="https://github.com/Huivsky/DuckTape/releases/latest"><img src="https://img.shields.io/github/v/release/Huivsky/DuckTape?label=release&color=blue" alt="Последний релиз"></a>
@@ -80,7 +80,7 @@ WinGet: пакет `Hoovsky.DuckTape` отправлен на модерацию
 
 ## Обратная связь
 
-Версия `0.7.4`: основной сценарий работает, установщик и автообновление готовы. Ошибки и пожелания присылайте в [Issues](https://github.com/Huivsky/DuckTape/issues/new/choose), уязвимости приватно по [docs/SECURITY.md](docs/SECURITY.md).
+Версия `0.7.5`: основной сценарий работает, установщик и автообновление готовы. Ошибки и пожелания присылайте в [Issues](https://github.com/Huivsky/DuckTape/issues/new/choose), уязвимости приватно по [docs/SECURITY.md](docs/SECURITY.md).
 
 Если вы тестировали DuckTape, заполните короткую [Google Форму](https://docs.google.com/forms/d/e/1FAIpQLScDw4sP0ufDLYdqi-VLXOiS8ds2zU-w1ld52MbgaGNtlb-vpw/viewform): 9 вопросов, около минуты. Ссылка «Оставить отзыв» также есть в настройках и в окне «Что нового». Подробности и список вопросов в [docs/FEEDBACK.md](docs/FEEDBACK.md).
 

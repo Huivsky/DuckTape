@@ -95,7 +95,9 @@ public partial class App : Application
             var restore = Engine?.BeginSmoothRestore();
             if (restore != null && !restore.IsCompleted)
             {
-                var timeout = Task.Delay(1500);
+                // На медленном ПК или при проверке антивирусом возврату громкости нужно
+                // больше времени, но выход всё равно не должен ждать бесконечно.
+                var timeout = Task.Delay(4000);
                 await Task.WhenAny(restore, timeout);
             }
         }
@@ -229,6 +231,8 @@ public partial class App : Application
             _updates = new UpdateService(AppVersion, executable);
             // Найденное в прошлом запуске обновление не должно исчезать до следующей суточной проверки.
             _updates.RestoreAvailable(Store.Current.SkippedUpdateVersion);
+            // Установщики прошлых версий больше не нужны: оставляем только доступное обновление.
+            _updates.CleanupOldDownloads(_updates.Available?.Version);
         }
         catch (Exception ex) { Log.Warn("update.init", ex); }
 
@@ -407,6 +411,7 @@ public partial class App : Application
             {
                 Log.Warn("update.auto", download.Error ?? "unknown");
                 _autoInstallRetryVersion = manifest.Version;
+                _updates.CleanupOldDownloads(manifest.Version);
                 _tray?.ShowInfo(Loc.F("Доступно обновление DuckTape {0}.", manifest.Version));
                 return false;
             }
@@ -452,6 +457,8 @@ public partial class App : Application
         {
             var result = await _updates.CheckAsync(manual, Store.Current.SkippedUpdateVersion, cancellationToken);
             if (result.Status == UpdateCheckStatus.Error && result.Error == "canceled") return result;
+            if (result.Status != UpdateCheckStatus.Error)
+                _updates.CleanupOldDownloads(_updates.Available?.Version);
 
             // Время попытки фиксируем только после успешной проверки: ошибка сети не должна
             // блокировать следующую попытку на сутки.

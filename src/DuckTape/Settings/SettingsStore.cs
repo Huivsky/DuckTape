@@ -63,6 +63,15 @@ public sealed class SettingsStore
 
     public AppSettings Current { get; private set; } = new AppSettings();
 
+    // Неизменяемый снимок для фоновых потоков (звуковой движок, авто-профили):
+    // интерфейс меняет Current и его списки, а движок читает только копию.
+    private AppSettings _snapshot = new AppSettings();
+
+    public AppSettings Snapshot
+    {
+        get { lock (SaveGate) return _snapshot; }
+    }
+
     public event Action<AppSettings>? Changed;
 
     /// <summary>Последний Load восстановил повреждённый settings.json значениями по умолчанию.</summary>
@@ -196,6 +205,7 @@ public sealed class SettingsStore
                 Current = new AppSettings { SettingsVersion = AppSettings.CurrentVersion, Hotkeys = AppSettings.DefaultHotkeys() };
                 Log.Info("settings.defaults", "Первый запуск: стандартные горячие клавиши Ctrl+Alt+P и Ctrl+Alt+D");
             }
+            _snapshot = Current.Clone();
             _saveBlocked = false;
         }
         catch (Exception ex) when (futureVersion)
@@ -238,6 +248,7 @@ public sealed class SettingsStore
             SettingsVersion = AppSettings.CurrentVersion,
             Hotkeys = AppSettings.DefaultHotkeys()
         };
+        _snapshot = Current.Clone();
         _backupBeforeSave = false;
         _saveBlocked = false;
         Save();
@@ -252,6 +263,9 @@ public sealed class SettingsStore
             {
                 Directory.CreateDirectory(Folder);
                 Current.SettingsVersion = AppSettings.CurrentVersion;
+                // Снимок обновляется до записи на диск: даже если диск недоступен,
+                // звуковой движок увидит новые правила, а не старую копию.
+                _snapshot = Current.Clone();
                 var tmp = SettingsPath + ".tmp";
                 File.WriteAllText(tmp, JsonSerializer.Serialize(Current, JsonOpts));
                 if (_backupBeforeSave)
@@ -274,7 +288,7 @@ public sealed class SettingsStore
     public void NotifyChanged()
     {
         Save();
-        Changed?.Invoke(Current);
+        Changed?.Invoke(Snapshot);
     }
 
     /// <summary>Совместимый со старыми тестами и прежней версией формат: ключ process:pid → громкость.</summary>

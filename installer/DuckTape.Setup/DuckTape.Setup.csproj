@@ -10,7 +10,7 @@
     <RootNamespace>DuckTape.Setup</RootNamespace>
     <ApplicationIcon>..\..\src\DuckTape\Assets\DuckTape.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.7.4</Version>
+    <Version>0.7.5</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <Product>DuckTape</Product>

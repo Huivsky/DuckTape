@@ -134,6 +134,7 @@ internal static class Program
             store.Current.HoldMs = 300;
             store.Current.Targets.Clear();
             store.Current.Targets.Add(new TargetRule { Process = "powershell", Enabled = true });
+            store.NotifyChanged(); // обновляет неизменяемый снимок настроек для звукового движка
 
             EngineSnapshot? last = null;
             engine = new AudioDuckingEngine(store);
@@ -171,6 +172,7 @@ internal static class Program
             store2.Current.Enabled = false;
             store2.Current.Targets.Clear();
             store2.Current.Targets.Add(new TargetRule { Process = "powershell", Enabled = true });
+            store2.NotifyChanged();
             engine = new AudioDuckingEngine(store2);
             engine.Start();
             Thread.Sleep(1500);
@@ -194,6 +196,7 @@ internal static class Program
             store3.Current.HoldMs = 300;
             store3.Current.Targets.Clear();
             store3.Current.Targets.Add(new TargetRule { Process = "powershell", Enabled = true });
+            store3.NotifyChanged();
 
             engine = new AudioDuckingEngine(store3);
             engine.Start();
@@ -283,6 +286,42 @@ internal static class Program
             if (request.RequestUri != null && _routes.TryGetValue(request.RequestUri.AbsoluteUri, out var factory))
                 return Task.FromResult(factory());
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
+    }
+
+    private sealed class StallingStream : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            Thread.Sleep(Timeout.Infinite);
+            return 0;
+        }
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+            return 0;
+        }
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private sealed class StallingHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StreamContent(new StallingStream())
+            });
         }
     }
 
@@ -907,6 +946,27 @@ internal static class Program
         catch { }
         failures += Check("120. Пустой JSON настроек тоже восстанавливается без блокировки запуска",
             nullRecovered, "null settings");
+
+        store = Load("""{"SettingsVersion":10,"Targets":[{"Process":"Spotify","LevelPercent":20}]}""");
+        var beforeSnapshot = store.Snapshot;
+        store.Current.Targets[0].LevelPercent = 35;
+        store.Current.Targets.Add(new TargetRule { Process = "cs2" });
+        var snapshotIsolated = !ReferenceEquals(beforeSnapshot, store.Current) &&
+                               beforeSnapshot.Targets.Count == 1 &&
+                               beforeSnapshot.Targets[0].LevelPercent == 20;
+        AppSettings? notified = null;
+        Action<AppSettings> handler = s => notified = s;
+        store.Changed += handler;
+        store.NotifyChanged();
+        store.Changed -= handler;
+        var notifiedOk = notified != null && ReferenceEquals(notified, store.Snapshot) &&
+                         notified.Targets.Count == 2 && notified.Targets[0].LevelPercent == 35;
+        store.Current.Targets[0].LevelPercent = 50;
+        var notifiedStable = notified != null && notified.Targets[0].LevelPercent == 35 &&
+                             store.Snapshot.Targets[0].LevelPercent == 35;
+        failures += Check("126. Снимок настроек изолирован от правок интерфейса и обновляется при сохранении",
+            snapshotIsolated && notifiedOk && notifiedStable,
+            "isolated=" + snapshotIsolated + ", notified=" + notifiedOk + ", stable=" + notifiedStable);
         File.Delete(path);
         return failures;
     }
@@ -1808,6 +1868,26 @@ internal static class Program
             exact == 1 && samePid == 0 && otherProcessPid == 3 && missing == -1,
             exact + " / " + samePid + " / " + otherProcessPid + " / " + missing);
 
+        var ambiguousSessions = new[]
+        {
+            new AudioDuckingEngine.SessionMatchCandidate("Spotify:100", "Spotify", 100),
+            new AudioDuckingEngine.SessionMatchCandidate("Spotify:100#2", "Spotify", 100)
+        };
+        var anotherPidSessions = new[]
+        {
+            new AudioDuckingEngine.SessionMatchCandidate("Spotify:100", "Spotify", 100),
+            new AudioDuckingEngine.SessionMatchCandidate("Spotify:200", "Spotify", 200)
+        };
+        var ambiguousSamePid = AudioDuckingEngine.FindOrphanMatch(
+            new RestoreVolumeEntry { Key = "legacy:spotify:100", Process = "Spotify", Pid = 100 },
+            ambiguousSessions, new HashSet<int>());
+        var ambiguousProcess = AudioDuckingEngine.FindOrphanMatch(
+            new RestoreVolumeEntry { Key = "legacy:spotify:999", Process = "Spotify", Pid = 999 },
+            anotherPidSessions, new HashSet<int>());
+        failures += Check("127. При нескольких сессиях одного процесса без стабильного ключа громкость не угадывается",
+            ambiguousSamePid == -1 && ambiguousProcess == -1,
+            ambiguousSamePid + " / " + ambiguousProcess);
+
         SettingsStore.ClearRestorePoint();
         SettingsStore.WriteRestorePoint(new[]
         {
@@ -2145,6 +2225,46 @@ internal static class Program
                 failures += Check("115. Загрузка отклоняет установщик не из релиза этого репозитория",
                     !urlResult.Ok && urlResult.Error == "setup-url" && !File.Exists(urlService.SetupPath(evilManifest)),
                     urlResult.Error ?? "ok");
+
+                var timeoutRoot = Path.Combine(temp, "timeout-parent", "updates");
+                using var stalling = new UpdateService("0.5.0", exe, manifestUrl, timeoutRoot, new StallingHandler(),
+                    testPublicKey, TimeSpan.FromMilliseconds(150), TimeSpan.FromMilliseconds(150), TimeSpan.FromSeconds(3));
+                var started = Environment.TickCount64;
+                var manifestTimeout = stalling.CheckAsync(manual: true, "", CancellationToken.None).GetAwaiter().GetResult();
+                var downloadTimeout = stalling.DownloadAsync(manifest, null, CancellationToken.None).GetAwaiter().GetResult();
+                var timeoutPath = stalling.SetupPath(manifest);
+                var elapsed = Environment.TickCount64 - started;
+                failures += Check("124. Зависшее чтение манифеста и установщика прерывается по таймауту",
+                    manifestTimeout.Status == UpdateCheckStatus.Error && manifestTimeout.Error == "timeout" &&
+                    !downloadTimeout.Ok && downloadTimeout.Error == "timeout" &&
+                    !File.Exists(timeoutPath) && !File.Exists(timeoutPath + ".part") && elapsed < 2500,
+                    (manifestTimeout.Error ?? manifestTimeout.Status.ToString()) + " / " +
+                    (downloadTimeout.Error ?? "ok") + " / " + elapsed + " мс");
+
+                var cleanupRoot = Path.Combine(temp, "cleanup-updates");
+                Directory.CreateDirectory(Path.Combine(cleanupRoot, "0.7.0"));
+                Directory.CreateDirectory(Path.Combine(cleanupRoot, "0.7.1"));
+                Directory.CreateDirectory(Path.Combine(cleanupRoot, "0.7.4"));
+                Directory.CreateDirectory(Path.Combine(cleanupRoot, "keep-me"));
+                File.WriteAllText(Path.Combine(cleanupRoot, "0.7.0", UpdateFeed.SetupFileName), "old");
+                File.WriteAllText(Path.Combine(cleanupRoot, "0.7.0", UpdateFeed.SetupFileName + ".part"), "old");
+                File.WriteAllText(Path.Combine(cleanupRoot, "0.7.1", UpdateFeed.SetupFileName), "old");
+                File.WriteAllText(Path.Combine(cleanupRoot, "0.7.4", UpdateFeed.SetupFileName), "current");
+                File.WriteAllText(Path.Combine(cleanupRoot, "0.7.4", UpdateFeed.SetupFileName + ".part"), "active");
+                File.WriteAllText(Path.Combine(cleanupRoot, "keep-me", "note.txt"), "keep");
+                using var cleanupService = new UpdateService("0.5.0", exe, manifestUrl, cleanupRoot);
+                var removed = cleanupService.CleanupOldDownloads("0.7.4");
+                var keptCurrent = File.Exists(Path.Combine(cleanupRoot, "0.7.4", UpdateFeed.SetupFileName)) &&
+                                  File.Exists(Path.Combine(cleanupRoot, "0.7.4", UpdateFeed.SetupFileName + ".part"));
+                var removedOld = !Directory.Exists(Path.Combine(cleanupRoot, "0.7.0")) &&
+                                 !Directory.Exists(Path.Combine(cleanupRoot, "0.7.1")) &&
+                                 File.Exists(Path.Combine(cleanupRoot, "keep-me", "note.txt"));
+                var removedCurrent = cleanupService.CleanupOldDownloads(null);
+                var allGone = removedOld && !Directory.Exists(Path.Combine(cleanupRoot, "0.7.4")) &&
+                               File.Exists(Path.Combine(cleanupRoot, "keep-me", "note.txt"));
+                failures += Check("125. Старые установщики удаляются, актуальная версия и посторонние папки сохраняются",
+                    removed == 2 && keptCurrent && removedOld && removedCurrent == 1 && allGone,
+                    "удалено=" + removed + "/" + removedCurrent + ", текущая=" + keptCurrent + ", старые=" + removedOld);
             }
 
             var portableDir = Path.Combine(temp, "portable");

@@ -77,17 +77,21 @@ public partial class App : Application
         _ = Task.Run(async () =>
         {
             var exitCode = 0;
+            var target = Arguments.InstallDir ?? InstallerEngine.DefaultInstallDir;
+            var wasRunning = false;
+            var relaunch = false;
+            string? previousVersion = null;
+            Exception? failure = null;
             try
             {
-                var target = Arguments.InstallDir ?? InstallerEngine.DefaultInstallDir;
-                var wasRunning = InstallerEngine.IsAnyRunning();
+                wasRunning = InstallerEngine.IsAnyRunning();
                 // Старая версия нужна приложению для «Что нового»; после регистрации реестр уже хранит новую.
                 var installedDir = InstallerEngine.GetInstalledDir();
                 var isUpdate = installedDir != null && InstallerEngine.IsSamePath(installedDir, System.IO.Path.GetFullPath(target));
-                var previousVersion = Arguments.PreviousVersion ?? (isUpdate ? InstallerEngine.GetInstalledVersion() : null);
+                previousVersion = Arguments.PreviousVersion ?? (isUpdate ? InstallerEngine.GetInstalledVersion() : null);
                 // Автообновление запускает установщик уже после выхода приложения. /relaunch гарантирует
                 // возврат DuckTape даже если к моменту старта установщика процесс успел закрыться.
-                var relaunch = wasRunning || Arguments.Relaunch;
+                relaunch = wasRunning || Arguments.Relaunch;
                 var options = new InstallOptions
                 {
                     InstallDir = target,
@@ -117,6 +121,7 @@ public partial class App : Application
                     {
                         SetupLog.Write("silent launch failed: " + ex);
                         exitCode = 3;
+                        failure = ex;
                     }
                 }
             }
@@ -124,9 +129,52 @@ public partial class App : Application
             {
                 SetupLog.Write("silent failed: " + ex);
                 exitCode = 1;
+                failure = ex;
+            }
+
+            if (exitCode != 0)
+            {
+                // Тихий установщик запускается без окна. При ошибке обновления пользователь
+                // не должен остаться без запущенного DuckTape и без объяснения, что случилось.
+                if (relaunch && !Arguments.NoLaunch)
+                    TryRelaunchOldCopy(target, previousVersion);
+                if (relaunch || Arguments.AutoUpdate)
+                    await ShowSilentFailureAsync(failure).ConfigureAwait(false);
             }
             await Dispatcher.InvokeAsync(() => Shutdown(exitCode));
         });
+    }
+
+    private void TryRelaunchOldCopy(string target, string? previousVersion)
+    {
+        try
+        {
+            if (InstallerEngine.IsAnyRunning()) return;
+            var dir = InstallerEngine.GetInstalledDir() ?? target;
+            if (!System.IO.File.Exists(System.IO.Path.Combine(dir, InstallerEngine.AppExe))) return;
+            InstallerEngine.LaunchInstalled(dir, trayMode: true, Arguments.Language, previousVersion, autoUpdate: false);
+            SetupLog.Write("relaunched existing copy after failure: " + dir);
+        }
+        catch (Exception ex)
+        {
+            SetupLog.Write("relaunch after failure failed: " + ex);
+        }
+    }
+
+    private async Task ShowSilentFailureAsync(Exception? failure)
+    {
+        var message = Loc.T("Не удалось установить DuckTape");
+        if (failure != null && !string.IsNullOrWhiteSpace(failure.Message))
+            message += Environment.NewLine + failure.Message;
+        try
+        {
+            await Dispatcher.InvokeAsync(() =>
+                MessageBox.Show(message, "DuckTape Setup", MessageBoxButton.OK, MessageBoxImage.Error));
+        }
+        catch (Exception ex)
+        {
+            SetupLog.Write("silent failure dialog failed: " + ex);
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)

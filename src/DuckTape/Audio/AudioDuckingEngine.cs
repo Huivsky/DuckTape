@@ -31,7 +31,14 @@ namespace DuckTape.Audio;
 public sealed class AudioDuckingEngine : IDisposable
 {
     private readonly SettingsStore _settingsStore;
+    // _gate защищает состояние движка и COM-вызовы на аудиопотоке. Интерфейс его никогда
+    // не берёт: быстрые команды и настройки кладутся в _stateGate и применяются в тике.
     private readonly object _gate = new object();
+    private readonly object _stateGate = new object();
+    private AppSettings? _pendingSettings;
+    private bool _restoreNowRequested;
+    private bool _clearOverridesRequested;
+    private bool _smoothRestoreRequested;
     // Ключ сессии: стабильный идентификатор аудиосессии Windows (fallback process:pid#n),
     // а не только имя процесса и PID, которые могут совпасть у разных сессий.
     private readonly Dictionary<string, RestoreVolumeEntry> _originalVolumes = new Dictionary<string, RestoreVolumeEntry>(StringComparer.OrdinalIgnoreCase);
@@ -55,8 +62,8 @@ public sealed class AudioDuckingEngine : IDisposable
     private readonly EchoGuard _echoHintGuard = new EchoGuard();
     private bool _echoSuspected;
     private DateTime _forceDuckUntil = DateTime.MinValue;
-    private bool _disposed;
-    private bool _paused;
+    private volatile bool _disposed;
+    private volatile bool _paused;
     private bool _isDucked;
     private bool _duckHadStrongVoice;
     private double _duckAmount;
@@ -105,15 +112,13 @@ public sealed class AudioDuckingEngine : IDisposable
     public AudioDuckingEngine(SettingsStore settingsStore)
     {
         _settingsStore = settingsStore;
-        _outputDeviceSetting = settingsStore.Current.OutputDeviceId ?? "";
-        _microphoneDeviceSetting = settingsStore.Current.MicrophoneDeviceId ?? "";
+        var initial = settingsStore.Snapshot;
+        _outputDeviceSetting = initial.OutputDeviceId ?? "";
+        _microphoneDeviceSetting = initial.MicrophoneDeviceId ?? "";
         _settingsStore.Changed += OnSettingsChanged;
     }
 
-    public bool Paused
-    {
-        get { lock (_gate) return _paused; }
-    }
+    public bool Paused => _paused;
 
     public void Start()
     {
@@ -129,16 +134,25 @@ public sealed class AudioDuckingEngine : IDisposable
 
     public void SetPaused(bool paused)
     {
-        lock (_gate)
+        lock (_stateGate)
         {
             _pauseTimer?.Dispose();
             _pauseTimer = null;
-            if (_paused == paused) return;
             _paused = paused;
         }
     }
 
-    public void TogglePaused() => SetPaused(!Paused);
+    public void TogglePaused()
+    {
+        lock (_stateGate) SetPausedLocked(!_paused);
+    }
+
+    private void SetPausedLocked(bool paused)
+    {
+        _pauseTimer?.Dispose();
+        _pauseTimer = null;
+        _paused = paused;
+    }
 
     /// <summary>Пауза на заданное время: по его истечении приглушение включается само.</summary>
     public void PauseFor(TimeSpan duration)
@@ -149,7 +163,7 @@ public sealed class AudioDuckingEngine : IDisposable
             return;
         }
 
-        lock (_gate)
+        lock (_stateGate)
         {
             _pauseTimer?.Dispose();
             _paused = true;
@@ -162,7 +176,7 @@ public sealed class AudioDuckingEngine : IDisposable
 
     public void ForceDuck(TimeSpan duration)
     {
-        lock (_gate)
+        lock (_stateGate)
         {
             if (duration <= TimeSpan.Zero)
             {
@@ -176,7 +190,7 @@ public sealed class AudioDuckingEngine : IDisposable
     /// <summary>Принудительное приглушение без таймера: держится, пока пользователь не вернёт громкость.</summary>
     public void ForceDuckIndefinitely()
     {
-        lock (_gate)
+        lock (_stateGate)
         {
             _forceDuckUntil = DateTime.MaxValue;
         }
@@ -184,17 +198,16 @@ public sealed class AudioDuckingEngine : IDisposable
 
     public bool ForceDucked
     {
-        get { lock (_gate) return DateTime.UtcNow <= _forceDuckUntil; }
+        get
+        {
+            lock (_stateGate) return DateTime.UtcNow <= _forceDuckUntil;
+        }
     }
 
     /// <summary>Снять ручные пометки: DuckTape снова начнёт управлять громкостью этих сессий.</summary>
     public void ClearUserOverrides()
     {
-        lock (_gate)
-        {
-            ClearUserOverridesLocked();
-            _lastSnapshotSentAt = DateTime.MinValue;
-        }
+        lock (_stateGate) _clearOverridesRequested = true;
     }
 
     /// <summary>
@@ -203,18 +216,11 @@ public sealed class AudioDuckingEngine : IDisposable
     /// </summary>
     public Task BeginSmoothRestore()
     {
-        lock (_gate)
+        lock (_stateGate)
         {
             if (_disposed) return Task.CompletedTask;
             _forceDuckUntil = DateTime.MinValue;
-            _smoothRestore = true;
-            if (_duckAmount <= 0.001 && _originalVolumes.Count == 0 && !AnyLimitAppliedLocked())
-            {
-                _smoothRestore = false;
-                _lastRestoreSignature = "";
-                UpdateRestorePointLocked();
-                return Task.CompletedTask;
-            }
+            _smoothRestoreRequested = true;
             _smoothRestoreDone ??= new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             return _smoothRestoreDone.Task;
         }
@@ -235,14 +241,87 @@ public sealed class AudioDuckingEngine : IDisposable
         _lastRestoreSignature = "";
         UpdateRestorePointLocked();
         Log.Info("audio.smooth-exit", "громкость плавно возвращена перед выходом");
-        var done = _smoothRestoreDone;
-        _smoothRestoreDone = null;
+        TaskCompletionSource<bool>? done;
+        lock (_stateGate)
+        {
+            done = _smoothRestoreDone;
+            _smoothRestoreDone = null;
+        }
         done?.TrySetResult(true);
     }
 
     public void RestoreNow()
     {
-        lock (_gate)
+        lock (_stateGate)
+        {
+            _forceDuckUntil = DateTime.MinValue;
+            _restoreNowRequested = true;
+        }
+    }
+
+    private void OnSettingsChanged(AppSettings settings)
+    {
+        // Обработчик вызывается из интерфейса: только складываем снимок, а COM-работу
+        // и пересчёт ролей выполняет аудиотик, чтобы окно не ждало драйвер.
+        lock (_stateGate) _pendingSettings = settings;
+    }
+
+    private void ApplySettingsChangeLocked(AppSettings settings)
+    {
+        ResetSignalGateLocked();
+        // Подсказка о самоприглушении считается заново после любой смены правил.
+        _echoHintGuard.Reset();
+        // Фильтр включён и реально работает, поэтому прошлое подозрение больше не показываем.
+        if (settings.EchoGuardEnabled && settings.EchoLeakPercent > 0)
+            _echoSuspected = false;
+        // Роли кэшируются, поэтому при смене источника или целей пересчитываем их сразу.
+        foreach (var s in _sessions) AssignRole(s, settings);
+        // Пользователь поменял правила: прошлые «ручные» пометки больше ничего не значат.
+        ClearUserOverridesLocked();
+        _lastSnapshotSentAt = DateTime.MinValue;
+
+        // Предел громкости не возвращаем здесь мгновенно: его изменение (в том числе
+        // при смене профиля) движок плавно доводит в такте, чтобы звук не скакал.
+
+        // Сменилось устройство вывода: сначала вернуть громкость сессиям старого устройства,
+        // потом переспросить устройство на ближайшем обновлении списка сессий.
+        if (!string.Equals(_outputDeviceSetting, settings.OutputDeviceId ?? "", StringComparison.OrdinalIgnoreCase))
+        {
+            _outputDeviceSetting = settings.OutputDeviceId ?? "";
+            ReleaseVolumeLimitsLocked(keepDuckedForRestore: true);
+            ApplyOriginalVolumesLocked();
+            PreserveMissingOriginalsAsOrphansLocked();
+            _originalVolumes.Clear();
+            _lastRestoreSignature = "";
+            UpdateRestorePointLocked();
+            _duckAmount = 0;
+            _isDucked = false;
+            _deviceResolvedAt = DateTime.MinValue;
+        }
+        if (!string.Equals(_microphoneDeviceSetting, settings.MicrophoneDeviceId ?? "", StringComparison.OrdinalIgnoreCase))
+        {
+            _microphoneDeviceSetting = settings.MicrophoneDeviceId ?? "";
+            _captureDevice = null;
+        }
+    }
+
+    private void ApplyPendingCommandsLocked()
+    {
+        AppSettings? pendingSettings;
+        bool restoreNow, clearOverrides, smoothRestore;
+        lock (_stateGate)
+        {
+            pendingSettings = _pendingSettings;
+            _pendingSettings = null;
+            restoreNow = _restoreNowRequested;
+            _restoreNowRequested = false;
+            clearOverrides = _clearOverridesRequested;
+            _clearOverridesRequested = false;
+            smoothRestore = _smoothRestoreRequested;
+            _smoothRestoreRequested = false;
+        }
+        if (pendingSettings != null) ApplySettingsChangeLocked(pendingSettings);
+        if (restoreNow)
         {
             ApplyOriginalVolumesLocked();
             PreserveMissingOriginalsAsOrphansLocked();
@@ -253,49 +332,28 @@ public sealed class AudioDuckingEngine : IDisposable
             _duckAmount = 0;
             _conversationPeakActivity = 0;
             _isDucked = false;
-            _forceDuckUntil = DateTime.MinValue;
             ResetSignalGateLocked();
         }
-    }
-
-    private void OnSettingsChanged(AppSettings settings)
-    {
-        lock (_gate)
+        if (clearOverrides)
         {
-            ResetSignalGateLocked();
-            // Подсказка о самоприглушении считается заново после любой смены правил.
-            _echoHintGuard.Reset();
-            // Фильтр включён и реально работает, поэтому прошлое подозрение больше не показываем.
-            if (settings.EchoGuardEnabled && settings.EchoLeakPercent > 0)
-                _echoSuspected = false;
-            // Роли кэшируются, поэтому при смене источника или целей пересчитываем их сразу.
-            foreach (var s in _sessions) AssignRole(s, settings);
-            // Пользователь поменял правила: прошлые «ручные» пометки больше ничего не значат.
             ClearUserOverridesLocked();
             _lastSnapshotSentAt = DateTime.MinValue;
-
-            // Предел громкости не возвращаем здесь мгновенно: его изменение (в том числе
-            // при смене профиля) движок плавно доводит в такте, чтобы звук не скакал.
-
-            // Сменилось устройство вывода: сначала вернуть громкость сессиям старого устройства,
-            // потом переспросить устройство на ближайшем обновлении списка сессий.
-            if (!string.Equals(_outputDeviceSetting, settings.OutputDeviceId ?? "", StringComparison.OrdinalIgnoreCase))
+        }
+        if (smoothRestore)
+        {
+            _smoothRestore = true;
+            if (_duckAmount <= 0.001 && _originalVolumes.Count == 0 && !AnyLimitAppliedLocked())
             {
-                _outputDeviceSetting = settings.OutputDeviceId ?? "";
-                ReleaseVolumeLimitsLocked(keepDuckedForRestore: true);
-                ApplyOriginalVolumesLocked();
-                PreserveMissingOriginalsAsOrphansLocked();
-                _originalVolumes.Clear();
+                _smoothRestore = false;
                 _lastRestoreSignature = "";
                 UpdateRestorePointLocked();
-                _duckAmount = 0;
-                _isDucked = false;
-                _deviceResolvedAt = DateTime.MinValue;
-            }
-            if (!string.Equals(_microphoneDeviceSetting, settings.MicrophoneDeviceId ?? "", StringComparison.OrdinalIgnoreCase))
-            {
-                _microphoneDeviceSetting = settings.MicrophoneDeviceId ?? "";
-                _captureDevice = null;
+                TaskCompletionSource<bool>? done;
+                lock (_stateGate)
+                {
+                    done = _smoothRestoreDone;
+                    _smoothRestoreDone = null;
+                }
+                done?.TrySetResult(true);
             }
         }
     }
@@ -310,6 +368,7 @@ public sealed class AudioDuckingEngine : IDisposable
 
     private void SessionRefresh()
     {
+        if (_disposed) return;
         MMDevice? device;
         SessionCollection? sc;
         try
@@ -352,7 +411,7 @@ public sealed class AudioDuckingEngine : IDisposable
             Log.Info("audio.device", "устройство вывода снова доступно");
         }
 
-        var settings = _settingsStore.Current;
+        var settings = _settingsStore.Snapshot;
         var fresh = new List<CachedSession>(sc.Count);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -445,11 +504,13 @@ public sealed class AudioDuckingEngine : IDisposable
         {
             if (_disposed) return;
 
+            ApplyPendingCommandsLocked();
+
             var now = DateTime.UtcNow;
             var dtMs = Math.Max(1, (now - _lastTick).TotalMilliseconds);
             _lastTick = now;
 
-            var settings = _settingsStore.Current;
+            var settings = _settingsStore.Snapshot;
 
             if (_sessions.Count == 0 && (now - _sessionsRefreshedAt).TotalSeconds > 1)
             {
@@ -528,7 +589,8 @@ public sealed class AudioDuckingEngine : IDisposable
                     }
                 }
 
-                var forced = now <= _forceDuckUntil;
+                bool forced;
+                lock (_stateGate) forced = now <= _forceDuckUntil;
                 // Микрофон вместе с источниками: ворота открывает либо голос из приложений,
                 // либо собственный голос. Эхо-фильтр и зеркало считаются только по приложениям,
                 // чтобы микрофон никогда не принимался за эхо музыки.
@@ -1043,7 +1105,11 @@ public sealed class AudioDuckingEngine : IDisposable
 
         var ordered = point.Values.OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase).ToList();
         var signature = string.Join("|", ordered.Select(e => e.Key + "=" + e.Volume.ToString("R", CultureInfo.InvariantCulture)));
-        if (string.Equals(signature, _lastRestoreSignature, StringComparison.Ordinal)) return;
+        if (string.Equals(signature, _lastRestoreSignature, StringComparison.Ordinal))
+        {
+            // Пустая подпись после ручного сброса не должна оставлять старый файл на диске.
+            if (ordered.Count > 0 || !System.IO.File.Exists(SettingsStore.RestorePath)) return;
+        }
         _lastRestoreSignature = signature;
         if (ordered.Count > 0) SettingsStore.WriteRestorePoint(ordered);
         else SettingsStore.ClearRestorePoint();
@@ -1081,18 +1147,31 @@ public sealed class AudioDuckingEngine : IDisposable
         }
         if (string.IsNullOrWhiteSpace(entry.Process)) return -1;
         var wanted = Norm(entry.Process);
+        // Если у процесса несколько сессий, а стабильного ключа нет, нельзя угадывать
+        // наугад: иначе сохранённая громкость одной сессии вернётся другой. Такую запись
+        // оставляем до момента, когда подходящая сессия станет единственной.
+        var pidMatch = -1;
+        var pidMatches = 0;
         for (var i = 0; i < sessions.Count; i++)
         {
             if (alreadyMatched.Contains(i)) continue;
             if (!string.Equals(Norm(sessions[i].ProcessName), wanted, StringComparison.OrdinalIgnoreCase)) continue;
-            if (sessions[i].Pid == entry.Pid) return i;
+            if (sessions[i].Pid != entry.Pid) continue;
+            pidMatch = i;
+            pidMatches++;
         }
+        if (pidMatches == 1) return pidMatch;
+        if (pidMatches > 1) return -1;
+        var processMatch = -1;
+        var processMatches = 0;
         for (var i = 0; i < sessions.Count; i++)
         {
             if (alreadyMatched.Contains(i)) continue;
-            if (string.Equals(Norm(sessions[i].ProcessName), wanted, StringComparison.OrdinalIgnoreCase)) return i;
+            if (!string.Equals(Norm(sessions[i].ProcessName), wanted, StringComparison.OrdinalIgnoreCase)) continue;
+            processMatch = i;
+            processMatches++;
         }
-        return -1;
+        return processMatches == 1 ? processMatch : -1;
     }
 
     private static string MakeSessionBaseKey(string processName, uint pid)
@@ -1336,7 +1415,7 @@ public sealed class AudioDuckingEngine : IDisposable
             return _captureDevice;
 
         _enumerator ??= new MMDeviceEnumerator();
-        _captureDevice = TryGetDeviceById(_settingsStore.Current.MicrophoneDeviceId, DataFlow.Capture)
+        _captureDevice = TryGetDeviceById(_settingsStore.Snapshot.MicrophoneDeviceId, DataFlow.Capture)
                          ?? _enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications);
         _captureDeviceResolvedAt = now;
         return _captureDevice;
@@ -1350,7 +1429,7 @@ public sealed class AudioDuckingEngine : IDisposable
 
         _enumerator ??= new MMDeviceEnumerator();
         // Выбранное устройство, если оно сейчас подключено; иначе используется устройство Windows по умолчанию.
-        var device = TryGetDeviceById(_settingsStore.Current.OutputDeviceId, DataFlow.Render)
+        var device = TryGetDeviceById(_settingsStore.Snapshot.OutputDeviceId, DataFlow.Render)
                      ?? _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
         if (_cachedDevice != null && !string.Equals(SafeDeviceId(device), SafeDeviceId(_cachedDevice), StringComparison.OrdinalIgnoreCase))
             _knownSessions.Clear(); // сменилось устройство, старые сессии недействительны
@@ -1402,7 +1481,13 @@ public sealed class AudioDuckingEngine : IDisposable
 
     private static string SafeInstanceId(AudioSessionControl session)
     {
-        try { return session.GetSessionInstanceIdentifier ?? ""; } catch { return ""; }
+        try
+        {
+            var instance = session.GetSessionInstanceIdentifier;
+            if (!string.IsNullOrWhiteSpace(instance)) return instance;
+        }
+        catch { }
+        try { return session.GetSessionIdentifier ?? ""; } catch { return ""; }
     }
 
     private static uint GetPid(AudioSessionControl session)
@@ -1504,17 +1589,31 @@ public sealed class AudioDuckingEngine : IDisposable
 
     public void Dispose()
     {
-        lock (_gate)
+        lock (_stateGate)
         {
             if (_disposed) return;
             _disposed = true;
-            _smoothRestore = false;
+            _smoothRestoreRequested = false;
+            _pauseTimer?.Dispose();
+            _pauseTimer = null;
             var smoothDone = _smoothRestoreDone;
             _smoothRestoreDone = null;
             smoothDone?.TrySetResult(false);
-            _peakTimer?.Dispose(); _peakTimer = null;
-            _sessionTimer?.Dispose(); _sessionTimer = null;
-            _pauseTimer?.Dispose(); _pauseTimer = null;
+        }
+        _peakTimer?.Dispose();
+        _sessionTimer?.Dispose();
+
+        // Выход не должен зависать навсегда, если драйвер звука не отвечает: ждём
+        // освобождения аудиоблокировки ограниченное время и тогда просто выходим.
+        var entered = false;
+        try { entered = Monitor.TryEnter(_gate, 2000); }
+        catch { entered = false; }
+        if (!entered) return;
+        try
+        {
+            _smoothRestore = false;
+            _peakTimer = null;
+            _sessionTimer = null;
             ReleaseVolumeLimitsLocked(keepDuckedForRestore: true);
             ApplyOriginalVolumesLocked();
             PreserveMissingOriginalsAsOrphansLocked();
@@ -1527,6 +1626,10 @@ public sealed class AudioDuckingEngine : IDisposable
             _device = null;
             _enumerator?.Dispose();
             _enumerator = null;
+        }
+        finally
+        {
+            Monitor.Exit(_gate);
         }
     }
 

@@ -23,6 +23,7 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
+using DuckTape.Diagnostics;
 
 namespace DuckTape.Ui;
 
@@ -48,10 +49,17 @@ public sealed class UpdateService : IDisposable
     private readonly bool _ownsClient;
     private readonly string _manifestUrl;
     private readonly string _updatePublicKey;
+    private static readonly TimeSpan DefaultRequestTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan DefaultReadIdleTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan DefaultDownloadTotalTimeout = TimeSpan.FromMinutes(15);
+    private readonly TimeSpan _requestTimeout;
+    private readonly TimeSpan _readIdleTimeout;
+    private readonly TimeSpan _downloadTotalTimeout;
 
     public UpdateService(string currentVersion, string executablePath,
         string? manifestUrl = null, string? updatesRoot = null, HttpMessageHandler? handler = null,
-        string? updatePublicKey = null)
+        string? updatePublicKey = null, TimeSpan? requestTimeout = null,
+        TimeSpan? readIdleTimeout = null, TimeSpan? downloadTotalTimeout = null)
     {
         CurrentVersion = (currentVersion ?? "").Trim();
         ExecutablePath = Path.GetFullPath(executablePath);
@@ -61,9 +69,12 @@ public sealed class UpdateService : IDisposable
         ManifestCachePath = Path.Combine(
             Path.GetDirectoryName(UpdatesRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) ?? UpdatesRoot,
             "update.json");
+        _requestTimeout = requestTimeout is { } rt && rt > TimeSpan.Zero ? rt : DefaultRequestTimeout;
+        _readIdleTimeout = readIdleTimeout is { } idle && idle > TimeSpan.Zero ? idle : DefaultReadIdleTimeout;
+        _downloadTotalTimeout = downloadTotalTimeout is { } total && total > TimeSpan.Zero ? total : DefaultDownloadTotalTimeout;
         _client = handler == null ? new HttpClient() : new HttpClient(handler, false);
         _ownsClient = true;
-        _client.Timeout = TimeSpan.FromSeconds(30);
+        _client.Timeout = _requestTimeout;
         _client.DefaultRequestHeaders.UserAgent.ParseAdd("DuckTape/" + CurrentVersion);
     }
 
@@ -96,7 +107,11 @@ public sealed class UpdateService : IDisposable
                 .ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.OK)
             {
-                json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                // HttpClient.Timeout не действует на чтение тела после ResponseHeadersRead,
+                // поэтому ограничиваем его отдельно.
+                using var bodyTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                bodyTimeout.CancelAfter(_requestTimeout);
+                json = await response.Content.ReadAsStringAsync(bodyTimeout.Token).ConfigureAwait(false);
                 fromNetwork = true;
             }
             else
@@ -108,7 +123,7 @@ public sealed class UpdateService : IDisposable
         {
             return new UpdateCheckResult(UpdateCheckStatus.Error, Error: "canceled");
         }
-        catch (TaskCanceledException)
+        catch (OperationCanceledException)
         {
             fetchError = "timeout";
         }
@@ -241,33 +256,40 @@ public sealed class UpdateService : IDisposable
         }
 
         var part = target + ".part";
+        using var totalTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        totalTimeout.CancelAfter(_downloadTotalTimeout);
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             TryDelete(part);
 
-            using var response = await _client.GetAsync(manifest.Setup.Url, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            using var response = await _client.GetAsync(manifest.Setup.Url, HttpCompletionOption.ResponseHeadersRead, totalTimeout.Token)
                 .ConfigureAwait(false);
             if (response.StatusCode != HttpStatusCode.OK)
                 return new UpdateDownloadResult(false, Error: "http-" + (int)response.StatusCode);
 
-            await using var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            await using var source = await response.Content.ReadAsStreamAsync(totalTimeout.Token).ConfigureAwait(false);
             using var sha = SHA256.Create();
 
             var buffer = new byte[81920];
             long total = 0;
             using (var file = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
             {
-                int read;
-                while ((read = await source.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken).ConfigureAwait(false)) > 0)
+                while (true)
                 {
-                    await file.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                    // Каждое ожидание данных ограничено отдельно: поток, который замолчал,
+                    // не должен держать автообновление до перезапуска.
+                    using var idle = CancellationTokenSource.CreateLinkedTokenSource(totalTimeout.Token);
+                    idle.CancelAfter(_readIdleTimeout);
+                    int read = await source.ReadAsync(buffer.AsMemory(0, buffer.Length), idle.Token).ConfigureAwait(false);
+                    if (read <= 0) break;
+                    await file.WriteAsync(buffer.AsMemory(0, read), totalTimeout.Token).ConfigureAwait(false);
                     sha.TransformBlock(buffer, 0, read, null, 0);
                     total += read;
                     if (manifest.Setup.Size > 0)
                         progress?.Report(Math.Min(0.99, total / (double)manifest.Setup.Size));
                 }
-                await file.FlushAsync(cancellationToken).ConfigureAwait(false);
+                await file.FlushAsync(totalTimeout.Token).ConfigureAwait(false);
             }
             sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
 
@@ -292,7 +314,7 @@ public sealed class UpdateService : IDisposable
             TryDelete(part);
             return new UpdateDownloadResult(false, Error: "canceled");
         }
-        catch (TaskCanceledException)
+        catch (OperationCanceledException)
         {
             TryDelete(part);
             return new UpdateDownloadResult(false, Error: "timeout");
@@ -312,6 +334,48 @@ public sealed class UpdateService : IDisposable
             TryDelete(part);
             return new UpdateDownloadResult(false, Error: "unexpected");
         }
+    }
+
+    /// <summary>
+    /// Удаляет установщики прошлых версий из папки обновлений, оставляя только
+    /// версию <paramref name="keepVersion"/> (если она ещё может понадобиться).
+    /// </summary>
+    public int CleanupOldDownloads(string? keepVersion = null)
+    {
+        var keep = (keepVersion ?? "").Trim().TrimStart('v', 'V');
+        var removed = 0;
+        try
+        {
+            if (!Directory.Exists(UpdatesRoot)) return 0;
+            foreach (var dir in Directory.EnumerateDirectories(UpdatesRoot))
+            {
+                var name = Path.GetFileName(dir);
+                if (keep.Length > 0 && string.Equals(name, keep, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!ReleaseNotes.TryParse(name, out _)) continue;
+                try
+                {
+                    Directory.Delete(dir, true);
+                    removed++;
+                }
+                catch (Exception ex)
+                {
+                    Log.Warn("update.cleanup", name + ": " + ex.Message);
+                }
+            }
+            foreach (var part in Directory.EnumerateFiles(UpdatesRoot, "*.part", SearchOption.AllDirectories))
+            {
+                // Незавершённая загрузка актуальной версии может идти прямо сейчас.
+                var parent = Path.GetFileName(Path.GetDirectoryName(part) ?? "");
+                if (keep.Length > 0 && string.Equals(parent, keep, StringComparison.OrdinalIgnoreCase)) continue;
+                try { File.Delete(part); removed++; }
+                catch { }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("update.cleanup", ex);
+        }
+        return removed;
     }
 
     public void SkipAvailable()

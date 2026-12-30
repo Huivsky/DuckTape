@@ -1,4 +1,20 @@
 {
+  "0.7.5": {
+    "ru": [
+      "Тихое обновление и закрытие перед установкой надёжнее: при сбое установщик снова запускает прежнюю версию и показывает ошибку, а на плавный возврат громкости и закрытие даётся больше времени.",
+      "Проверка и загрузка обновлений больше не зависают: чтение манифеста и установщика ограничено таймаутами, незавершённый файл удаляется, а старые установщики удаляются автоматически.",
+      "Несколько аудиосессий одного процесса больше не делят сохранённую громкость: без стабильного ключа совпадение не угадывается.",
+      "Окно больше не зависает из-за медленного звукового драйвера: команды и настройки передаются звуковому движку без блокировки интерфейса, а списки настроек читаются из неизменяемого снимка.",
+      "Действия GitHub Actions в релизном workflow закреплены по хешу коммита, а не по тегу."
+    ],
+    "en": [
+      "Silent update and closing before installation are more reliable: on failure setup starts the previous version again and shows an error, and smooth volume restore and shutdown get more time.",
+      "Update checks and downloads no longer hang: reading the manifest and installer is limited by timeouts, an unfinished file is deleted, and old installers are removed automatically.",
+      "Several audio sessions of one process no longer share a saved volume: without a stable key a match is not guessed.",
+      "The window no longer freezes because of a slow audio driver: commands and settings reach the audio engine without blocking the interface, and settings lists are read from an immutable snapshot.",
+      "GitHub Actions in the release workflow are pinned to commit hashes instead of tags."
+    ]
+  },
   "0.7.4": {
     "ru": [
       "Установщик и удаление стали безопаснее: в чужой папке установка не перезаписывает файлы, а удаление убирает только файлы DuckTape из манифеста установки.",

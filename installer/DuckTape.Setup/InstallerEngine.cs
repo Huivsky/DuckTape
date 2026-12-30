@@ -247,7 +247,9 @@ public static class InstallerEngine
             await RequestExitAsync(path, cancellationToken).ConfigureAwait(false);
         }
 
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        // На медленном ПК и при проверке антивирусом закрытие и возврат громкости
+        // могут занять заметно больше времени, чем несколько секунд.
+        var deadline = DateTime.UtcNow.AddSeconds(20);
         while (IsAnyRunning())
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -273,7 +275,9 @@ public static class InstallerEngine
             if (request == null) return;
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(1500);
+            // Вспомогательному процессу --exit нужно время на запуск и проверку файла
+            // антивирусом; 1,5 с на медленном ПК недостаточно.
+            timeout.CancelAfter(8000);
             try
             {
                 await request.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
