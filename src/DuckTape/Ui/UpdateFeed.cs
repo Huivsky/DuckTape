@@ -69,6 +69,8 @@ public static class UpdateFeed
     public static readonly TimeSpan ErrorRetryInterval = TimeSpan.FromMinutes(15);
 
     private const string RepositoryUrl = "https://github.com/Huivsky/DuckTape";
+    /// <summary>Офлайн-ключ ECDSA P-256 для проверки подписи update.json (SubjectPublicKeyInfo, base64).</summary>
+    public const string PublicKeyBase64 = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEOnfQ9wkGiaAS1gLXE3It2Pe6mhBFbUFEvf6oP6tl4piSJjN1H79xDLxhI0Y4ZFCjBi2IKUIh+rgWi+ulC4XCNw==";
     private static readonly Regex Sha256Pattern = new("^[0-9a-fA-F]{64}$", RegexOptions.Compiled);
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -77,8 +79,27 @@ public static class UpdateFeed
         ReadCommentHandling = JsonCommentHandling.Skip
     };
 
+    private sealed class SignedEnvelope
+    {
+        public int Schema { get; set; }
+        public string Payload { get; set; } = "";
+        public string Signature { get; set; } = "";
+    }
+
     public static string ReleasePageUrl(string version) =>
         RepositoryUrl + "/releases/tag/v" + Uri.EscapeDataString((version ?? "").Trim().TrimStart('v', 'V'));
+
+    /// <summary>Установщик разрешён только из релиза этого репозитория и ровно этой версии.</summary>
+    public static bool IsAllowedSetupUrl(string? setupUrl, string? version)
+    {
+        var clean = (version ?? "").Trim().TrimStart('v', 'V');
+        if (!ReleaseNotes.TryParse(clean, out _)) return false;
+        var expected = RepositoryUrl + "/releases/download/v" + Uri.EscapeDataString(clean) + "/" + SetupFileName;
+        return string.Equals((setupUrl ?? "").Trim(), expected, StringComparison.Ordinal);
+    }
+
+    public static bool IsAllowedSetupUrl(UpdateManifest manifest) =>
+        manifest?.Setup != null && IsAllowedSetupUrl(manifest.Setup.Url, manifest.Version);
 
     public static UpdateManifest Parse(string json)
     {
@@ -86,7 +107,15 @@ public static class UpdateFeed
         throw new FormatException("update manifest: " + error);
     }
 
-    public static bool TryParse(string? json, out UpdateManifest? manifest, out string? error)
+    public static bool TryParse(string? json, out UpdateManifest? manifest, out string? error) =>
+        TryParse(json, PublicKeyBase64, out manifest, out error);
+
+    /// <summary>
+    /// Разбор подписанного конверта update.json: { schema, payload (base64 JSON), signature (base64) }.
+    /// Подпись ECDSA P-256 проверяется до разбора полезной нагрузки, чтобы поля манифеста
+    /// нельзя было подменить без офлайн-ключа.
+    /// </summary>
+    public static bool TryParse(string? json, string publicKeyBase64, out UpdateManifest? manifest, out string? error)
     {
         manifest = null;
         error = null;
@@ -96,10 +125,65 @@ public static class UpdateFeed
             return false;
         }
 
+        SignedEnvelope? envelope;
+        try
+        {
+            envelope = JsonSerializer.Deserialize<SignedEnvelope>(json, JsonOptions);
+        }
+        catch (JsonException)
+        {
+            error = "json";
+            return false;
+        }
+        if (envelope == null)
+        {
+            error = "json";
+            return false;
+        }
+        if (envelope.Schema != CurrentSchema)
+        {
+            error = "schema";
+            return false;
+        }
+        if (string.IsNullOrWhiteSpace(envelope.Payload) || string.IsNullOrWhiteSpace(envelope.Signature))
+        {
+            error = "signature";
+            return false;
+        }
+
+        byte[] payloadBytes;
+        byte[] signature;
+        try
+        {
+            payloadBytes = Convert.FromBase64String(envelope.Payload);
+            signature = Convert.FromBase64String(envelope.Signature);
+        }
+        catch (FormatException)
+        {
+            error = "signature";
+            return false;
+        }
+        if (!VerifySignature(payloadBytes, signature, publicKeyBase64))
+        {
+            error = "signature";
+            return false;
+        }
+
+        string payloadJson;
+        try
+        {
+            payloadJson = System.Text.Encoding.UTF8.GetString(payloadBytes);
+        }
+        catch (Exception)
+        {
+            error = "json";
+            return false;
+        }
+
         UpdateManifest? parsed;
         try
         {
-            parsed = JsonSerializer.Deserialize<UpdateManifest>(json, JsonOptions);
+            parsed = JsonSerializer.Deserialize<UpdateManifest>(payloadJson, JsonOptions);
         }
         catch (JsonException)
         {
@@ -153,7 +237,8 @@ public static class UpdateFeed
         }
         var setupUrl = (parsed.Setup.Url ?? "").Trim();
         if (!Uri.TryCreate(setupUrl, UriKind.Absolute, out var uri) ||
-            !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+            !IsAllowedSetupUrl(setupUrl, parsed.Version))
         {
             error = "setup-url";
             return false;
@@ -174,6 +259,21 @@ public static class UpdateFeed
 
         manifest = parsed;
         return true;
+    }
+
+    private static bool VerifySignature(byte[] payload, byte[] signature, string publicKeyBase64)
+    {
+        try
+        {
+            using var ecdsa = ECDsa.Create();
+            ecdsa.ImportSubjectPublicKeyInfo(Convert.FromBase64String(publicKeyBase64), out _);
+            return ecdsa.VerifyData(payload, signature, HashAlgorithmName.SHA256,
+                DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     private static bool NormalizeNotes(List<string>? source, out List<string> notes)

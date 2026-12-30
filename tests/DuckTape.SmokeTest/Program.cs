@@ -262,6 +262,8 @@ internal static class Program
         failures += RunHintTests();
         failures += RunInstallerLaunchArgsTests();
         failures += RunUpdateTests();
+        failures += RunRestoreStateTests();
+        failures += RunInstallManifestTests();
         failures += RunLocalizationCoverageTests();
         failures += RunTrayMenuTests();
         return failures;
@@ -867,6 +869,44 @@ internal static class Program
         failures += Check("104. Clone копирует счётчик работы и отказ от приглашения",
             feedbackCopy.FeedbackUsageSeconds == 321 && feedbackCopy.FeedbackPromptDismissed,
             "поля версии 10");
+
+        const string broken = "{\"SettingsVersion\":10,\"Targets\":[";
+        File.WriteAllText(path, broken);
+        var recovered = new SettingsStore();
+        var recoveredOk = false;
+        var recoveredDetail = "";
+        try
+        {
+            recovered.Load();
+            var backupOk = recovered.LastLoadRecovered && recovered.LastRecoveryBackup != null &&
+                           File.Exists(recovered.LastRecoveryBackup) &&
+                           File.ReadAllText(recovered.LastRecoveryBackup) == broken;
+            var defaultsOk = recovered.Current.SettingsVersion == 10 &&
+                             recovered.Current.Targets.Count == AppSettings.DefaultTargets().Count &&
+                             recovered.Current.Hotkeys.Count == AppSettings.DefaultHotkeys().Count;
+            var reload = new SettingsStore();
+            reload.Load();
+            recoveredOk = backupOk && defaultsOk && !reload.LastLoadRecovered;
+            recoveredDetail = "backup=" + backupOk + ", defaults=" + defaultsOk + ", reload=" + reload.LastLoadRecovered;
+        }
+        catch (Exception ex)
+        {
+            recoveredDetail = "exception=" + ex.GetType().Name;
+        }
+        failures += Check("119. Повреждённый settings.json сохраняется в backup, приложение стартует со значениями по умолчанию",
+            recoveredOk, recoveredDetail);
+
+        File.WriteAllText(path, "null");
+        var nullStore = new SettingsStore();
+        var nullRecovered = false;
+        try
+        {
+            nullStore.Load();
+            nullRecovered = nullStore.LastLoadRecovered && nullStore.Current.SettingsVersion == 10;
+        }
+        catch { }
+        failures += Check("120. Пустой JSON настроек тоже восстанавливается без блокировки запуска",
+            nullRecovered, "null settings");
         File.Delete(path);
         return failures;
     }
@@ -1714,6 +1754,152 @@ internal static class Program
         return failures;
     }
 
+    private static string SignUpdateManifest(ECDsa key, string payloadJson)
+    {
+        var payloadBytes = Encoding.UTF8.GetBytes(payloadJson);
+        var signature = key.SignData(payloadBytes, HashAlgorithmName.SHA256,
+            DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        var envelope = new
+        {
+            schema = UpdateFeed.CurrentSchema,
+            payload = Convert.ToBase64String(payloadBytes),
+            signature = Convert.ToBase64String(signature)
+        };
+        return System.Text.Json.JsonSerializer.Serialize(envelope);
+    }
+
+    private static string PublicKeyBase64(ECDsa key) =>
+        Convert.ToBase64String(key.ExportSubjectPublicKeyInfo());
+
+    private static int RunRestoreStateTests()
+    {
+        var failures = 0;
+        var stableA = AudioDuckingEngine.CreateSessionKey("{endpoint}|#123|Spotify", "Spotify", 100, Array.Empty<string>());
+        var stableB = AudioDuckingEngine.CreateSessionKey("{endpoint}|#123|Spotify", "Spotify", 100, new[] { stableA });
+        var other = AudioDuckingEngine.CreateSessionKey("{endpoint}|#456|Spotify", "Spotify", 100, new[] { stableA });
+        var fallbackTaken = new List<string>();
+        var fallback1 = AudioDuckingEngine.CreateSessionKey("", "Spotify.exe", 100, fallbackTaken);
+        fallbackTaken.Add(fallback1);
+        var fallback2 = AudioDuckingEngine.CreateSessionKey(null, "Spotify", 100, fallbackTaken);
+        failures += Check("116. Ключ аудиосессии стабилен и различает сессии одного процесса",
+            stableA.StartsWith("session:", StringComparison.Ordinal) && stableA == stableB &&
+            other != stableA && fallback1 == "Spotify:100" && fallback2 == "Spotify:100#2",
+            stableA + " / " + other + " / " + fallback1 + " / " + fallback2);
+
+        var sessions = new[]
+        {
+            new AudioDuckingEngine.SessionMatchCandidate("session:A", "Spotify", 100),
+            new AudioDuckingEngine.SessionMatchCandidate("session:B", "Spotify", 200),
+            new AudioDuckingEngine.SessionMatchCandidate("session:C", "Discord", 300),
+            new AudioDuckingEngine.SessionMatchCandidate("session:D", "Spotify", 400)
+        };
+        var matched = new HashSet<int>();
+        var exact = AudioDuckingEngine.FindOrphanMatch(
+            new RestoreVolumeEntry { Key = "session:B", Process = "Spotify", Pid = 200 }, sessions, matched);
+        matched.Add(exact);
+        var samePid = AudioDuckingEngine.FindOrphanMatch(
+            new RestoreVolumeEntry { Key = "legacy:spotify:100", Process = "Spotify", Pid = 100 }, sessions, matched);
+        matched.Add(samePid);
+        var otherProcessPid = AudioDuckingEngine.FindOrphanMatch(
+            new RestoreVolumeEntry { Key = "legacy:spotify:999", Process = "spotify.exe", Pid = 999 }, sessions, matched);
+        var missing = AudioDuckingEngine.FindOrphanMatch(
+            new RestoreVolumeEntry { Key = "legacy:chrome:500", Process = "chrome", Pid = 500 }, sessions, matched);
+        failures += Check("117. Исходная громкость возвращается по ключу сессии или процессу после перезапуска",
+            exact == 1 && samePid == 0 && otherProcessPid == 3 && missing == -1,
+            exact + " / " + samePid + " / " + otherProcessPid + " / " + missing);
+
+        SettingsStore.ClearRestorePoint();
+        SettingsStore.WriteRestorePoint(new[]
+        {
+            new RestoreVolumeEntry { Key = "session:B", Process = "Spotify", Pid = 200, Volume = 0.8f,
+                SavedAt = new DateTimeOffset(2026, 12, 30, 10, 0, 0, TimeSpan.Zero) }
+        });
+        var entries = SettingsStore.ReadRestoreEntries();
+        var entryJson = File.Exists(SettingsStore.RestorePath) ? File.ReadAllText(SettingsStore.RestorePath) : "";
+        SettingsStore.WriteRestorePoint(new Dictionary<string, float> { ["spotify:123"] = 0.65f });
+        var legacy = SettingsStore.ReadRestoreEntries();
+        var legacyBack = SettingsStore.ReadRestorePoint();
+        SettingsStore.ClearRestorePoint();
+        failures += Check("118. Точка восстановления хранит процесс, PID и время и читает старый формат",
+            entries.Count == 1 && entries[0].Key == "session:B" && entries[0].Process == "Spotify" &&
+            entries[0].Pid == 200 && Math.Abs(entries[0].Volume - 0.8f) < 0.001f &&
+            entryJson.Replace(" ", "").Contains("\"Version\":2", StringComparison.Ordinal) &&
+            legacy.Count == 1 && legacy[0].Key == "spotify:123" && legacy[0].Process == "spotify" &&
+            legacy[0].Pid == 123 && Math.Abs(legacy[0].Volume - 0.65f) < 0.001f &&
+            legacyBack.TryGetValue("spotify:123", out var legacyVolume) && Math.Abs(legacyVolume - 0.65f) < 0.001f &&
+            !File.Exists(SettingsStore.RestorePath),
+            "entries=" + entries.Count + ", legacy=" + legacy.Count);
+        return failures;
+    }
+
+    private static int RunInstallManifestTests()
+    {
+        var failures = 0;
+        var temp = Path.Combine(Path.GetTempPath(), "ducktape-install-test-" + Guid.NewGuid().ToString("N"));
+        var outside = Path.Combine(Path.GetTempPath(), "ducktape-outside-" + Guid.NewGuid().ToString("N") + ".txt");
+        Directory.CreateDirectory(Path.Combine(temp, "nested"));
+        try
+        {
+            File.WriteAllText(Path.Combine(temp, "DuckTape.exe"), "app");
+            File.WriteAllText(Path.Combine(temp, "LICENSE"), "license");
+            File.WriteAllText(Path.Combine(temp, "DuckTape.installed"), "DuckTape.exe\n");
+            File.WriteAllText(Path.Combine(temp, "nested", "data.dll"), "data");
+            File.WriteAllText(outside, "outside");
+
+            var lines = new[]
+            {
+                "DuckTape.exe", "LICENSE", "nested\\data.dll", "../outside.txt", "..\\outside.txt",
+                outside, "DuckTape.installed", "# comment", "/rooted", "C:\\Windows\\win.ini", "./nested/../DuckTape.exe"
+            };
+            var resolved = DuckTape.Install.InstallFiles.ResolveManifestFiles(temp, lines);
+            var expected = new[]
+            {
+                Path.Combine(temp, "DuckTape.exe"),
+                Path.Combine(temp, "LICENSE"),
+                Path.Combine(temp, "nested", "data.dll")
+            };
+            var normalized = DuckTape.Install.InstallFiles.NormalizeRelative("nested\\data.dll") == "nested/data.dll" &&
+                             DuckTape.Install.InstallFiles.NormalizeRelative("../outside.txt") == null &&
+                             DuckTape.Install.InstallFiles.NormalizeRelative(outside) == null &&
+                             DuckTape.Install.InstallFiles.NormalizeRelative(" ") == null;
+            var resolvedOk = resolved.Count == expected.Length &&
+                             expected.All(e => resolved.Any(r => string.Equals(r, e, StringComparison.OrdinalIgnoreCase)));
+            var ownership = DuckTape.Install.InstallFiles.ManifestListsApp(new[] { "DuckTape.exe" }) &&
+                            DuckTape.Install.InstallFiles.ManifestListsApp(new[] { "  DuckTape.exe  " }) &&
+                            !DuckTape.Install.InstallFiles.ManifestListsApp(new[] { "DuckTape.installed" }) &&
+                            !DuckTape.Install.InstallFiles.ManifestListsApp(new[] { "..\\DuckTape.exe" }) &&
+                            !DuckTape.Install.InstallFiles.ManifestListsApp(Array.Empty<string>());
+            failures += Check("121. Манифест установки: удаляются только свои файлы внутри папки",
+                resolvedOk && normalized && ownership,
+                "resolved=" + resolved.Count + ", normalized=" + normalized + ", ownership=" + ownership);
+
+            var uninstaller = Path.Combine(temp, "DuckTapeUninstall.exe");
+            var command = DuckTape.Install.InstallFiles.BuildDelayedCleanupCommand(temp, uninstaller);
+            var safeCommand = command.Contains("del /f /q", StringComparison.Ordinal) &&
+                              command.Contains("rmdir \"", StringComparison.Ordinal) &&
+                              !command.Contains("rd /s", StringComparison.OrdinalIgnoreCase) &&
+                              !command.Contains("/s /q", StringComparison.OrdinalIgnoreCase) &&
+                              !command.Contains("*", StringComparison.Ordinal);
+            var refusedQuotes = false;
+            try
+            {
+                DuckTape.Install.InstallFiles.BuildDelayedCleanupCommand(temp + "\" & whoami", uninstaller);
+            }
+            catch (ArgumentException)
+            {
+                refusedQuotes = true;
+            }
+            failures += Check("122. Отложенная очистка удаляет только uninstaller и пустую папку",
+                safeCommand && refusedQuotes, "safe=" + safeCommand + ", quotes=" + refusedQuotes);
+        }
+        finally
+        {
+            try { Directory.Delete(temp, true); } catch { }
+            try { File.Delete(outside); } catch { }
+        }
+        return failures;
+    }
+
     private static int RunUpdateTests()
     {
         var failures = 0;
@@ -1721,31 +1907,37 @@ internal static class Program
         Directory.CreateDirectory(temp);
         try
         {
+            using var testKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var testPublicKey = PublicKeyBase64(testKey);
             var payload = Encoding.UTF8.GetBytes("ducktape-setup-payload");
             var payloadHash = Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();
             var manifestUrl = "https://updates.test/update.json";
-            var setupUrl = "https://updates.test/DuckTape-Setup.exe";
-            var json = """
+            var setupUrl = "https://github.com/Huivsky/DuckTape/releases/download/v0.6.0/DuckTape-Setup.exe";
+            var payloadJson = """
                 {"schema":1,"version":"v0.6.0","publishedAt":"2026-12-22T10:00:00Z",
                  "channel":"Stable",
-                 "notes":{"ru":[" Первое ","","второе"],"en":["First"," Second ",""]},
+                 "notes":{"ru":["Обзор","","Итоги"],"en":["First"," Second ",""]},
                  "setup":{"url":"SETUP_URL","size":PAYLOAD_SIZE,"sha256":"PAYLOAD_HASH"}}
                 """
                 .Replace("SETUP_URL", setupUrl)
                 .Replace("PAYLOAD_SIZE", payload.Length.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 .Replace("PAYLOAD_HASH", payloadHash);
+            var json = SignUpdateManifest(testKey, payloadJson);
+            string Sign(string payload) => SignUpdateManifest(testKey, payload);
+            var notSigned = payloadJson;
 
-            var ok = UpdateFeed.TryParse(json, out var manifest, out var error) && manifest != null;
-            failures += Check("100. Манифест обновления: схема, канал, заметки RU/EN и установщик",
+            var ok = UpdateFeed.TryParse(json, testPublicKey, out var manifest, out var error) && manifest != null;
+            failures += Check("100. Подписанный манифест: схема, версия, заметки RU/EN и установщик",
                 ok && error == null && manifest!.Schema == UpdateFeed.CurrentSchema &&
                 manifest.Version == "0.6.0" && manifest.Channel == UpdateFeed.Channel &&
                 manifest.PublishedAt == new DateTimeOffset(2026, 12, 22, 10, 0, 0, TimeSpan.Zero) &&
-                manifest.Notes.Ru.SequenceEqual(new[] { "Первое", "второе" }) &&
+                manifest.Notes.Ru.SequenceEqual(new[] { "Обзор", "Итоги" }) &&
                 manifest.Notes.En.SequenceEqual(new[] { "First", "Second" }) &&
                 manifest.NotesFor(false).SequenceEqual(manifest.Notes.Ru) &&
                 manifest.NotesFor(true).SequenceEqual(manifest.Notes.En) &&
                 manifest.Setup.Url == setupUrl && manifest.Setup.Size == payload.Length &&
                 manifest.Setup.Sha256 == payloadHash &&
+                UpdateFeed.IsAllowedSetupUrl(manifest) &&
                 UpdateFeed.ReleasePageUrl("v0.6.0") == "https://github.com/Huivsky/DuckTape/releases/tag/v0.6.0" &&
                 UpdateFeed.ManifestUrl == "https://github.com/Huivsky/DuckTape/releases/latest/download/update.json",
                 error ?? "ok");
@@ -1755,16 +1947,35 @@ internal static class Program
                 ("", "empty"),
                 ("{", "json"),
                 (json.Replace("\"schema\":1", "\"schema\":2"), "schema"),
-                (json.Replace("\"v0.6.0\"", "\"bad\""), "version"),
-                (json.Replace("https://", "http://"), "setup-url"),
-                (json.Replace(payloadHash, "abc"), "setup-sha256"),
-                (json.Replace("\"size\":" + payload.Length, "\"size\":0"), "setup-size"),
-                (json.Replace("[\" Первое \",\"\",\"второе\"]", "[]"), "notes"),
-                (json.Replace("\"channel\":\"Stable\"", "\"channel\":\" \""), "channel")
+                (Sign(payloadJson.Replace("\"schema\":1", "\"schema\":2")), "schema"),
+                (Sign(payloadJson.Replace("\"v0.6.0\"", "\"bad\"")), "version"),
+                (Sign(payloadJson.Replace("https://", "http://")), "setup-url"),
+                (Sign(payloadJson.Replace(setupUrl, "https://evil.test/DuckTape-Setup.exe")), "setup-url"),
+                (Sign(payloadJson.Replace("/v0.6.0/", "/v0.6.1/")), "setup-url"),
+                (Sign(payloadJson.Replace(payloadHash, "abc")), "setup-sha256"),
+                (Sign(payloadJson.Replace("\"size\":" + payload.Length, "\"size\":0")), "setup-size"),
+                (Sign(payloadJson.Replace("[\"Обзор\",\"\",\"Итоги\"]", "[]")), "notes"),
+                (Sign(payloadJson.Replace("\"channel\":\"Stable\"", "\"channel\":\" \"")), "channel"),
+                (Sign(payloadJson.Replace("\"publishedAt\":\"2026-12-22T10:00:00Z\",", "")), "published")
             };
-            var rejected = bad.All(entry => !UpdateFeed.TryParse(entry.Json, out _, out var err) && err == entry.Error);
-            failures += Check("101. Манифест обновления: отклоняются неверная схема, ссылки, размер и заметки",
-                rejected, string.Join(", ", bad.Select(c => c.Error)));
+            var rejected = bad.All(entry => !UpdateFeed.TryParse(entry.Json, testPublicKey, out _, out var err) && err == entry.Error);
+            var details = string.Join(", ", bad.Select(entry =>
+                entry.Error + "=" + (UpdateFeed.TryParse(entry.Json, testPublicKey, out _, out var err) ? "ok" : err)));
+            failures += Check("101. Манифест отклоняет неверную схему, ссылку, размер и заметки",
+                rejected, details);
+
+            using var wrongKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var wrongKeyJson = SignUpdateManifest(wrongKey, payloadJson);
+            var unsignedAccepted = !UpdateFeed.TryParse(notSigned, testPublicKey, out _, out var unsignedError) && unsignedError == "signature";
+            var wrongKeyAccepted = !UpdateFeed.TryParse(wrongKeyJson, testPublicKey, out _, out var wrongKeyError) && wrongKeyError == "signature";
+            var brokenAccepted = !UpdateFeed.TryParse(json.Replace("\"signature\":\"", "\"signature\":\"A"), testPublicKey, out _, out var brokenSignatureError) &&
+                                 brokenSignatureError == "signature";
+            var pinnedAccepted = !UpdateFeed.TryParse(json, out _, out var pinnedError) && pinnedError == "signature";
+            var signatureRejected = unsignedAccepted && wrongKeyAccepted && brokenAccepted && pinnedAccepted;
+            failures += Check("114. Подпись манифеста: старый формат, чужой ключ и правка отклоняются",
+                signatureRejected,
+                (unsignedError ?? "ok") + " / " + (wrongKeyError ?? "ok") + " / " +
+                (brokenSignatureError ?? "ok") + " / " + (pinnedError ?? "ok"));
 
             var now = new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero);
             var beta = new UpdateManifest
@@ -1772,7 +1983,7 @@ internal static class Program
                 Schema = 1, Version = "0.6.0", Channel = "beta", PublishedAt = manifest!.PublishedAt,
                 Notes = manifest.Notes, Setup = manifest.Setup
             };
-            failures += Check("102. Сравнение версий, пропуск и суточный интервал проверки",
+            failures += Check("102. Каналы, пропуск и ручная проверка обновлений",
                 ok && UpdateFeed.IsNewer(manifest, "0.5.0") && !UpdateFeed.IsNewer(manifest, "0.6.0") &&
                 !UpdateFeed.IsNewer(manifest, "0.6.1") &&
                 UpdateFeed.ShouldOffer(manifest, "0.5.0", "0.6.0", manual: false) == false &&
@@ -1780,12 +1991,12 @@ internal static class Program
                 UpdateFeed.ShouldOffer(manifest, "0.5.0", "", manual: true) &&
                 !UpdateFeed.ShouldOffer(manifest, "0.6.0", "", manual: true) &&
                 !UpdateFeed.ShouldOffer(beta, "0.5.0", "", manual: true) &&
-                UpdateFeed.IsCheckDue("", now) && UpdateFeed.IsCheckDue("вчера", now) &&
+                UpdateFeed.IsCheckDue("", now) && UpdateFeed.IsCheckDue("bad", now) &&
                 !UpdateFeed.IsCheckDue("2026-12-22T00:00:00Z", now) &&
                 UpdateFeed.IsCheckDue("2026-12-21T11:00:00Z", now) &&
                 UpdateFeed.ErrorRetryInterval > TimeSpan.Zero &&
                 UpdateFeed.ErrorRetryInterval < UpdateFeed.CheckInterval,
-                "0.5.0 → 0.6.0, 25 ч");
+                "0.5.0 -> 0.6.0, 25 ч");
 
             var file = Path.Combine(temp, "downloaded.bin");
             File.WriteAllBytes(file, payload);
@@ -1819,7 +2030,7 @@ internal static class Program
 
                 var exe = Path.Combine(temp, "portable", "DuckTape.exe");
                 var handler = Make();
-                using var service = new UpdateService("0.5.0", exe, manifestUrl, Path.Combine(temp, "updates"), handler);
+                using var service = new UpdateService("0.5.0", exe, manifestUrl, Path.Combine(temp, "updates"), handler, testPublicKey);
                 var changes = 0;
                 service.AvailableChanged += () => changes++;
 
@@ -1838,9 +2049,9 @@ internal static class Program
                 var cached = service.DownloadAsync(manifest, null, CancellationToken.None).GetAwaiter().GetResult();
                 var cachedOk = cached.Ok && handler.Requests == requestsAfterDownload;
 
-                using var current = new UpdateService("0.6.0", exe, manifestUrl, Path.Combine(temp, "updates"), Make());
+                using var current = new UpdateService("0.6.0", exe, manifestUrl, Path.Combine(temp, "updates"), Make(), testPublicKey);
                 var upToDate = current.CheckAsync(manual: true, "", CancellationToken.None).GetAwaiter().GetResult();
-                failures += Check("104. Сервис обновлений: проверка, пропуск, доступная версия и кэш загрузки",
+                failures += Check("104. Сервис обновлений: проверка, пропуск, загрузка кэша и новая установка",
                     skippedHidden && shown && downloadOk && cachedOk &&
                     upToDate.Status == UpdateCheckStatus.UpToDate && current.Available == null,
                     skippedResult.Status + " / " + availableResult.Status + " / " + download.Error + " / " + upToDate.Status);
@@ -1850,12 +2061,12 @@ internal static class Program
                                  service.ManifestCachePath == cacheFile;
                 using var noManifest = new UpdateService("0.5.0", exe, manifestUrl,
                     Path.Combine(temp, "empty-cache", "updates"),
-                    new StubHandler(new Dictionary<string, Func<HttpResponseMessage>>()));
+                    new StubHandler(new Dictionary<string, Func<HttpResponseMessage>>()), testPublicKey);
                 var noManifestResult = noManifest.CheckAsync(manual: true, "", CancellationToken.None).GetAwaiter().GetResult();
                 using var offline = new UpdateService("0.5.0", exe, manifestUrl, Path.Combine(temp, "updates"),
-                    new StubHandler(new Dictionary<string, Func<HttpResponseMessage>>()));
+                    new StubHandler(new Dictionary<string, Func<HttpResponseMessage>>()), testPublicKey);
                 var offlineResult = offline.CheckAsync(manual: true, "", CancellationToken.None).GetAwaiter().GetResult();
-                failures += Check("107. update.json скачивается сам и сохраняется локально; при сбое сети берётся копия",
+                failures += Check("107. update.json кэшируется и читается офлайн; без сети и кэша ошибка",
                     cacheSaved && noManifestResult.Status == UpdateCheckStatus.Error &&
                     noManifestResult.Error == "http-404" && !File.Exists(noManifest.ManifestCachePath) &&
                     offlineResult.Status == UpdateCheckStatus.Available &&
@@ -1863,27 +2074,42 @@ internal static class Program
                     "cache=" + cacheSaved + " / " + noManifestResult.Error + " / " + offlineResult.Status);
 
                 var restoreRoot = Path.Combine(temp, "restore", "updates");
-                using var restoreSeed = new UpdateService("0.5.0", exe, manifestUrl, restoreRoot, Make());
+                using var restoreSeed = new UpdateService("0.5.0", exe, manifestUrl, restoreRoot, Make(), testPublicKey);
                 var seedResult = restoreSeed.CheckAsync(manual: false, "", CancellationToken.None).GetAwaiter().GetResult();
                 using var restored = new UpdateService("0.5.0", exe, manifestUrl, restoreRoot,
-                    new StubHandler(new Dictionary<string, Func<HttpResponseMessage>>()));
+                    new StubHandler(new Dictionary<string, Func<HttpResponseMessage>>()), testPublicKey);
                 var restoredOk = restored.RestoreAvailable("") && restored.Available?.Version == "0.6.0";
-                using var skippedRestore = new UpdateService("0.5.0", exe, manifestUrl, restoreRoot, Make());
+                using var skippedRestore = new UpdateService("0.5.0", exe, manifestUrl, restoreRoot, Make(), testPublicKey);
                 var skippedRestoreOk = !skippedRestore.RestoreAvailable("0.6.0") && skippedRestore.Available == null;
-                using var currentRestore = new UpdateService("0.6.0", exe, manifestUrl, restoreRoot, Make());
+                using var currentRestore = new UpdateService("0.6.0", exe, manifestUrl, restoreRoot, Make(), testPublicKey);
                 var currentRestoreOk = !currentRestore.RestoreAvailable("") && currentRestore.Available == null;
-                failures += Check("110. Доступное обновление восстанавливается после перезапуска; пропущенное и старое — нет",
+                failures += Check("110. Доступное обновление восстанавливается после перезапуска; пропущенное и старое - нет",
                     seedResult.Status == UpdateCheckStatus.Available && restoredOk && skippedRestoreOk && currentRestoreOk,
                     seedResult.Status + " / " + restoredOk + " / " + skippedRestoreOk + " / " + currentRestoreOk);
 
                 var tamperedRoot = Path.Combine(temp, "tampered");
-                using var tampered = new UpdateService("0.5.0", exe, manifestUrl, tamperedRoot, Make("ducktape-setup-payloaX"));
+                using var tampered = new UpdateService("0.5.0", exe, manifestUrl, tamperedRoot, Make("ducktape-setup-payloaX"), testPublicKey);
                 var tamperedResult = tampered.DownloadAsync(manifest, null, CancellationToken.None).GetAwaiter().GetResult();
                 var tamperedPath = tampered.SetupPath(manifest);
-                failures += Check("105. Загрузка с неверным SHA-256 отклоняется, файлы удаляются",
+                failures += Check("105. Подмена установщика: SHA-256 не совпал, файл удалён",
                     !tamperedResult.Ok && tamperedResult.Error == "sha256" &&
                     !File.Exists(tamperedPath) && !File.Exists(tamperedPath + ".part"),
                     tamperedResult.Error ?? "ok");
+
+                var evilManifest = new UpdateManifest
+                {
+                    Schema = manifest.Schema, Version = manifest.Version, Channel = manifest.Channel,
+                    PublishedAt = manifest.PublishedAt, Notes = manifest.Notes,
+                    Setup = new UpdateSetup
+                    {
+                        Url = "https://evil.test/DuckTape-Setup.exe", Size = manifest.Setup.Size, Sha256 = manifest.Setup.Sha256
+                    }
+                };
+                using var urlService = new UpdateService("0.5.0", exe, manifestUrl, Path.Combine(temp, "bad-url"), Make(), testPublicKey);
+                var urlResult = urlService.DownloadAsync(evilManifest, null, CancellationToken.None).GetAwaiter().GetResult();
+                failures += Check("115. Загрузка отклоняет установщик не из релиза этого репозитория",
+                    !urlResult.Ok && urlResult.Error == "setup-url" && !File.Exists(urlService.SetupPath(evilManifest)),
+                    urlResult.Error ?? "ok");
             }
 
             var portableDir = Path.Combine(temp, "portable");
@@ -1910,7 +2136,7 @@ internal static class Program
                                   UpdateInstaller.ManagedUpdateCommand("scoop") == "scoop update ducktape" &&
                                   UpdateInstaller.ManagedUpdateCommand("winget") == "winget upgrade Hoovsky.DuckTape" &&
                                   UpdateInstaller.ManagedUpdateCommand("choco") == "choco upgrade ducktape";
-            failures += Check("106. Portable-копия определяется по отсутствию установщика, managed по маркеру",
+            failures += Check("106. Portable-копия определяется по отсутствию установщика, managed не обновляется сама",
                 detectedPortable && detectedInstalled && managedDetected &&
                 !UpdateInstaller.IsInstalledCopy(null) && !UpdateInstaller.IsInstalledCopy(""),
                 "portable=" + detectedPortable + ", installed=" + detectedInstalled + ", managed=" + managedDetected);
@@ -1921,7 +2147,6 @@ internal static class Program
         }
         return failures;
     }
-
     private static int RunLocalizationCoverageTests()
     {
         var failures = 0;

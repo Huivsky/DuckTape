@@ -53,13 +53,13 @@ public static class InstallerEngine
     public const string AppExe = "DuckTape.exe";
     public const string UninstallExe = "DuckTapeUninstall.exe";
     public const string ManagedMarker = "DuckTape.managed";
+    public const string InstalledManifest = "DuckTape.installed";
     private const string PayloadResource = "DuckTape.Setup.payload.zip";
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValue = "DuckTape";
     private const string SoftKey = @"Software\DuckTape";
     private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\DuckTape";
     private const string AppPathKey = @"Software\Microsoft\Windows\CurrentVersion\App Paths\DuckTape.exe";
-    private const string InstallMarker = "DuckTape.exe";
 
     public static string DefaultInstallDir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", ProductName);
@@ -170,7 +170,7 @@ public static class InstallerEngine
             if (File.Exists(full)) return Loc.T("Папка уже существует и не пуста. Выберите другую папку.");
             if (Directory.Exists(full))
             {
-                if (!File.Exists(Path.Combine(full, InstallMarker)) && Directory.EnumerateFileSystemEntries(full).Any())
+                if (Directory.EnumerateFileSystemEntries(full).Any() && !IsOwnedInstallDir(full))
                     return Loc.T("Папка уже существует и не пуста. Выберите другую папку.");
             }
             if (requiredBytes > 0)
@@ -346,10 +346,12 @@ public static class InstallerEngine
             staging = Path.Combine(target, ".install-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(staging);
 
+            List<string> installedRelativePaths;
             using (var stream = OpenPayload() ?? throw new SetupException(Loc.T("В установщике повреждены данные приложения.")))
             using (var zip = new ZipArchive(stream, ZipArchiveMode.Read, false))
             {
                 var entries = zip.Entries.Where(e => !string.IsNullOrEmpty(e.Name)).ToList();
+                installedRelativePaths = entries.Select(e => e.FullName.Replace('\\', '/')).ToList();
                 var hasApp = entries.Any(e => string.Equals(e.Name, AppExe, StringComparison.OrdinalIgnoreCase));
                 var hasUninstaller = entries.Any(e => string.Equals(e.Name, UninstallExe, StringComparison.OrdinalIgnoreCase));
                 if (entries.Count == 0 || !hasApp || !hasUninstaller)
@@ -418,6 +420,14 @@ public static class InstallerEngine
             }
             staging = null;
 
+            try
+            {
+                File.WriteAllLines(Path.Combine(target, InstalledManifest), installedRelativePaths);
+            }
+            catch (Exception ex)
+            {
+                throw new SetupException(Loc.F("Не удалось записать параметры установки: {0}", ex.Message), ex);
+            }
             WriteManagedMarker(target, options.ManagedBy);
             SetupLog.Write("managed marker: " + (options.ManagedBy ?? "none"));
 
@@ -619,7 +629,35 @@ public static class InstallerEngine
         Assembly.GetExecutingAssembly().GetManifestResourceStream(PayloadResource);
 
     private static bool IsValidInstallDir(string? dir) =>
-        !string.IsNullOrWhiteSpace(dir) && File.Exists(Path.Combine(dir.Trim(), InstallMarker));
+        !string.IsNullOrWhiteSpace(dir) && IsOwnedInstallDir(dir.Trim());
+
+    /// <summary>
+    /// Непустую папку можно занять только распознанной прошлой установкой DuckTape:
+    /// в ней есть и приложение, и удалятор, а также манифест установки либо запись в реестре.
+    /// Portable-копия в Downloads без удалятора и реестра сюда не подходит.
+    /// </summary>
+    private static bool IsOwnedInstallDir(string dir)
+    {
+        try
+        {
+            var full = Path.GetFullPath(dir);
+            if (!File.Exists(Path.Combine(full, AppExe)) ||
+                !File.Exists(Path.Combine(full, UninstallExe)))
+                return false;
+            if (File.Exists(Path.Combine(full, InstalledManifest)) &&
+                DuckTape.Install.InstallFiles.ManifestListsApp(File.ReadAllLines(Path.Combine(full, InstalledManifest))))
+                return true;
+            using var soft = Registry.CurrentUser.OpenSubKey(SoftKey, false);
+            if (IsSamePath(soft?.GetValue("InstallDir") as string, full)) return true;
+            using var uninstall = Registry.CurrentUser.OpenSubKey(UninstallKey, false);
+            return IsSamePath(uninstall?.GetValue("InstallLocation") as string, full);
+        }
+        catch (Exception ex)
+        {
+            SetupLog.Write("validate existing dir: " + ex.Message);
+            return false;
+        }
+    }
 
     internal static bool IsSamePath(string? a, string? b)
     {

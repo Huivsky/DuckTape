@@ -47,13 +47,16 @@ public sealed class UpdateService : IDisposable
     private readonly HttpClient _client;
     private readonly bool _ownsClient;
     private readonly string _manifestUrl;
+    private readonly string _updatePublicKey;
 
     public UpdateService(string currentVersion, string executablePath,
-        string? manifestUrl = null, string? updatesRoot = null, HttpMessageHandler? handler = null)
+        string? manifestUrl = null, string? updatesRoot = null, HttpMessageHandler? handler = null,
+        string? updatePublicKey = null)
     {
         CurrentVersion = (currentVersion ?? "").Trim();
         ExecutablePath = Path.GetFullPath(executablePath);
         _manifestUrl = string.IsNullOrWhiteSpace(manifestUrl) ? UpdateFeed.ManifestUrl : manifestUrl.Trim();
+        _updatePublicKey = string.IsNullOrWhiteSpace(updatePublicKey) ? UpdateFeed.PublicKeyBase64 : updatePublicKey;
         UpdatesRoot = Path.GetFullPath(updatesRoot ?? DefaultUpdatesRoot);
         ManifestCachePath = Path.Combine(
             Path.GetDirectoryName(UpdatesRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) ?? UpdatesRoot,
@@ -133,7 +136,7 @@ public sealed class UpdateService : IDisposable
 
         try
         {
-            if (!UpdateFeed.TryParse(json, out var manifest, out var parseError) || manifest == null)
+            if (!UpdateFeed.TryParse(json, _updatePublicKey, out var manifest, out var parseError) || manifest == null)
                 return new UpdateCheckResult(UpdateCheckStatus.Error, Error: parseError ?? "json");
 
             if (fromNetwork) SaveCachedManifest(json);
@@ -171,7 +174,7 @@ public sealed class UpdateService : IDisposable
         try
         {
             var json = ReadCachedManifest();
-            if (json == null || !UpdateFeed.TryParse(json, out var manifest, out _) || manifest == null)
+            if (json == null || !UpdateFeed.TryParse(json, _updatePublicKey, out var manifest, out _) || manifest == null)
             {
                 SetAvailable(null);
                 return false;
@@ -228,6 +231,8 @@ public sealed class UpdateService : IDisposable
     public async Task<UpdateDownloadResult> DownloadAsync(UpdateManifest manifest,
         IProgress<double>? progress, CancellationToken cancellationToken)
     {
+        if (!UpdateFeed.IsAllowedSetupUrl(manifest))
+            return new UpdateDownloadResult(false, Error: "setup-url");
         var target = SetupPath(manifest);
         if (UpdateFeed.VerifyFile(target, manifest.Setup.Size, manifest.Setup.Sha256, out _))
         {

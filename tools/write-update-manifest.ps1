@@ -1,15 +1,23 @@
-#Requires -Version 5.1
+#Requires -Version 7.0
 <#
 .SYNOPSIS
-    Writes update.json for the final installer file, size and SHA-256 included.
+    Writes a signed update.json for the final installer file, size and SHA-256 included.
+.DESCRIPTION
+    The manifest payload is signed with ECDSA P-256 (SHA-256, IEEE P1363 signature) using an
+    offline update signing key. The app verifies it with the public key embedded in UpdateFeed.cs.
+    The private key comes from DUCKTAPE_UPDATE_SIGNING_KEY (PEM text or path to PEM) or from
+    -PrivateKeyPath. The default local key path is %USERPROFILE%\.ducktape\update-signing-key.pem.
 .PARAMETER SetupPath
     Path to the final DuckTape-Setup.exe. When SignPath is enabled this must be the signed file.
 .PARAMETER OutputPath
     Path to the update.json manifest to write.
+.PARAMETER PrivateKeyPath
+    Path to the ECDSA P-256 private key PEM. Defaults to DUCKTAPE_UPDATE_SIGNING_KEY or the local key.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$SetupPath,
-    [Parameter(Mandatory = $true)][string]$OutputPath
+    [Parameter(Mandatory = $true)][string]$OutputPath,
+    [string]$PrivateKeyPath
 )
 
 Set-StrictMode -Version Latest
@@ -43,10 +51,32 @@ if ($notesRu.Count -eq 0 -or $notesEn.Count -eq 0) {
     throw "Release notes for version $appVersion must contain ru and en points"
 }
 
+$keyMaterial = [string]$env:DUCKTAPE_UPDATE_SIGNING_KEY
+if ([string]::IsNullOrWhiteSpace($keyMaterial)) {
+    $keyPath = $PrivateKeyPath
+    if ([string]::IsNullOrWhiteSpace($keyPath)) {
+        $keyPath = Join-Path (Join-Path $HOME '.ducktape') 'update-signing-key.pem'
+    }
+    else {
+        $keyPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($keyPath)
+    }
+    if (-not (Test-Path -LiteralPath $keyPath -PathType Leaf)) {
+        throw "Update signing key is missing: $keyPath. Set DUCKTAPE_UPDATE_SIGNING_KEY or place the key there."
+    }
+    $keyMaterial = [System.IO.File]::ReadAllText($keyPath)
+}
+elseif (-not $keyMaterial.TrimStart().StartsWith('-----BEGIN')) {
+    $envPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($keyMaterial.Trim())
+    if (-not (Test-Path -LiteralPath $envPath -PathType Leaf)) {
+        throw "DUCKTAPE_UPDATE_SIGNING_KEY must contain PEM text or point to an existing PEM file."
+    }
+    $keyMaterial = [System.IO.File]::ReadAllText($envPath)
+}
+
 $setupInfo = Get-Item -LiteralPath $setup
 $setupHash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
 $publishedAt = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture)
-$manifest = [ordered]@{
+$payload = [ordered]@{
     schema = 1
     version = $appVersion
     publishedAt = $publishedAt
@@ -61,7 +91,27 @@ $manifest = [ordered]@{
         sha256 = $setupHash
     }
 }
-$manifestJson = ($manifest | ConvertTo-Json -Depth 5) -replace "`r`n", "`n"
+$payloadJson = ($payload | ConvertTo-Json -Depth 5 -Compress)
+$payloadBytes = [System.Text.Encoding]::UTF8.GetBytes($payloadJson)
+
+$ecdsa = [System.Security.Cryptography.ECDsa]::Create()
+try {
+    $ecdsa.ImportFromPem($keyMaterial)
+    $signature = $ecdsa.SignData(
+        $payloadBytes,
+        [System.Security.Cryptography.HashAlgorithmName]::SHA256,
+        [System.Security.Cryptography.DSASignatureFormat]::IeeeP1363FixedFieldConcatenation)
+}
+finally {
+    $ecdsa.Dispose()
+}
+
+$envelope = [ordered]@{
+    schema = 1
+    payload = [Convert]::ToBase64String($payloadBytes)
+    signature = [Convert]::ToBase64String($signature)
+}
+$manifestJson = ($envelope | ConvertTo-Json -Depth 4) -replace "`r`n", "`n"
 
 $outputDir = Split-Path -Parent $output
 if (-not [string]::IsNullOrWhiteSpace($outputDir)) {
@@ -71,4 +121,4 @@ if (-not [string]::IsNullOrWhiteSpace($outputDir)) {
 $manifestHash = (Get-FileHash -LiteralPath $output -Algorithm SHA256).Hash.ToLowerInvariant()
 
 Write-Host ("DuckTape-Setup.exe:     {0:N0} bytes, SHA-256 {1} -> {2}" -f $setupInfo.Length, $setupHash, $setup)
-Write-Host ("update.json:            version {0}, SHA-256 {1} -> {2}" -f $appVersion, $manifestHash, $output)
+Write-Host ("update.json:            version {0}, signed, SHA-256 {1} -> {2}" -f $appVersion, $manifestHash, $output)

@@ -148,7 +148,10 @@ Write-Host ("Payload zip:            {0:N0} bytes" -f $payloadInfo.Length)
 Write-Host ("DuckTape-Setup.exe:     {0:N0} bytes -> {1}" -f $setupInfo.Length, $distSetup)
 
 if (-not $SkipManifest) {
-    & (Join-Path $PSScriptRoot 'write-update-manifest.ps1') -SetupPath $distSetup -OutputPath $distManifest
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'write-update-manifest.ps1') -SetupPath $distSetup -OutputPath $distManifest
+    if ($LASTEXITCODE -ne 0) {
+        throw "write-update-manifest.ps1 exited with code $LASTEXITCODE"
+    }
 }
 else {
     Write-Host 'update.json: skipped, run tools\write-update-manifest.ps1 after signing.'

@@ -15,6 +15,7 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $appProject = Join-Path $repo 'src\DuckTape\DuckTape.csproj'
 $uninstallerSource = Join-Path $repo 'installer\DuckTape.Uninstall\Program.cs'
+$sharedInstallSource = Join-Path $repo 'installer\Shared\InstallFiles.cs'
 $uninstallerManifest = Join-Path $repo 'installer\DuckTape.Uninstall\app.manifest'
 $icon = Join-Path $repo 'src\DuckTape\Assets\DuckTape.ico'
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
@@ -60,7 +61,7 @@ try {
     & $csc '/nologo' '/target:winexe' '/optimize+' '/platform:anycpu' `
         "/win32icon:$icon" "/win32manifest:$uninstallerManifest" "/out:$output" `
         '/r:System.dll' '/r:System.Core.dll' '/r:System.Drawing.dll' '/r:System.Windows.Forms.dll' `
-        $uninstallerSource $versionFile
+        $sharedInstallSource $uninstallerSource $versionFile
     if ($LASTEXITCODE -ne 0) {
         throw "csc.exe exited with code $LASTEXITCODE"
     }

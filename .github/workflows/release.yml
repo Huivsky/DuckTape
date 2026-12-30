@@ -36,8 +36,12 @@ jobs:
           SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
           SIGNPATH_ARTIFACT_CONFIG_INNER_SLUG: ${{ vars.SIGNPATH_ARTIFACT_CONFIG_INNER_SLUG }}
           SIGNPATH_ARTIFACT_CONFIG_SETUP_SLUG: ${{ vars.SIGNPATH_ARTIFACT_CONFIG_SETUP_SLUG }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:UPDATE_SIGNING_KEY)) {
+            throw 'UPDATE_SIGNING_KEY secret is required to sign update.json.'
+          }
           $projectXml = Get-Content -LiteralPath 'src\DuckTape\DuckTape.csproj' -Raw -Encoding UTF8
           $match = [regex]::Match($projectXml, '<Version>([^<]+)</Version>')
           if (-not $match.Success) { throw 'Cannot read <Version> from DuckTape.csproj' }
@@ -87,8 +91,10 @@ jobs:
       - name: Build unsigned installer and update manifest
         if: steps.config.outputs.signing != 'true'
         shell: pwsh
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-installer.ps1
+          pwsh -NoProfile -ExecutionPolicy Bypass -File tools\build-installer.ps1
           if ($LASTEXITCODE -ne 0) { throw "Installer build failed with exit code $LASTEXITCODE" }
 
       - name: Publish portable app for signing
@@ -206,6 +212,7 @@ jobs:
         shell: pwsh
         env:
           VERSION: ${{ steps.config.outputs.version }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           $ErrorActionPreference = 'Stop'
           $signedSetup = 'dist\signpath\signed-setup\DuckTape-Setup.exe'
@@ -239,7 +246,8 @@ jobs:
           SIGNING_MODE: ${{ steps.config.outputs.signing }}
         run: |
           $tag = $env:GITHUB_REF_NAME
-          $manifest = Get-Content -LiteralPath 'dist\update.json' -Raw -Encoding UTF8 | ConvertFrom-Json
+          $envelope = Get-Content -LiteralPath 'dist\update.json' -Raw -Encoding UTF8 | ConvertFrom-Json
+          $manifest = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([string]$envelope.payload)) | ConvertFrom-Json
           $version = $manifest.version
           $setupHash = (Get-FileHash -LiteralPath 'dist\DuckTape-Setup.exe' -Algorithm SHA256).Hash.ToLowerInvariant()
           $manifestHash = (Get-FileHash -LiteralPath 'dist\update.json' -Algorithm SHA256).Hash.ToLowerInvariant()

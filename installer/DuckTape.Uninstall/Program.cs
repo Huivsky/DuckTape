@@ -26,6 +26,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using DuckTape.Install;
 using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("DuckTape Uninstall")]
@@ -108,6 +109,15 @@ namespace DuckTape.Uninstall
     {
         public const string ProductName = "DuckTape";
         public const string AppExe = "DuckTape.exe";
+        private const string UninstallExe = "DuckTapeUninstall.exe";
+        private const string InstalledManifest = "DuckTape.installed";
+        private const string ManagedMarker = "DuckTape.managed";
+        private static readonly string[] LegacyOwnedFiles = new string[]
+        {
+            AppExe, UninstallExe, "LICENSE", "THIRD-PARTY-NOTICES.md",
+            "DOTNET-LICENSE.txt", "DOTNET-THIRD-PARTY-NOTICES.txt",
+            ManagedMarker, InstalledManifest
+        };
         private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValue = "DuckTape";
         private const string SoftKey = @"Software\DuckTape";
@@ -145,6 +155,10 @@ namespace DuckTape.Uninstall
                         : "DuckTape всё ещё запущен. Выйдите через меню в трее и повторите удаление.";
                 }
 
+                if (IsOwnedInstallDir(installDir))
+                    RemoveOwnedFiles(installDir);
+                else
+                    Log("skip file cleanup for unrecognized dir: " + installDir);
                 RemoveShortcuts(installDir);
                 RemoveRegistry(installDir);
                 return null;
@@ -363,17 +377,108 @@ namespace DuckTape.Uninstall
             catch (Exception ex) { Log("App Paths cleanup: " + ex.Message); }
         }
 
+        private static bool IsOwnedInstallDir(string installDir)
+        {
+            try
+            {
+                installDir = NormalizeDir(installDir);
+                string manifest = Path.Combine(installDir, InstalledManifest);
+                if (File.Exists(manifest))
+                {
+                    try
+                    {
+                        if (InstallFiles.ManifestListsApp(File.ReadAllLines(manifest))) return true;
+                    }
+                    catch (Exception ex) { Log("read install manifest: " + ex.Message); }
+                }
+
+                // До появления манифеста 0.7.4: принимаем старую установку только
+                // при наличии исполняемого файла и записи реестра, чтобы не удалить
+                // чужие файлы в совпавшем по имени каталоге.
+                if (!File.Exists(Path.Combine(installDir, AppExe))) return false;
+
+                using (RegistryKey soft = Registry.CurrentUser.OpenSubKey(SoftKey, false))
+                {
+                    string owner = soft == null ? null : soft.GetValue("InstallDir") as string;
+                    if (!string.IsNullOrEmpty(owner) && SameDir(owner, installDir)) return true;
+                }
+                using (RegistryKey uninstall = Registry.CurrentUser.OpenSubKey(UninstallKey, false))
+                {
+                    string location = uninstall == null ? null : uninstall.GetValue("InstallLocation") as string;
+                    if (!string.IsNullOrEmpty(location) && SameDir(location, installDir)) return true;
+                }
+            }
+            catch (Exception ex) { Log("ownership check: " + ex.Message); }
+            return false;
+        }
+
+        private static void RemoveOwnedFiles(string installDir)
+        {
+            var files = new List<string>();
+            string manifest = Path.Combine(installDir, InstalledManifest);
+            if (File.Exists(manifest))
+            {
+                try
+                {
+                    files.AddRange(InstallFiles.ResolveManifestFiles(installDir, File.ReadAllLines(manifest)));
+                }
+                catch (Exception ex) { Log("read install manifest: " + ex.Message); }
+            }
+            bool hadManifest = files.Count > 0;
+            if (!hadManifest)
+            {
+                // Файлы старой версии без манифеста: удаляем только известные имена установки.
+                foreach (string name in LegacyOwnedFiles)
+                    files.Add(Path.Combine(installDir, name));
+            }
+            files.Add(manifest);
+            files.Add(Path.Combine(installDir, ManagedMarker));
+
+            foreach (string file in files)
+            {
+                try
+                {
+                    if (!File.Exists(file)) continue;
+                    File.Delete(file);
+                    Log("removed file: " + file);
+                }
+                catch (Exception ex)
+                {
+                    // Запущенный DuckTapeUninstall.exe удалится отложенным cleanup.
+                    Log("file " + file + ": " + ex.Message);
+                }
+            }
+
+            try
+            {
+                string[] dirs = Directory.GetDirectories(installDir, "*", SearchOption.AllDirectories);
+                Array.Sort(dirs, delegate(string a, string b) { return b.Length.CompareTo(a.Length); });
+                foreach (string sub in dirs)
+                {
+                    try
+                    {
+                        if (Directory.GetFileSystemEntries(sub).Length == 0) Directory.Delete(sub);
+                    }
+                    catch (Exception ex) { Log("remove dir " + sub + ": " + ex.Message); }
+                }
+            }
+            catch (Exception ex) { Log("cleanup subdirs: " + ex.Message); }
+        }
+
         public static void ScheduleDirectoryRemoval(string installDir)
         {
             try
             {
                 string dir = NormalizeDir(installDir);
-                if (string.IsNullOrEmpty(dir) || dir.Length <= 3)
+                if (string.IsNullOrEmpty(dir) || dir.Length <= 3 ||
+                    string.Equals(dir, Path.GetPathRoot(dir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
                 {
                     Log("refuse to remove suspicious dir: " + dir);
                     return;
                 }
-                string command = "/d /c ping 127.0.0.1 -n 2 >nul & rd /s /q \"" + dir + "\"";
+                // Без rd /s: удаляем только собственный удаляемый файл и пустой каталог.
+                string exe = Path.Combine(dir, UninstallExe);
+                string command = InstallFiles.BuildDelayedCleanupCommand(dir, exe);
                 ProcessStartInfo info = new ProcessStartInfo("cmd.exe", command);
                 info.UseShellExecute = false;
                 info.CreateNoWindow = true;
@@ -387,7 +492,6 @@ namespace DuckTape.Uninstall
                 Log("schedule removal failed: " + ex.Message);
             }
         }
-
         private static string NormalizeDir(string path)
         {
             if (string.IsNullOrEmpty(path)) return path;

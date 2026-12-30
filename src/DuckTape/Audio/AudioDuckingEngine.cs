@@ -32,7 +32,13 @@ public sealed class AudioDuckingEngine : IDisposable
 {
     private readonly SettingsStore _settingsStore;
     private readonly object _gate = new object();
-    private readonly Dictionary<string, float> _originalVolumes = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+    // Ключ сессии: стабильный идентификатор аудиосессии Windows (fallback process:pid#n),
+    // а не только имя процесса и PID, которые могут совпасть у разных сессий.
+    private readonly Dictionary<string, RestoreVolumeEntry> _originalVolumes = new Dictionary<string, RestoreVolumeEntry>(StringComparer.OrdinalIgnoreCase);
+    // Исходные уровни сессий, которые сейчас недоступны (плеер закрыт, устройство пропало).
+    // Храним их до возврата сессии или истечения срока, чтобы не потерять громкость при сбое.
+    private readonly Dictionary<string, RestoreVolumeEntry> _orphanRestores = new Dictionary<string, RestoreVolumeEntry>(StringComparer.OrdinalIgnoreCase);
+    private static readonly TimeSpan RestorePointMaxAge = TimeSpan.FromDays(7);
     private readonly int _ownPid = Environment.ProcessId;
 
     private MMDeviceEnumerator? _enumerator;
@@ -206,7 +212,7 @@ public sealed class AudioDuckingEngine : IDisposable
             {
                 _smoothRestore = false;
                 _lastRestoreSignature = "";
-                SettingsStore.ClearRestorePoint();
+                UpdateRestorePointLocked();
                 return Task.CompletedTask;
             }
             _smoothRestoreDone ??= new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -227,7 +233,7 @@ public sealed class AudioDuckingEngine : IDisposable
         if (_duckAmount > 0.001 || _originalVolumes.Count > 0 || AnyLimitAppliedLocked()) return;
         _smoothRestore = false;
         _lastRestoreSignature = "";
-        SettingsStore.ClearRestorePoint();
+        UpdateRestorePointLocked();
         Log.Info("audio.smooth-exit", "громкость плавно возвращена перед выходом");
         var done = _smoothRestoreDone;
         _smoothRestoreDone = null;
@@ -239,10 +245,11 @@ public sealed class AudioDuckingEngine : IDisposable
         lock (_gate)
         {
             ApplyOriginalVolumesLocked();
+            PreserveMissingOriginalsAsOrphansLocked();
             ClearUserOverridesLocked();
             _originalVolumes.Clear();
             _lastRestoreSignature = "";
-            SettingsStore.ClearRestorePoint();
+            UpdateRestorePointLocked();
             _duckAmount = 0;
             _conversationPeakActivity = 0;
             _isDucked = false;
@@ -277,9 +284,10 @@ public sealed class AudioDuckingEngine : IDisposable
                 _outputDeviceSetting = settings.OutputDeviceId ?? "";
                 ReleaseVolumeLimitsLocked(keepDuckedForRestore: true);
                 ApplyOriginalVolumesLocked();
+                PreserveMissingOriginalsAsOrphansLocked();
                 _originalVolumes.Clear();
                 _lastRestoreSignature = "";
-                SettingsStore.ClearRestorePoint();
+                UpdateRestorePointLocked();
                 _duckAmount = 0;
                 _isDucked = false;
                 _deviceResolvedAt = DateTime.MinValue;
@@ -323,9 +331,17 @@ public sealed class AudioDuckingEngine : IDisposable
             _knownSessions.Clear();
             lock (_gate)
             {
+                // Устройство пропало: сохраняем исходные уровни всех затронутых сессий,
+                // чтобы вернуть их, когда устройство или плеер снова появятся.
+                PreserveAllSessionsAsOrphansLocked();
+                PreserveMissingOriginalsAsOrphansLocked();
                 _sessions.Clear();
                 _device = null;
                 _deviceName = "";
+                _originalVolumes.Clear();
+                _duckAmount = 0;
+                _isDucked = false;
+                UpdateRestorePointLocked();
             }
             return;
         }
@@ -356,7 +372,9 @@ public sealed class AudioDuckingEngine : IDisposable
                 }
 
                 var pid = GetPid(ctrl);
-                var cached = new CachedSession(ctrl, pid, ResolveProcessName(ctrl, pid));
+                var processName = ResolveProcessName(ctrl, pid);
+                var key = CreateSessionKey(instanceId, processName, pid, fresh.Select(x => x.Key));
+                var cached = new CachedSession(ctrl, pid, processName, key);
                 AssignRole(cached, settings);
                 fresh.Add(cached);
                 if (instanceId.Length > 0)
@@ -376,6 +394,23 @@ public sealed class AudioDuckingEngine : IDisposable
 
         lock (_gate)
         {
+            var oldByKey = new Dictionary<string, CachedSession>(StringComparer.OrdinalIgnoreCase);
+            foreach (var oldSession in _sessions)
+                oldByKey[oldSession.Key] = oldSession;
+            var freshKeys = new HashSet<string>(fresh.Select(s => s.Key), StringComparer.OrdinalIgnoreCase);
+
+            foreach (var session in fresh)
+            {
+                if (oldByKey.TryGetValue(session.Key, out var oldSession) && !ReferenceEquals(oldSession, session))
+                    CopySessionState(oldSession, session);
+            }
+            // Сессии, исчезнувшие с устройства или закрытые плеером, переносим в точку восстановления.
+            foreach (var oldSession in _sessions)
+            {
+                if (!freshKeys.Contains(oldSession.Key))
+                    MoveSessionToOrphanLocked(oldSession);
+            }
+
             _sessions = fresh;
             _device = device;
             _deviceName = device.FriendlyName ?? "";
@@ -384,8 +419,10 @@ public sealed class AudioDuckingEngine : IDisposable
             if (!_pendingRestoreLoaded)
             {
                 _pendingRestoreLoaded = true;
-                TryApplyPendingRestoreLocked();
+                LoadPendingRestoreLocked();
             }
+            ApplyOrphanRestoresLocked();
+            UpdateRestorePointLocked();
         }
     }
 
@@ -419,6 +456,7 @@ public sealed class AudioDuckingEngine : IDisposable
                 if (_smoothRestore)
                 {
                     _duckAmount = 0;
+                    PreserveMissingOriginalsAsOrphansLocked();
                     _originalVolumes.Clear();
                     CompleteSmoothRestoreIfDoneLocked();
                 }
@@ -710,9 +748,9 @@ public sealed class AudioDuckingEngine : IDisposable
             if (_originalVolumes.Count > 0)
             {
                 ApplyOriginalVolumesLocked();
+                PreserveMissingOriginalsAsOrphansLocked();
                 _originalVolumes.Clear();
                 _lastRestoreSignature = "";
-                SettingsStore.ClearRestorePoint();
             }
             // Приглушение закончилось: снова можно управлять теми сессиями,
             // громкость которых пользователь менял руками во время разговора.
@@ -751,11 +789,12 @@ public sealed class AudioDuckingEngine : IDisposable
                     continue;
                 }
 
-                if (!_originalVolumes.TryGetValue(s.Key, out var original))
+                if (!_originalVolumes.TryGetValue(s.Key, out var originalEntry))
                 {
-                    original = current;
-                    _originalVolumes[s.Key] = original;
+                    originalEntry = MakeRestoreEntry(s, current);
+                    _originalVolumes[s.Key] = originalEntry;
                 }
+                var original = originalEntry.Volume;
 
                 // Предел меняется плавно, даже если профиль переключили прямо во время разговора.
                 var limitTarget = (float)EffectiveVolumeLimit(s.Rule, settings);
@@ -777,8 +816,7 @@ public sealed class AudioDuckingEngine : IDisposable
             catch (Exception ex) { Log.Warn("audio.apply-volume", ex); }
         }
 
-        var stale = _originalVolumes.Keys.Where(k => !activeKeys.Contains(k)).ToList();
-        foreach (var k in stale) _originalVolumes.Remove(k);
+        RestoreStaleOriginalsLocked(activeKeys);
 
         UpdateRestorePointLocked();
         return duckLimitRamping;
@@ -966,7 +1004,7 @@ public sealed class AudioDuckingEngine : IDisposable
             }
             if (keepDuckedForRestore && _originalVolumes.ContainsKey(s.Key) && !float.IsNaN(s.LimitOriginal) && !s.UserOverride)
             {
-                _originalVolumes[s.Key] = s.LimitOriginal;
+                _originalVolumes[s.Key] = MakeRestoreEntry(s, s.LimitOriginal);
             }
             else
             {
@@ -988,20 +1026,248 @@ public sealed class AudioDuckingEngine : IDisposable
     // после перезапуска движок вернёт базу и заново применит активные правила.
     private void UpdateRestorePointLocked()
     {
-        var point = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+        var point = new Dictionary<string, RestoreVolumeEntry>(StringComparer.OrdinalIgnoreCase);
+        var now = DateTimeOffset.UtcNow;
         foreach (var s in _sessions)
         {
-            var hasDuck = _originalVolumes.TryGetValue(s.Key, out var duckOriginal);
+            var hasDuck = _originalVolumes.TryGetValue(s.Key, out var duckEntry);
             var hasLimit = s.LimitApplied && !float.IsNaN(s.LimitOriginal);
             if (!hasDuck && !hasLimit) continue;
-            point[s.Key] = hasDuck && hasLimit ? s.LimitOriginal : hasDuck ? duckOriginal : s.LimitOriginal;
+            // При одновременном пределе и приглушении исходной считается громкость до предела:
+            // после отпускания обоих ограничений именно она должна вернуться.
+            var baseline = hasLimit ? s.LimitOriginal : duckEntry!.Volume;
+            point[s.Key] = MakeRestoreEntry(s, baseline, now);
         }
+        foreach (var pair in _orphanRestores)
+            if (!point.ContainsKey(pair.Key)) point[pair.Key] = pair.Value;
 
-        var signature = string.Join("|", point.OrderBy(p => p.Key).Select(p => p.Key + "=" + p.Value.ToString("R", CultureInfo.InvariantCulture)));
+        var ordered = point.Values.OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase).ToList();
+        var signature = string.Join("|", ordered.Select(e => e.Key + "=" + e.Volume.ToString("R", CultureInfo.InvariantCulture)));
         if (string.Equals(signature, _lastRestoreSignature, StringComparison.Ordinal)) return;
         _lastRestoreSignature = signature;
-        if (point.Count > 0) SettingsStore.WriteRestorePoint(point);
+        if (ordered.Count > 0) SettingsStore.WriteRestorePoint(ordered);
         else SettingsStore.ClearRestorePoint();
+    }
+
+    internal readonly record struct SessionMatchCandidate(string Key, string ProcessName, uint Pid);
+
+    /// <summary>
+    /// Ключ сессии: идентификатор экземпляра аудиосессии Windows, а если он недоступен,
+    /// process:pid с суффиксом для нескольких сессий одного процесса.
+    /// </summary>
+    internal static string CreateSessionKey(string? instanceId, string? processName, uint pid, IEnumerable<string>? taken)
+    {
+        var id = (instanceId ?? "").Trim();
+        if (id.Length > 0) return "session:" + id;
+        var baseKey = MakeSessionBaseKey(processName ?? "", pid);
+        var key = baseKey;
+        var used = taken == null ? null : new HashSet<string>(taken, StringComparer.OrdinalIgnoreCase);
+        for (var suffix = 2; used != null && used.Contains(key); suffix++)
+            key = baseKey + "#" + suffix.ToString(CultureInfo.InvariantCulture);
+        return key;
+    }
+
+    /// <summary>
+    /// Ищет сессию для сохранённой исходной громкости: сначала по стабильному ключу,
+    /// затем по имени процесса (PID после перезапуска плеера может измениться).
+    /// </summary>
+    internal static int FindOrphanMatch(RestoreVolumeEntry entry, IReadOnlyList<SessionMatchCandidate> sessions, ISet<int> alreadyMatched)
+    {
+        if (entry == null || sessions == null || alreadyMatched == null) return -1;
+        for (var i = 0; i < sessions.Count; i++)
+        {
+            if (alreadyMatched.Contains(i)) continue;
+            if (string.Equals(sessions[i].Key, entry.Key, StringComparison.OrdinalIgnoreCase)) return i;
+        }
+        if (string.IsNullOrWhiteSpace(entry.Process)) return -1;
+        var wanted = Norm(entry.Process);
+        for (var i = 0; i < sessions.Count; i++)
+        {
+            if (alreadyMatched.Contains(i)) continue;
+            if (!string.Equals(Norm(sessions[i].ProcessName), wanted, StringComparison.OrdinalIgnoreCase)) continue;
+            if (sessions[i].Pid == entry.Pid) return i;
+        }
+        for (var i = 0; i < sessions.Count; i++)
+        {
+            if (alreadyMatched.Contains(i)) continue;
+            if (string.Equals(Norm(sessions[i].ProcessName), wanted, StringComparison.OrdinalIgnoreCase)) return i;
+        }
+        return -1;
+    }
+
+    private static string MakeSessionBaseKey(string processName, uint pid)
+    {
+        var n = Norm((processName ?? "").Trim());
+        if (n.Length == 0) n = pid == 0 ? "System" : "PID";
+        return n + ":" + pid.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static RestoreVolumeEntry MakeRestoreEntry(CachedSession s, float volume, DateTimeOffset? savedAt = null) =>
+        new RestoreVolumeEntry
+        {
+            Key = s.Key,
+            Process = s.ProcessName,
+            Pid = s.Pid,
+            Volume = Math.Clamp(volume, 0f, 1f),
+            SavedAt = savedAt ?? DateTimeOffset.UtcNow
+        };
+
+    private void AddOrphanLocked(RestoreVolumeEntry entry)
+    {
+        if (entry == null || string.IsNullOrWhiteSpace(entry.Key) || !float.IsFinite(entry.Volume)) return;
+        _orphanRestores[entry.Key] = new RestoreVolumeEntry
+        {
+            Key = entry.Key,
+            Process = (entry.Process ?? "").Trim(),
+            Pid = entry.Pid,
+            Volume = Math.Clamp(entry.Volume, 0f, 1f),
+            SavedAt = entry.SavedAt == default ? DateTimeOffset.UtcNow : entry.SavedAt
+        };
+    }
+
+    private void AddOrphanLocked(string key, string processName, uint pid, float volume) =>
+        AddOrphanLocked(new RestoreVolumeEntry
+        {
+            Key = key,
+            Process = processName,
+            Pid = pid,
+            Volume = volume,
+            SavedAt = DateTimeOffset.UtcNow
+        });
+
+    private void MoveSessionToOrphanLocked(CachedSession s)
+    {
+        if (s.UserOverride)
+        {
+            _originalVolumes.Remove(s.Key);
+            return;
+        }
+        var hasBaseline = false;
+        var baseline = 0f;
+        if (s.LimitApplied && !float.IsNaN(s.LimitOriginal))
+        {
+            baseline = s.LimitOriginal;
+            hasBaseline = true;
+        }
+        if (_originalVolumes.TryGetValue(s.Key, out var duckEntry))
+        {
+            if (!hasBaseline) baseline = duckEntry.Volume;
+            hasBaseline = true;
+        }
+        _originalVolumes.Remove(s.Key);
+        if (hasBaseline) AddOrphanLocked(s.Key, s.ProcessName, s.Pid, baseline);
+    }
+
+    private void PreserveAllSessionsAsOrphansLocked()
+    {
+        foreach (var s in _sessions) MoveSessionToOrphanLocked(s);
+    }
+
+    private void PreserveMissingOriginalsAsOrphansLocked()
+    {
+        if (_originalVolumes.Count == 0) return;
+        var present = new HashSet<string>(_sessions.Select(s => s.Key), StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in _originalVolumes.ToList())
+        {
+            if (present.Contains(pair.Key)) continue;
+            AddOrphanLocked(new RestoreVolumeEntry
+            {
+                Key = pair.Value.Key,
+                Process = pair.Value.Process,
+                Pid = pair.Value.Pid,
+                Volume = pair.Value.Volume,
+                SavedAt = DateTimeOffset.UtcNow
+            });
+        }
+    }
+
+    private static void CopySessionState(CachedSession from, CachedSession to)
+    {
+        to.LastAppliedVolume = from.LastAppliedVolume;
+        to.UserOverride = from.UserOverride;
+        to.LimitOriginal = from.LimitOriginal;
+        to.LimitApplied = from.LimitApplied;
+        to.LimitCeiling = from.LimitCeiling;
+    }
+
+    private void RestoreStaleOriginalsLocked(HashSet<string> activeKeys)
+    {
+        if (_originalVolumes.Count == 0) return;
+        var stale = _originalVolumes.Keys.Where(k => !activeKeys.Contains(k)).ToList();
+        foreach (var key in stale)
+        {
+            if (!_originalVolumes.TryGetValue(key, out var entry)) continue;
+            _originalVolumes.Remove(key);
+            CachedSession? session = null;
+            foreach (var s in _sessions)
+                if (string.Equals(s.Key, key, StringComparison.OrdinalIgnoreCase)) { session = s; break; }
+            if (session != null)
+            {
+                if (!session.UserOverride)
+                {
+                    try { session.Control.SimpleAudioVolume.Volume = Math.Clamp(entry.Volume, 0f, 1f); }
+                    catch (Exception ex) { Log.Warn("audio.restore-volume", ex); }
+                }
+                session.LastAppliedVolume = float.NaN;
+            }
+            else
+            {
+                // Сессия уже исчезла, но исходную громкость не теряем: вернём при следующем появлении.
+                AddOrphanLocked(entry);
+            }
+        }
+    }
+
+    private void LoadPendingRestoreLocked()
+    {
+        var now = DateTimeOffset.UtcNow;
+        foreach (var entry in SettingsStore.ReadRestoreEntries())
+        {
+            if (entry.SavedAt != default && now - entry.SavedAt > RestorePointMaxAge) continue;
+            if (!_orphanRestores.ContainsKey(entry.Key)) _orphanRestores[entry.Key] = entry;
+        }
+    }
+
+    private void ApplyOrphanRestoresLocked()
+    {
+        if (_orphanRestores.Count == 0 || _sessions.Count == 0) return;
+        var changed = false;
+        var candidates = _sessions
+            .Select(s => new SessionMatchCandidate(s.Key, s.ProcessName, s.Pid))
+            .ToList();
+        var matched = new HashSet<int>();
+        var now = DateTimeOffset.UtcNow;
+        foreach (var key in _orphanRestores.Keys.ToList())
+        {
+            var entry = _orphanRestores[key];
+            if (entry.SavedAt != default && now - entry.SavedAt > RestorePointMaxAge)
+            {
+                _orphanRestores.Remove(key);
+                changed = true;
+                continue;
+            }
+
+            var index = FindOrphanMatch(entry, candidates, matched);
+            if (index < 0) continue;
+            var match = _sessions[index];
+            try
+            {
+                var volume = Math.Clamp(entry.Volume, 0f, 1f);
+                match.Control.SimpleAudioVolume.Volume = volume;
+                match.LastAppliedVolume = volume;
+                match.UserOverride = false;
+                matched.Add(index);
+                _orphanRestores.Remove(key);
+                changed = true;
+                Log.Info("audio.pending-restore", "возвращена громкость " + match.ProcessName + " (" + volume.ToString("0.00", CultureInfo.InvariantCulture) + ")");
+            }
+            catch (Exception ex)
+            {
+                // Сессия могла успеть закрыться: запись останется до следующего обновления списка.
+                Log.Warn("audio.pending-restore", ex);
+            }
+        }
+        if (changed) _lastRestoreSignature = "";
     }
 
     /// <summary>
@@ -1037,30 +1303,13 @@ public sealed class AudioDuckingEngine : IDisposable
             {
                 // Сессию, которую пользователь подкрутил сам, восстанавливать нельзя:
                 // его значение затёрло бы наше «исходное».
-                if (!s.UserOverride && _originalVolumes.TryGetValue(s.Key, out var vol))
-                    s.Control.SimpleAudioVolume.Volume = Math.Clamp(vol, 0f, 1f);
+                if (!s.UserOverride && _originalVolumes.TryGetValue(s.Key, out var entry))
+                    s.Control.SimpleAudioVolume.Volume = Math.Clamp(entry.Volume, 0f, 1f);
             }
             catch (Exception ex) { Log.Warn("audio.restore-volume", ex); }
             // Громкость вернули: следующее приглушение обязано записать значение заново.
             s.LastAppliedVolume = float.NaN;
         }
-    }
-
-    private void TryApplyPendingRestoreLocked()
-    {
-        var pending = SettingsStore.ReadRestorePoint();
-        if (pending.Count == 0) return;
-        foreach (var s in _sessions)
-        {
-            try
-            {
-                if (pending.TryGetValue(s.Key, out var vol))
-                    s.Control.SimpleAudioVolume.Volume = Math.Clamp(vol, 0f, 1f);
-            }
-            catch (Exception ex) { Log.Warn("audio.pending-restore", ex); }
-        }
-        SettingsStore.ClearRestorePoint();
-        Log.Info("audio.pending-restore", "восстановлены уровни после прошлого запуска");
     }
 
     private EngineSnapshot MakeSnapshotLocked(EngineStatus status, double sourcePeak, AppSettings settings, bool speaking)
@@ -1268,7 +1517,9 @@ public sealed class AudioDuckingEngine : IDisposable
             _pauseTimer?.Dispose(); _pauseTimer = null;
             ReleaseVolumeLimitsLocked(keepDuckedForRestore: true);
             ApplyOriginalVolumesLocked();
-            SettingsStore.ClearRestorePoint();
+            PreserveMissingOriginalsAsOrphansLocked();
+            _originalVolumes.Clear();
+            UpdateRestorePointLocked();
             _knownSessions.Clear();
             _sessions.Clear();
             _cachedDevice = null;
@@ -1304,14 +1555,12 @@ public sealed class AudioDuckingEngine : IDisposable
         /// <summary>Текущий сглаженный предел громкости (0..1); NaN — ещё не наблюдался.</summary>
         public float LimitCeiling { get; set; } = float.NaN;
 
-        public CachedSession(AudioSessionControl control, uint pid, string processName)
+        public CachedSession(AudioSessionControl control, uint pid, string processName, string key)
         {
             Control = control;
             Pid = pid;
             ProcessName = processName;
-            var n = processName.Trim();
-            if (n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) n = n[..^4];
-            Key = n + ":" + pid.ToString(CultureInfo.InvariantCulture);
+            Key = key;
         }
     }
 }

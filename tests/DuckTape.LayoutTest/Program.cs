@@ -533,7 +533,7 @@ internal static class Program
                 Notes = new UpdateNotes { Ru = notes, En = notes },
                 Setup = new UpdateSetup
                 {
-                    Url = "https://example.test/DuckTape-Setup.exe",
+                    Url = "https://github.com/Huivsky/DuckTape/releases/download/v0.6.0/DuckTape-Setup.exe",
                     Size = payload.Length,
                     Sha256 = sha
                 }

@@ -3,13 +3,14 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
+    <NoWarn>$(NoWarn);CS8603</NoWarn>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <AssemblyName>DuckTape-Setup</AssemblyName>
     <RootNamespace>DuckTape.Setup</RootNamespace>
     <ApplicationIcon>..\..\src\DuckTape\Assets\DuckTape.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.7.3</Version>
+    <Version>0.7.4</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <Product>DuckTape</Product>
@@ -21,6 +22,10 @@
     <RepositoryType>git</RepositoryType>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\InstallFiles.cs" Link="InstallFiles.cs" />
+  </ItemGroup>
 
   <ItemGroup>
     <Resource Include="..\..\src\DuckTape\Assets\DuckTape.ico" Link="Assets\DuckTape.ico" />

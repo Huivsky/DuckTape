@@ -4,6 +4,7 @@
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
+    <NoWarn>$(NoWarn);CS8603</NoWarn>
     <ImplicitUsings>disable</ImplicitUsings>
     <RootNamespace>DuckTape.SmokeTest</RootNamespace>
     <UseWPF>true</UseWPF>
@@ -32,6 +33,7 @@
     <Compile Include="..\..\src\DuckTape\Ui\UpdateService.cs" LinkBase="Ui" />
     <Compile Include="..\..\installer\DuckTape.Setup\LaunchArgs.cs" LinkBase="Setup" />
     <Compile Include="..\..\installer\DuckTape.Setup\SetupArgs.cs" LinkBase="Setup" />
+    <Compile Include="..\..\installer\Shared\InstallFiles.cs" LinkBase="Setup" />
   </ItemGroup>
 
   <ItemGroup>

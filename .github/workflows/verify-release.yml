@@ -20,6 +20,9 @@ jobs:
   verify:
     runs-on: windows-latest
     steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
       - name: Verify release assets, install, update and uninstall
         shell: pwsh
         env:
@@ -110,7 +113,26 @@ jobs:
 
             if ($expectSigned) { Assert-SignPathSignature $setup }
 
-            $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            $envelope = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            Assert-True ($envelope.schema -eq 1 -and $envelope.payload -and $envelope.signature) 'manifest is a signed envelope'
+            $signatureSource = Get-Content -LiteralPath 'src\DuckTape\Ui\UpdateFeed.cs' -Raw -Encoding UTF8
+            $keyMatch = [regex]::Match($signatureSource, 'PublicKeyBase64\s*=\s*"([^"]+)"')
+            Assert-True $keyMatch.Success 'pinned update public key is present in source'
+            $payloadBytes = [Convert]::FromBase64String([string]$envelope.payload)
+            $signatureBytes = [Convert]::FromBase64String([string]$envelope.signature)
+            $ecdsa = [System.Security.Cryptography.ECDsa]::Create()
+            try {
+              $readBytes = 0
+              $ecdsa.ImportSubjectPublicKeyInfo([Convert]::FromBase64String($keyMatch.Groups[1].Value), [ref]$readBytes)
+              $signatureOk = $ecdsa.VerifyData($payloadBytes, $signatureBytes,
+                [System.Security.Cryptography.HashAlgorithmName]::SHA256,
+                [System.Security.Cryptography.DSASignatureFormat]::IeeeP1363FixedFieldConcatenation)
+            }
+            finally {
+              $ecdsa.Dispose()
+            }
+            Assert-True $signatureOk 'manifest signature matches the pinned public key'
+            $manifest = [System.Text.Encoding]::UTF8.GetString($payloadBytes) | ConvertFrom-Json
             Assert-True ($manifest.version -eq $version) "manifest version is $version"
             Assert-True ($manifest.channel -eq 'stable') 'manifest channel is stable'
             Assert-True ($manifest.setup.url -eq $setupAsset.browser_download_url) 'manifest download link matches the release installer asset'

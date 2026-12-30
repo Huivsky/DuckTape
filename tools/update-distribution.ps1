@@ -80,6 +80,15 @@ function Replace-Required {
     return $regex.Replace($Text, $Replacement)
 }
 
+function ConvertTo-ManifestPayload {
+    param([Parameter(Mandatory = $true)]$Object)
+    if ($null -ne $Object.PSObject.Properties['payload'] -and $null -ne $Object.PSObject.Properties['signature']) {
+        $payloadBytes = [Convert]::FromBase64String([string]$Object.payload)
+        return ([System.Text.Encoding]::UTF8.GetString($payloadBytes) | ConvertFrom-Json)
+    }
+    return $Object
+}
+
 function Assert-Hash {
     param([Parameter(Mandatory = $true)][string]$Value, [string]$Source)
     $value = $Value.Trim().ToLowerInvariant()
@@ -117,7 +126,7 @@ if (-not [string]::IsNullOrWhiteSpace($Sha256)) {
 else {
     if (-not [string]::IsNullOrWhiteSpace($UpdateManifestPath)) {
         $manifestPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($UpdateManifestPath)
-        $manifest = (Read-Text $manifestPath) | ConvertFrom-Json
+        $manifest = ConvertTo-ManifestPayload ((Read-Text $manifestPath) | ConvertFrom-Json)
         $manifestSource = $manifestPath
     }
     else {
@@ -128,7 +137,7 @@ else {
             [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
         }
         $manifestUrl = "https://github.com/Huivsky/DuckTape/releases/download/$tag/update.json"
-        $manifest = Invoke-RestMethod -Uri $manifestUrl -Headers @{ 'User-Agent' = 'DuckTape-distribution' }
+        $manifest = ConvertTo-ManifestPayload (Invoke-RestMethod -Uri $manifestUrl -Headers @{ 'User-Agent' = 'DuckTape-distribution' })
         $manifestSource = $manifestUrl
     }
     if ([string]$manifest.version -ne $Version) {
