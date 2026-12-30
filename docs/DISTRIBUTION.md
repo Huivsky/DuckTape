@@ -1,6 +1,6 @@
 # Дистрибуция
 
-Релиз `0.7.2` опубликован на GitHub. Scoop уже обновлён до `0.7.2`, пакет Chocolatey `0.7.2` одобрен и опубликован, PR WinGet обновлён до `0.7.2` и ждёт одобрения модератора. Сборки не подписаны, поэтому Windows SmartScreen может предупреждать о неизвестном издателе. Контрольные суммы везде берутся из `update.json` и страницы релиза. Kaspersky подтвердил, что срабатывание на `0.7.2` было ложным и будет исправлено в обновлении баз; подробности в [ANTIVIRUS.md](ANTIVIRUS.md).
+Релиз `0.7.4` опубликован на GitHub. Scoop обновлён до `0.7.4`, PR WinGet обновлён до `0.7.4` и ждёт одобрения модератора. Пакет Chocolatey `0.7.4` собран и готов к отправке; в Chocolatey пока опубликован `0.7.2`. Сборки не подписаны, поэтому Windows SmartScreen может предупреждать о неизвестном издателе. Контрольные суммы везде берутся из `update.json` и страницы релиза. Kaspersky подтвердил, что срабатывание на `0.7.2` было ложным и будет исправлено в обновлении баз; подробности в [ANTIVIRUS.md](ANTIVIRUS.md).
 
 ## Scoop
 
@@ -11,13 +11,13 @@ scoop bucket add ducktape https://github.com/Huivsky/scoop-ducktape
 scoop install ducktape
 ```
 
-Исходный манифест лежит в `packaging/scoop/ducktape.json`, копия для Scoop находится в `bucket/ducktape.json` репозитория бакета. Сейчас в бакете опубликован `0.7.2`. Установщик запускается тихо с параметрами `/S /NoDesktop /NoAutoStart /NoLaunch /DIR=$dir /managed scoop`. Удаление выполняет `DuckTapeUninstall.exe /quiet`. `checkver` и `autoupdate` настроены на GitHub Releases и `update.json`. Обновление установленной копии: `scoop update ducktape`.
+Исходный манифест лежит в `packaging/scoop/ducktape.json`, копия для Scoop находится в `bucket/ducktape.json` репозитория бакета. Сейчас в бакете опубликован `0.7.4`. Установщик запускается тихо с параметрами `/S /NoDesktop /NoAutoStart /NoLaunch /DIR=$dir /managed scoop`. Удаление выполняет `DuckTapeUninstall.exe /quiet`. `checkver` и `autoupdate` настроены на GitHub Releases и `update.json`. Обновление установленной копии: `scoop update ducktape`.
 
 ## WinGet
 
-Манифест: `packaging/winget/0.7.2`, идентификатор пакета `Hoovsky.DuckTape`.
+Манифест: `packaging/winget/0.7.4`, идентификатор пакета `Hoovsky.DuckTape`.
 
-Открыт PR: [microsoft/winget-pkgs#518725](https://github.com/microsoft/winget-pkgs/pull/518725), он обновлён до `0.7.2`. PR ждёт одобрения модератора. До его вливания команда `winget install Hoovsky.DuckTape` не работает. После вливания установка будет такой:
+Открыт PR: [microsoft/winget-pkgs#518725](https://github.com/microsoft/winget-pkgs/pull/518725), он обновлён до `0.7.4`. PR ждёт одобрения модератора. До его вливания команда `winget install Hoovsky.DuckTape` не работает. После вливания установка будет такой:
 
 ```powershell
 winget install Hoovsky.DuckTape
@@ -32,16 +32,16 @@ winget install Hoovsky.DuckTape
 ```powershell
 choco pack packaging\chocolatey\ducktape\ducktape.nuspec --outputdirectory dist
 choco apikey add --source https://push.chocolatey.org/ --key <API-ключ>
-choco push dist\ducktape.0.7.2.nupkg --source https://push.chocolatey.org/
+choco push dist\ducktape.0.7.4.nupkg --source https://push.chocolatey.org/
 ```
 
-Пакет скачивает установщик из GitHub Release и проверяет SHA-256. Тихая установка использует `/S /NoDesktop /NoAutoStart /NoLaunch /managed chocolatey`. Обновление установленной копии: `choco upgrade ducktape`. Пакет `ducktape 0.7.2` одобрен и опубликован 28 декабря 2026 года в [community.chocolatey.org](https://community.chocolatey.org/packages/ducktape/0.7.2), установка: `choco install ducktape`. Для следующих публикаций нужен аккаунт на [community.chocolatey.org](https://community.chocolatey.org/) и API-ключ из личного кабинета.
+Пакет скачивает установщик из GitHub Release и проверяет SHA-256. Тихая установка использует `/S /NoDesktop /NoAutoStart /NoLaunch /managed chocolatey`. Обновление установленной копии: `choco upgrade ducktape`. В [community.chocolatey.org](https://community.chocolatey.org/packages/ducktape/0.7.2) опубликован пакет `ducktape 0.7.2` (28 декабря 2026 года); пакет `0.7.4` уже собран, для его отправки нужен API-ключ из личного кабинета [community.chocolatey.org](https://community.chocolatey.org/). Установка: `choco install ducktape`.
 
 ## Пакетные менеджеры и самообновление
 
 Ключ установщика `/managed <id>` пишет в папку установки маркер `DuckTape.managed` с идентификатором `scoop`, `winget` или `chocolatey`. Приложение считает такую копию управляемой: не запускает встроенный установщик обновлений и автоматическую установку после загрузки, а показывает команду обновления своего менеджера. Обычный установщик без `/managed` удаляет маркер, поэтому ручная установка поверх управляемой копии снова включает самообновление.
 
-Установщик `0.7.2` этот ключ поддерживает. В Scoop уже обновлён манифест до `0.7.2`, пакет Chocolatey `0.7.2` опубликован, PR WinGet обновлён до `0.7.2`. Уже установленные копии `0.7.0`, поставленные из старых пакетов, всё ещё могут самообновляться в обход менеджера, пока сам пакет не обновлён до `0.7.2`. Флаги `/managed` добавлены в манифесты `packaging/*`, а `tools/update-distribution.ps1` сохраняет их и шаблоны `autoupdate` при обновлении версии.
+Установщик `0.7.4` этот ключ поддерживает. В Scoop обновлён манифест до `0.7.4`, PR WinGet обновлён до `0.7.4`, в Chocolatey опубликован `0.7.2`, а пакет `0.7.4` собран и ждёт отправки. Уже установленные копии `0.7.0`, поставленные из старых пакетов, всё ещё могут самообновляться в обход менеджера, пока сам пакет не обновлён до версии с поддержкой `/managed`. Флаги `/managed` добавлены в манифесты `packaging/*`, а `tools/update-distribution.ps1` сохраняет их и шаблоны `autoupdate` при обновлении версии.
 
 ## Новый релиз
 
