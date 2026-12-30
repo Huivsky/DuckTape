@@ -1,0 +1,56 @@
+<UserControl x:Class="DuckTape.Ui.VolumeChart"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Focusable="False">
+    <!-- Две дорожки на общей шкале времени: тишина → речь → пауза → музыка вернулась.
+         Координаты: дорожки X 132–720, речь 232–490, пауза 490–560. -->
+    <Viewbox Stretch="Uniform" HorizontalAlignment="Stretch">
+        <Canvas Width="720" Height="184">
+            <Canvas Width="720" Height="184">
+                <Canvas.Clip>
+                    <GeometryGroup>
+                        <RectangleGeometry Rect="132,0,588,68" RadiusX="10" RadiusY="10" />
+                        <RectangleGeometry Rect="132,76,588,78" RadiusX="10" RadiusY="10" />
+                    </GeometryGroup>
+                </Canvas.Clip>
+                <Rectangle Canvas.Left="132" Width="588" Height="154" Fill="{StaticResource PanelDeep}" />
+                <Rectangle Canvas.Left="232" Width="258" Height="154" Fill="{StaticResource AmberSoft}" Opacity="0.75" />
+                <Rectangle Canvas.Left="490" Width="70" Height="154" Fill="{StaticResource PanelHover}" Opacity="0.75" />
+
+                <!-- Голос: точки — тишина, столбики — две фразы с короткой паузой между ними -->
+                <Path Data="M146,34 H226 M354,34 H372 M498,34 H710" Stroke="{StaticResource TextDim}" StrokeThickness="3" StrokeDashArray="0 2.667" StrokeDashCap="Round" Opacity="0.7" />
+                <Path Data="M242,28 V40 M250,21 V47 M258,14 V54 M266,24 V44 M274,10 V58 M282,18 V50 M290,26 V42 M298,12 V56 M306,20 V48 M314,9 V59 M322,17 V51 M330,25 V43 M338,29 V39 M386,27 V41 M394,16 V52 M402,22 V46 M410,10 V58 M418,19 V49 M426,13 V55 M434,25 V43 M442,11 V57 M450,18 V50 M458,23 V45 M466,14 V54 M474,24 V44 M482,29 V39"
+                      Stroke="{StaticResource Amber}" StrokeThickness="4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+
+                <!-- Музыка: пунктир — обычная громкость, заливка — то, что слышно -->
+                <Path Data="M132,94 H720" Stroke="{StaticResource LineStrong}" StrokeThickness="1" StrokeDashArray="4 4" />
+                <Path Data="M132,94 L236,94 C 258,94 258,134 282,134 L560,134 C 590,134 590,94 622,94 L720,94 V154 H132 Z">
+                    <Path.Fill>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#6663C9DA" Offset="0" />
+                            <GradientStop Color="#1463C9DA" Offset="1" />
+                        </LinearGradientBrush>
+                    </Path.Fill>
+                </Path>
+                <Path Data="M132,94 L236,94 C 258,94 258,134 282,134 L560,134 C 590,134 590,94 622,94 L720,94"
+                      Stroke="{StaticResource WaterFoam}" StrokeThickness="3" StrokeLineJoin="Round" />
+            </Canvas>
+
+            <!-- Названия дорожек -->
+            <Path Canvas.Left="0" Canvas.Top="26" Data="{StaticResource IconMic}" Fill="{StaticResource Amber}" Stretch="Uniform" Width="15" Height="15" />
+            <Grid Canvas.Left="23" Canvas.Top="0" Width="100" Height="68">
+                <TextBlock Text="Голос в чате" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Amber}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            </Grid>
+            <Path Canvas.Left="0" Canvas.Top="107" Data="{StaticResource IconVolumeDown}" Fill="{StaticResource WaterFoam}" Stretch="Uniform" Width="15" Height="15" />
+            <Grid Canvas.Left="23" Canvas.Top="76" Width="100" Height="78">
+                <TextBlock Text="Громкость музыки" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource WaterFoam}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            </Grid>
+
+            <!-- Этапы под шкалой -->
+            <TextBlock Canvas.Left="132" Canvas.Top="163" Width="100" TextAlignment="Center" Text="Тишина" FontSize="12.5" Foreground="{StaticResource TextSoft}" />
+            <TextBlock Canvas.Left="232" Canvas.Top="163" Width="258" TextAlignment="Center" Text="Речь идёт — музыка тише" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Amber}" />
+            <TextBlock Canvas.Left="490" Canvas.Top="163" Width="70" TextAlignment="Center" Text="Пауза" FontSize="12.5" Foreground="{StaticResource TextSoft}" />
+            <TextBlock Canvas.Left="560" Canvas.Top="163" Width="160" TextAlignment="Center" Text="Музыка вернулась" FontSize="12.5" Foreground="{StaticResource WaterFoam}" />
+        </Canvas>
+    </Viewbox>
+</UserControl>

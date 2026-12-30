@@ -649,6 +649,7 @@ public static class Loc
         ["Громкость музыки"] = "Music volume",
         ["Тишина"] = "Silence",
         ["Речь идёт — музыка тише"] = "Speech is on — music is down",
+        ["Музыка вернулась"] = "Music is back",
         ["Что важно знать"] = "Good to know",
         ["Понятно"] = "Got it",
         ["Показать обучение"] = "Show tour",
