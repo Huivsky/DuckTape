@@ -1,4 +1,20 @@
 {
+  "0.7.6": {
+    "ru": [
+      "На «Ленте» над уткой появился пузырь с репликами и кнопками: подсказки, приглашение оставить отзыв, вопрос о добавлении приложения, предложение включить фильтр эха и обновления показываются по одному и по приоритету. Клик по утке показывает редкую живую реплику.",
+      "В пузыре можно сразу ответить на вопрос: принять или отклонить добавление приложения, включить фильтр эха, открыть форму отзыва или отложить приглашение на неделю. При открытой справке или обучении пузырь скрыт, а при «Уменьшить движение» обходится без анимации.",
+      "Если окно DuckTape открыто, обновление больше не перезапускает приложение без спроса: утка предлагает установить его кнопками «Обновить» и «Позже». При скрытом окне и включённой установке после загрузки обновление ставится тихо, а если окно открыли во время загрузки, установщик ждёт подтверждения.",
+      "Утка сообщает о смене профиля и микрофонного режима, добавлении цели, пропаже источника или устройства вывода, возврате после приглушения или паузы и о завершении обучения.",
+      "Окно больше не обрезает подпись цели на «Ленте»: после удаления старых плашек его ширина не опускается ниже 1000 пикселей."
+    ],
+    "en": [
+      "Tape now has a speech bubble above the duck with phrases and buttons: hints, the feedback invite, the add-app question, the echo filter offer and update offers appear one at a time in priority order. Clicking the duck shows a rare live phrase.",
+      "The bubble lets you answer right away: accept or decline adding an app, turn on the echo filter, open the feedback form or snooze the invite for a week. The bubble is hidden during help or the tour, and Reduce Motion skips the animation.",
+      "When the DuckTape window is open, an update no longer restarts the app without asking: the duck offers to install it with Update and Later buttons. With the window hidden and install-after-download enabled, the update installs silently; if the window is opened during the download, the installer waits for confirmation.",
+      "The duck reports profile and microphone mode changes, added targets, a missing source or output device, returning after ducking or pause, and tour completion.",
+      "The window no longer clips the target label on Tape: after the old banners were removed, its width no longer drops below 1000 pixels."
+    ]
+  },
   "0.7.5": {
     "ru": [
       "Тихое обновление и закрытие перед установкой надёжнее: при сбое установщик снова запускает прежнюю версию и показывает ошибку, а на плавный возврат громкости и закрытие даётся больше времени.",

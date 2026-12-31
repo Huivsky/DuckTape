@@ -57,13 +57,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-installer.ps1
 
 Скрипт публикует portable-сборку (`tools\publish-portable.ps1`), компилирует `DuckTapeUninstall.exe` с версией из проекта (`tools\build-uninstaller.ps1`), упаковывает файлы в zip, собирает self-contained single-file `dist\DuckTape-Setup.exe` и формирует подписанный `dist\update.json` с версией, заметками `tools\update-notes.json`, размером и SHA-256 установщика (`tools\write-update-manifest.ps1`). Для подписи манифеста нужен закрытый ключ ECDSA P-256 в переменной `DUCKTAPE_UPDATE_SIGNING_KEY` или в параметре `-PrivateKeyPath`. Обе single-file сборки сжимаются через `EnableCompressionInSingleFile`, чтобы уменьшить размер установщика. Если portable-сборка уже опубликована, добавьте `-SkipPublish`, чтобы не публиковать её заново. Для сборки установщика из уже подписанных файлов используйте `-PortableExePath`, `-UninstallerPath` и `-SkipManifest`.
 
-Релиз публикуется автоматически workflow `.github/workflows/release.yml` при отправке тега `v<версия>` (например, `v0.7.5`). Workflow проверяет, что тег совпадает с `<Version>` в `src\DuckTape\DuckTape.csproj`, собирает решение в Release, запускает офлайн-smoke `--no-audio`, собирает установщик и создаёт GitHub Release с файлами `DuckTape-Setup.exe` и `update.json` и заметками RU/EN из манифеста. Для подписи `update.json` в секретах репозитория должен быть задан `UPDATE_SIGNING_KEY` с PEM закрытого ключа ECDSA P-256; без него релизный workflow останавливается до сборки.
+Релиз публикуется автоматически workflow `.github/workflows/release.yml` при отправке тега `v<версия>` (например, `v0.7.6`). Workflow проверяет, что тег совпадает с `<Version>` в `src\DuckTape\DuckTape.csproj`, собирает решение в Release, запускает офлайн-smoke `--no-audio`, собирает установщик и создаёт GitHub Release с файлами `DuckTape-Setup.exe` и `update.json` и заметками RU/EN из манифеста. Для подписи `update.json` в секретах репозитория должен быть задан `UPDATE_SIGNING_KEY` с PEM закрытого ключа ECDSA P-256; без него релизный workflow останавливается до сборки.
 
 Если в переменных репозитория задано `SIGNPATH_ENABLED=true`, workflow может включить подпись SignPath Foundation: приложение и удалятор подписываются первыми, затем из них собирается установщик и подписывается вторым запросом. Сейчас заявка в SignPath Foundation не одобрена, подпись не подключена и `SIGNPATH_ENABLED` не задан, поэтому релизы выходят неподписанными и явно помечаются в примечаниях. Подготовленная настройка переменных, секрета и конфигураций SignPath описана в [SIGNPATH.md](SIGNPATH.md). Workflow поддерживает стабильные теги, совпадающие с версией проекта; для предварительных версий его нужно доработать отдельно.
 
 ```powershell
-git tag v0.7.5
-git push origin v0.7.5
+git tag v0.7.6
+git push origin v0.7.6
 ```
 
 ## Проверки
