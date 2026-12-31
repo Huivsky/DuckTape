@@ -358,7 +358,7 @@ public partial class MainWindow
             Opacity = 0.65,
             Margin = new Thickness(0, 2, 0, 2)
         });
-        _autoInstallToggle = AddToggleRow(UpdateRows, "Сразу устанавливать после загрузки", "После загрузки установщик проверит размер и SHA-256, установит обновление и перезапустит DuckTape.",
+        _autoInstallToggle = AddToggleRow(UpdateRows, "Сразу устанавливать после загрузки", "После загрузки установщик проверит размер и SHA-256 и установит обновление, если окно DuckTape скрыто. Когда окно открыто, утка предложит установить обновление.",
             s => s.AutoInstallUpdate, (s, v) => s.AutoInstallUpdate = v, false);
     }
 

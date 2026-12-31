@@ -263,6 +263,7 @@ internal static class Program
         failures += RunOnboardingTests();
         failures += RunWhatsNewTests();
         failures += RunHintTests();
+        failures += RunDuckPhraseTests();
         failures += RunInstallerLaunchArgsTests();
         failures += RunUpdateTests();
         failures += RunRestoreStateTests();
@@ -784,7 +785,7 @@ internal static class Program
         var s = store.Current;
         var saved = s.FindProfile("Игровые цели (2)");
         failures += Check("59. v4 → v5: обычный список активен, игровой сохранён без конфликта имён",
-            s.SettingsVersion == 10 && s.Profile == "Работа" && s.Targets is [{ Process: "Spotify", LevelPercent: 15 }] &&
+            s.SettingsVersion == 11 && s.Profile == "Работа" && s.Targets is [{ Process: "Spotify", LevelPercent: 15 }] &&
             s.FindProfile("Игровые цели")?.HoldMs == 456 && saved is { HoldMs: 1234, Sources: null, AutoProcess: "" } &&
             saved.Targets is [{ Process: "cs2", LevelPercent: 60 }, { Process: "game*", Enabled: false }], "без слияния");
         failures += Check("60. Устаревший хоткей удалён, порядок других действий сохранён",
@@ -835,7 +836,7 @@ internal static class Program
         store.Save();
         s = Load().Current;
         failures += Check("67. v5 → v6: панель профилей остаётся включённой",
-            s.SettingsVersion == 10 && s.ShowProfiles && s.Profile == "Работа", "опция сохранена");
+            s.SettingsVersion == 11 && s.ShowProfiles && s.Profile == "Работа", "опция сохранена");
         store = Load("""{"SettingsVersion":6,"ShowProfiles":false,"Targets":[]}""");
         store.Save();
         s = Load().Current;
@@ -845,13 +846,13 @@ internal static class Program
         store.Save();
         s = Load().Current;
         failures += Check("87. v7 → v8: обучение у старых настроек пройдено, подсказки и версия очищены",
-            s.SettingsVersion == 10 && s.OnboardingCompleted && s.OnboardingStep == OnboardingTour.LastStep &&
+            s.SettingsVersion == 11 && s.OnboardingCompleted && s.OnboardingStep == OnboardingTour.LastStep &&
             s.SeenHints.SequenceEqual(new[] { "sources" }) && s.LastRunVersion == "0.4.0" && s.SeenVersion == "",
             "миграция без потери подсказок");
         File.Delete(path);
         s = Load().Current;
         failures += Check("88. Чистая установка: обучение первого запуска ещё не пройдено",
-            s.SettingsVersion == 10 && !s.OnboardingCompleted && s.OnboardingStep == 0 &&
+            s.SettingsVersion == 11 && !s.OnboardingCompleted && s.OnboardingStep == 0 &&
             s.SeenHints.Count == 0 && s.LastRunVersion == "" && s.SeenVersion == "", "новый settings.json");
         s.ShowProfiles = true;
         s.OnboardingCompleted = true;
@@ -882,13 +883,13 @@ internal static class Program
         store.Save();
         s = Load().Current;
         failures += Check("97. v8 → v9: автообновление выключено по умолчанию, поля пустые",
-            s.SettingsVersion == 10 && !s.AutoUpdateCheck && !s.AutoInstallUpdate &&
+            s.SettingsVersion == 11 && !s.AutoUpdateCheck && !s.AutoInstallUpdate &&
             s.SkippedUpdateVersion == "" && s.LastUpdateCheckUtc == "", "новые поля версии 9");
         store = Load("""{"SettingsVersion":8,"AutoUpdateCheck":true,"AutoInstallUpdate":true,"SkippedUpdateVersion":" 0.5.0 ","LastUpdateCheckUtc":" 2026-12-21T10:00:00.0000000+00:00 ","Targets":[]}""");
         store.Save();
         s = Load().Current;
         failures += Check("97б. v8 → v9: включённые проверки и значения сохраняются",
-            s.SettingsVersion == 10 && s.AutoUpdateCheck && s.AutoInstallUpdate &&
+            s.SettingsVersion == 11 && s.AutoUpdateCheck && s.AutoInstallUpdate &&
             s.SkippedUpdateVersion == "0.5.0" &&
             s.LastUpdateCheckUtc == "2026-12-21T10:00:00.0000000+00:00", "без сброса");
         store = Load("""{"SettingsVersion":8,"SkippedUpdateVersion":"bad","LastUpdateCheckUtc":"вчера","Targets":[]}""");
@@ -900,16 +901,29 @@ internal static class Program
         store.Save();
         s = Load().Current;
         failures += Check("103. v9 → v10: счётчик работы и приглашение оставить отзыв пустые",
-            s.SettingsVersion == 10 && s.FeedbackUsageSeconds == 0 && !s.FeedbackPromptDismissed,
-            "новые поля версии 10");
+            s.SettingsVersion == 11 && s.FeedbackUsageSeconds == 0 && !s.FeedbackPromptDismissed &&
+            s.FeedbackPromptSnoozedUntilUtc == "",
+            "новые поля версий 10 и 11");
         s.FeedbackUsageSeconds = 321;
         s.FeedbackPromptDismissed = true;
+        s.FeedbackPromptSnoozedUntilUtc = "2027-01-07T10:00:00.0000000+00:00";
         var feedbackCopy = s.Clone();
-        failures += Check("104. Clone копирует счётчик работы и отказ от приглашения",
-            feedbackCopy.FeedbackUsageSeconds == 321 && feedbackCopy.FeedbackPromptDismissed,
-            "поля версии 10");
+        failures += Check("104. Clone копирует счётчик работы, отказ и отсрочку приглашения",
+            feedbackCopy.FeedbackUsageSeconds == 321 && feedbackCopy.FeedbackPromptDismissed &&
+            feedbackCopy.FeedbackPromptSnoozedUntilUtc == "2027-01-07T10:00:00.0000000+00:00",
+            "поля версий 10 и 11");
+        store = Load("""{"SettingsVersion":10,"FeedbackPromptDismissed":true,"FeedbackPromptSnoozedUntilUtc":"2027-01-07T10:00:00.0000000+00:00","Targets":[]}""");
+        s = Load().Current;
+        failures += Check("104б. v10 → v11: отсрочка приглашения сохраняется",
+            s.SettingsVersion == 11 && s.FeedbackPromptDismissed &&
+            s.FeedbackPromptSnoozedUntilUtc == "2027-01-07T10:00:00.0000000+00:00",
+            "миграция схемы 11");
+        store = Load("""{"SettingsVersion":11,"FeedbackPromptSnoozedUntilUtc":"вчера","Targets":[]}""");
+        s = Load().Current;
+        failures += Check("104в. v11: мусорная дата отсрочки приглашения очищается",
+            s.FeedbackPromptSnoozedUntilUtc == "", "Normalize");
 
-        const string broken = "{\"SettingsVersion\":10,\"Targets\":[";
+        const string broken = "{\"SettingsVersion\":11,\"Targets\":[";
         File.WriteAllText(path, broken);
         var recovered = new SettingsStore();
         var recoveredOk = false;
@@ -920,7 +934,7 @@ internal static class Program
             var backupOk = recovered.LastLoadRecovered && recovered.LastRecoveryBackup != null &&
                            File.Exists(recovered.LastRecoveryBackup) &&
                            File.ReadAllText(recovered.LastRecoveryBackup) == broken;
-            var defaultsOk = recovered.Current.SettingsVersion == 10 &&
+            var defaultsOk = recovered.Current.SettingsVersion == 11 &&
                              recovered.Current.Targets.Count == AppSettings.DefaultTargets().Count &&
                              recovered.Current.Hotkeys.Count == AppSettings.DefaultHotkeys().Count;
             var reload = new SettingsStore();
@@ -941,7 +955,7 @@ internal static class Program
         try
         {
             nullStore.Load();
-            nullRecovered = nullStore.LastLoadRecovered && nullStore.Current.SettingsVersion == 10;
+            nullRecovered = nullStore.LastLoadRecovered && nullStore.Current.SettingsVersion == 11;
         }
         catch { }
         failures += Check("120. Пустой JSON настроек тоже восстанавливается без блокировки запуска",
@@ -1761,6 +1775,62 @@ internal static class Program
             allFresh && first && !duplicate && caseInsensitive && otherStillNew &&
             reset && !resetAgain && freshAfterReset && s.SeenHints.Count == 0,
             "ids: " + string.Join(", ", Hints.All));
+        return failures;
+    }
+
+    private static int RunDuckPhraseTests()
+    {
+        var failures = 0;
+        var now = new DateTime(2026, 12, 31, 12, 0, 0, DateTimeKind.Utc);
+        var queue = new DuckPhraseQueue();
+        var update = new DuckPhrase("update", DuckPhrasePriority.Update, "Обновить?",
+            new[] { new DuckPhraseButton("Позже", "update-later"), new DuckPhraseButton("Обновить", "update-now", true) });
+        var feedback = new DuckPhrase("feedback", DuckPhrasePriority.Feedback, "Отзыв?",
+            new[] { new DuckPhraseButton("Оставить", "feedback-open", true) });
+        var echo = new DuckPhrase("echo", DuckPhrasePriority.Echo, "Эхо?",
+            new[] { new DuckPhraseButton("Включить", "echo-enable", true) });
+        var hint = new DuckPhrase("hint-tape", DuckPhrasePriority.Hint, "Ползунок?",
+            new[] { new DuckPhraseButton("Понятно", "hint-tape-ok", true) });
+        var click = new DuckPhrase("click", DuckPhrasePriority.Click, "Йоу?", Lifetime: TimeSpan.FromSeconds(4));
+        var eventPhrase = new DuckPhrase("event", DuckPhrasePriority.Event, "Я снова слушаю.", Lifetime: TimeSpan.FromSeconds(5));
+
+        queue.Set(hint, now);
+        queue.Set(feedback, now);
+        var feedbackWins = ReferenceEquals(queue.Current, feedback);
+        queue.Set(echo, now);
+        queue.Set(update, now);
+        var updateWins = ReferenceEquals(queue.Current, update);
+        var duplicate = queue.Set(update, now);
+        var duplicateKept = !duplicate && ReferenceEquals(queue.Current, update) && queue.NextExpiryUtc == null;
+        queue.Set(click, now);
+        var clickOverrides = ReferenceEquals(queue.Current, click) && queue.NextExpiryUtc == now.AddSeconds(4);
+        var notExpiredYet = !queue.Prune(now.AddSeconds(3.9)) && ReferenceEquals(queue.Current, click);
+        var expired = queue.Prune(now.AddSeconds(4));
+        var updateBack = expired && ReferenceEquals(queue.Current, update);
+        queue.Set(eventPhrase, now.AddSeconds(5));
+        queue.Remove("update");
+        queue.Remove("echo");
+        queue.Remove("feedback");
+        queue.Remove("hint-tape");
+        var eventAfterRemovals = ReferenceEquals(queue.Current, eventPhrase) &&
+                                 queue.NextExpiryUtc == now.AddSeconds(10);
+        var eventGone = queue.Prune(now.AddSeconds(10)) && queue.Current == null && queue.NextExpiryUtc == null;
+        failures += Check("128. Пузырь утки: приоритет, клик поверх на время, истечение и возврат к предложению",
+            feedbackWins && updateWins && duplicateKept && clickOverrides && notExpiredYet && updateBack &&
+            eventAfterRemovals && eventGone,
+            "feedback=" + feedbackWins + ", update=" + updateWins + ", duplicate=" + duplicateKept +
+            ", click=" + clickOverrides + ", return=" + updateBack + ", expiry=" + eventGone);
+
+        var noAutoInstall = UpdatePolicy.ShouldAutoInstallSilently(false, false) == false &&
+                            UpdatePolicy.ShouldDeferDownloadedInstall(false, false) &&
+                            UpdatePolicy.ShouldShowDuckOffer(true, false);
+        var autoHidden = UpdatePolicy.ShouldAutoInstallSilently(true, false) &&
+                         !UpdatePolicy.ShouldDeferDownloadedInstall(true, false);
+        var autoVisible = !UpdatePolicy.ShouldAutoInstallSilently(true, true) &&
+                          UpdatePolicy.ShouldDeferDownloadedInstall(true, true);
+        failures += Check("129. Обновления: тихая установка только при скрытом окне, открытое окно ждёт подтверждения",
+            noAutoInstall && autoHidden && autoVisible,
+            "no-auto=" + noAutoInstall + ", hidden=" + autoHidden + ", visible=" + autoVisible);
         return failures;
     }
 

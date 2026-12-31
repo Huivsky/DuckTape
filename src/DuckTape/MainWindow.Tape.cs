@@ -153,7 +153,56 @@ public partial class MainWindow
         MascotSub.Text = sub;
         MascotSub.ToolTip = sub;
 
+        TrackMascotPhrases(snapshot, ducked);
         OnMascotSnapshot(snapshot, ducked);
+    }
+
+    private EngineStatus? _lastPhraseStatus;
+    private bool _lastPhrasePaused;
+    private bool _lastPhraseDucked;
+    private DateTime _phraseDuckStartedUtc = DateTime.MinValue;
+    private bool _phraseTransitionsReady;
+
+    /// <summary>Короткие событийные реплики: возврат из паузы, конец долгого приглушения, пропавший источник или устройство.</summary>
+    private void TrackMascotPhrases(EngineSnapshot snapshot, bool ducked)
+    {
+        if (!_phraseTransitionsReady)
+        {
+            _phraseTransitionsReady = true;
+            _lastPhraseStatus = snapshot.Status;
+            _lastPhrasePaused = snapshot.Paused;
+            _lastPhraseDucked = ducked;
+            if (ducked) _phraseDuckStartedUtc = DateTime.UtcNow;
+            return;
+        }
+
+        if (_lastPhrasePaused && !snapshot.Paused)
+            ShowDuckEvent(Loc.T("Я снова слушаю."));
+
+        if (ducked && !_lastPhraseDucked)
+            _phraseDuckStartedUtc = DateTime.UtcNow;
+        else if (!ducked && _lastPhraseDucked && _phraseDuckStartedUtc != DateTime.MinValue &&
+                 (DateTime.UtcNow - _phraseDuckStartedUtc).TotalSeconds >= 8 &&
+                 !snapshot.Paused && snapshot.Status != EngineStatus.Off)
+            ShowDuckEvent(Loc.T("Можно слушать дальше."));
+
+        if (snapshot.Status != _lastPhraseStatus)
+        {
+            if (snapshot.Status == EngineStatus.SourceMissing)
+            {
+                ShowDuckSlot("event", DuckPhrasePriority.Event,
+                    Loc.T("Не слышу голос. Проверь, выбрано ли приложение."), TimeSpan.FromSeconds(10),
+                    new DuckPhraseButton(Loc.T("Открыть приложения"), "open-apps", true));
+            }
+            else if (snapshot.Status == EngineStatus.DeviceMissing)
+            {
+                ShowDuckEvent(Loc.T("Не вижу устройство вывода. Проверь звук в Windows."), TimeSpan.FromSeconds(8));
+            }
+        }
+
+        _lastPhraseStatus = snapshot.Status;
+        _lastPhrasePaused = snapshot.Paused;
+        _lastPhraseDucked = ducked;
     }
 
     // ──────────────────── duck node ────────────────────
@@ -270,40 +319,40 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// В верхнем блоке «Ленты» одновременно видна только одна плашка (приоритет: выключен,
-    /// эхо, автодобавление). Заголовок остаётся на месте, а плашка встаёт под ним; при
-    /// нехватке высоты лента прокручивается.
+    /// В верхнем блоке «Ленты» остаётся только постоянная плашка «DuckTape выключен»:
+    /// предложения про эхо, автодобавление, отзыв и подсказка переехали в пузырь утки.
     /// </summary>
     private void SyncTapeBanners()
     {
-        if (DisabledBanner == null || EchoBanner == null || AutoAddBanner == null) return;
-        var shown = _disabledBannerWanted ? DisabledBanner
-            : _echoBannerWanted ? EchoBanner
-            : _autoAddBannerWanted ? AutoAddBanner
-            : null;
-        HintReveal.SetVisible(DisabledBanner, ReferenceEquals(shown, DisabledBanner));
-        HintReveal.SetVisible(EchoBanner, ReferenceEquals(shown, EchoBanner));
-        HintReveal.SetVisible(AutoAddBanner, ReferenceEquals(shown, AutoAddBanner));
+        if (DisabledBanner == null) return;
+        HintReveal.SetVisible(DisabledBanner, _disabledBannerWanted);
     }
 
     private void EnableFromBanner_Click(object sender, RoutedEventArgs e) => MasterSwitch.IsChecked = true;
 
     /// <summary>
-    /// Плашка «музыка приглушает сама себя»: движок заметил петлю эха, а фильтр выключен.
+    /// Реплика «музыка приглушает сама себя»: движок заметил петлю эха, а фильтр выключен.
     /// Показываем один раз за запуск; «Не сейчас» больше не возвращает её до перезапуска.
     /// </summary>
     private void UpdateEchoBanner(EngineSnapshot? snapshot)
     {
-        if (EchoBanner == null) return;
+        if (DuckBubbleRoot == null) return;
         var show = snapshot?.EchoSuspected == true &&
                    _settingsStore.Current.Enabled &&
                    !_settingsStore.Current.EchoGuardEnabled &&
                    !_echoSuggestionDismissed;
-        _echoBannerWanted = show;
-        SyncTapeBanners();
+        if (!show)
+        {
+            RemoveDuckSlot("echo");
+            return;
+        }
+        ShowDuckSlot("echo", DuckPhrasePriority.Echo,
+            Loc.T("Музыка будто глушит сама себя. Включить фильтр эха?"), null,
+            new DuckPhraseButton(Loc.T("Не сейчас"), "echo-decline"),
+            new DuckPhraseButton(Loc.T("Включить"), "echo-enable", true));
     }
 
-    private void EchoEnable_Click(object sender, RoutedEventArgs e)
+    private void EnableEchoGuardFromPrompt()
     {
         SaveSetting(s =>
         {
@@ -311,15 +360,15 @@ public partial class MainWindow
             if (s.EchoLeakPercent <= 0) s.EchoLeakPercent = 40;
         });
         _echoSuggestionDismissed = true;
-        UpdateEchoBanner(_lastSnapshot);
+        RemoveDuckSlot("echo");
         ReloadFromSettings();
         FlashMusicSub(Loc.T("фильтр эха включён"));
     }
 
-    private void EchoDismiss_Click(object sender, RoutedEventArgs e)
+    private void DismissEchoPrompt()
     {
         _echoSuggestionDismissed = true;
-        UpdateEchoBanner(_lastSnapshot);
+        RemoveDuckSlot("echo");
     }
 
     private void RenderSourceChips(IReadOnlyList<string> sources)

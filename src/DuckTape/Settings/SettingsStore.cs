@@ -191,6 +191,10 @@ public sealed class SettingsStore
                 if (loaded.SettingsVersion < 10)
                     Log.Info("settings.migrate", "Добавлены настройки отзыва версии 10");
 
+                // Версия < 11: приглашение оставить отзыв можно отложить на неделю; пустая строка — не отложено.
+                if (loaded.SettingsVersion < 11)
+                    Log.Info("settings.migrate", "Добавлена отсрочка приглашения об отзыве версии 11");
+
                 var fixes = loaded.Normalize();
                 if (fixes > 0) Log.Info("settings.validate", "Исправлено значений вне диапазона: " + fixes);
 

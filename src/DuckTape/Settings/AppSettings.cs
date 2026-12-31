@@ -205,7 +205,7 @@ public sealed class HotkeyBinding
 public sealed class AppSettings
 {
     /// <summary>Текущая версия схемы настроек. Повышается, когда нужна миграция старых файлов.</summary>
-    public const int CurrentVersion = 10;
+    public const int CurrentVersion = 11;
 
     /// <summary>Версия схемы в файле. 0 или 1 означают версии до перехода на точное сопоставление процессов,
     /// 2 означает горячую клавишу с одним действием (<see cref="HotkeyBinding.Action"/>),
@@ -215,7 +215,8 @@ public sealed class AppSettings
     /// 6 соответствует версиям до параметров действий горячих клавиш: профиль, пауза, своё время и процент,
     /// 7 соответствует версиям до обучения первого запуска, подсказок и просмотренных версий,
     /// 8 соответствует версиям до автообновления, пропуска версии и настройки немедленной установки,
-    /// 9 соответствует версиям до счётчика работы и приглашения оставить отзыв.</summary>
+    /// 9 соответствует версиям до счётчика работы и приглашения оставить отзыв,
+    /// 10 соответствует версиям до недельной отсрочки приглашения оставить отзыв.</summary>
     public int SettingsVersion { get; set; }
 
     public bool Enabled { get; set; } = true;
@@ -371,8 +372,11 @@ public sealed class AppSettings
     /// <summary>Сколько секунд DuckTape работал (включая работу в трее): после порога предлагаем оставить отзыв.</summary>
     public int FeedbackUsageSeconds { get; set; }
 
-    /// <summary>Плашка с приглашением оставить отзыв больше не показывается: нажали «Потом» или уже открыли форму.</summary>
+    /// <summary>Приглашение оставить отзыв больше не показывается: уже открыли форму отзыва.</summary>
     public bool FeedbackPromptDismissed { get; set; }
+
+    /// <summary>До какого времени (UTC, ISO 8601) отложено приглашение оставить отзыв. Пусто — не отложено.</summary>
+    public string FeedbackPromptSnoozedUntilUtc { get; set; } = "";
 
     public List<TargetRule> Targets { get; set; } = DefaultTargets();
 
@@ -623,6 +627,7 @@ public sealed class AppSettings
         LastUpdateCheckUtc = LastUpdateCheckUtc,
         FeedbackUsageSeconds = FeedbackUsageSeconds,
         FeedbackPromptDismissed = FeedbackPromptDismissed,
+        FeedbackPromptSnoozedUntilUtc = FeedbackPromptSnoozedUntilUtc,
         Targets = (Targets ?? new List<TargetRule>()).Select(t => t.Clone()).ToList()
     };
 
@@ -875,6 +880,15 @@ public sealed class AppSettings
             fixes++;
         }
         LastUpdateCheckUtc = lastUpdateCheck;
+        var feedbackSnooze = (FeedbackPromptSnoozedUntilUtc ?? "").Trim();
+        if (feedbackSnooze.Length > 0 &&
+            !System.DateTimeOffset.TryParse(feedbackSnooze, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.RoundtripKind, out _))
+        {
+            feedbackSnooze = "";
+            fixes++;
+        }
+        FeedbackPromptSnoozedUntilUtc = feedbackSnooze;
         NeverDuck = (NeverDuck ?? new List<string>())
             .Select(n => (n ?? "").Trim())
             .Where(n => n.Length > 0)

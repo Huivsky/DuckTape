@@ -278,6 +278,13 @@ public partial class MainWindow
         }
         _lastTargetsRender = DateTime.MinValue;
         ReloadFromSettings();
+        var current = _settingsStore.Current;
+        if (current.TriggerMode == TriggerMode.Microphone)
+            ShowDuckEvent(Loc.T("Слушаю только микрофон."));
+        else if (current.MicrophoneWithSources)
+            ShowDuckEvent(Loc.T("Слушаю микрофон вместе с источниками."));
+        else
+            ShowDuckEvent(Loc.T("Слушаю только приложения голосового чата."));
     }
 
     private void StartMin_Changed(object sender, RoutedEventArgs e) =>
@@ -303,6 +310,7 @@ public partial class MainWindow
             _lastListRender = DateTime.MinValue;
             ReloadFromSettings();
             Loc.TranslateTree(this);
+            RefreshDuckPhraseLanguage();
             if (_tourOpen && TourBlocking) ShowTourStep(animate: false);
         });
     }
@@ -567,11 +575,14 @@ public partial class MainWindow
                 "DuckTape", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
+        var added = false;
         if (!_settingsStore.Current.Targets.Any(t => AudioDuckingEngine.IsProcessMatch(process, t.Process)))
         {
             _settingsStore.Current.Targets.Add(new TargetRule { Process = process, Enabled = true });
             _settingsStore.NotifyChanged();
+            added = true;
         }
+        if (added) ShowDuckEvent(Loc.F("Добавила {0} в цели.", AppVisuals.DisplayName(process)));
         _lastTargetsRender = DateTime.MinValue;
         _targetsSignature = string.Empty;
         _nowPlayingSignature = string.Empty;
@@ -717,6 +728,11 @@ public partial class MainWindow
     private void DismissHint_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement element || element.Tag is not string id) return;
+        DismissHint(id);
+    }
+
+    private void DismissHint(string id)
+    {
         if (!Hints.MarkSeen(_settingsStore.Current, id)) return;
         _settingsStore.Save();
         SyncHints();
@@ -732,11 +748,21 @@ public partial class MainWindow
     /// <summary>Показывает те контекстные подсказки, уроки которых ещё не закрыты (SeenHints).</summary>
     private void SyncHints()
     {
-        if (TapeHint == null || AppsHint == null || SettingsHint == null) return;
+        if (AppsHint == null || SettingsHint == null) return;
         var s = _settingsStore.Current;
-        HintReveal.SetVisible(TapeHint, !Hints.IsSeen(s, Hints.Tape));
         HintReveal.SetVisible(AppsHint, !Hints.IsSeen(s, Hints.Apps));
         HintReveal.SetVisible(SettingsHint, !Hints.IsSeen(s, Hints.Settings));
+        if (DuckBubbleRoot == null) return;
+        if (!Hints.IsSeen(s, Hints.Tape))
+        {
+            ShowDuckSlot("hint-tape", DuckPhrasePriority.Hint,
+                Loc.T("Тяните ползунок DUCK LEVEL или крутите колесо мыши над ним: так меняется громкость целей во время разговора."),
+                null, new DuckPhraseButton(Loc.T("Понятно"), "hint-tape-ok", true));
+        }
+        else
+        {
+            RemoveDuckSlot("hint-tape");
+        }
     }
 
     /// <summary>Встроенная справка «Как это работает» для открытой страницы. Из неё можно запустить обучение заново.</summary>
@@ -745,6 +771,7 @@ public partial class MainWindow
         if (_helpOpen) return;
         TourActionPerformed(TourAction.OpenHelp);
         _helpOpen = true;
+        RefreshDuckBubble();
         try
         {
             var help = new HelpWindow(page) { Owner = this };
@@ -754,6 +781,7 @@ public partial class MainWindow
         finally
         {
             _helpOpen = false;
+            RefreshDuckBubble();
         }
     }
 

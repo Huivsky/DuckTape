@@ -60,6 +60,10 @@ public partial class MainWindow
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hWnd);
 
+    // Нижний предел ширины: на коротких английских подписях «Лента» уже, чем на русских,
+    // а размер окна фиксируется один раз и не должен зависеть от языка запуска.
+    private const double MinWindowWidth = 1000;
+
     /// <summary>
     /// Измерить главную страницу без ограничений и зафиксировать окно ровно по её естественному размеру.
     /// Вызывается при запуске и когда меняется высота «Ленты» (панель профилей, подсказка):
@@ -99,7 +103,8 @@ public partial class MainWindow
             var work = SystemParameters.WorkArea;
             var areaWidth = work.Width > 0 ? work.Width : SystemParameters.PrimaryScreenWidth;
             var areaHeight = work.Height > 0 ? work.Height : SystemParameters.PrimaryScreenHeight;
-            var width = Math.Max(1, Math.Min(Math.Ceiling(desired.Width), Math.Floor(areaWidth)));
+            var naturalWidth = Math.Max(Math.Ceiling(desired.Width), MinWindowWidth);
+            var width = Math.Max(1, Math.Min(naturalWidth, Math.Floor(areaWidth)));
             var height = Math.Max(1, Math.Min(Math.Ceiling(desired.Height), Math.Floor(areaHeight)));
 
             var oldWidth = Width;
@@ -210,6 +215,7 @@ public partial class MainWindow
         var restored = WindowState == WindowState.Normal && _lastWindowState == WindowState.Minimized;
         _lastWindowState = WindowState;
         if (WindowState == WindowState.Minimized) ResetFeedbackVisibility();
+        App.NotifyWindowVisibilityChanged();
         UpdateEngineUiState();
         if (restored)
         {

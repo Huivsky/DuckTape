@@ -104,8 +104,8 @@ internal static class Program
         App.Store.Current.Enabled = true;
         window.ReloadFromSettings();
         if (!CheckNoTapeScroll(window, root, "banner-enabled")) return 4;
-        if (!CheckBannerSlot(window, root)) return 4;
-        if (!CheckFeedbackBanner(window, root)) return 4;
+        if (!CheckDuckBubble(window, root, lang)) return 4;
+        if (!CheckFeedbackBubble(window, root, lang)) return 4;
 
         var size = new Size(window.Width, window.Height);
         var issues = 0;
@@ -1482,9 +1482,8 @@ internal static class Program
         var tape = (ScrollViewer)window.FindName("PaneTape");
         var header = (FrameworkElement)window.FindName("TapeHeader");
         FrameworkElement? banner = null;
-        foreach (var name in new[] { "DisabledBanner", "EchoBanner", "AutoAddBanner" })
-            if (window.FindName(name) is FrameworkElement candidate && candidate.Visibility == Visibility.Visible)
-                banner = candidate;
+        if (window.FindName("DisabledBanner") is FrameworkElement candidate && candidate.Visibility == Visibility.Visible)
+            banner = candidate;
         var ok = true;
         if (header.Visibility != Visibility.Visible || header.ActualHeight <= 0)
         {
@@ -1515,138 +1514,279 @@ internal static class Program
         return ok;
     }
 
-    /// <summary>Плашки «эхо» и «добавить приложение» показываются по одной под заголовком.</summary>
-    private static bool CheckBannerSlot(MainWindow window, FrameworkElement root)
+    /// <summary>
+    /// Пузырь реплик в сайдбаре: над карточкой утки, с хвостиком вниз, текст и кнопки
+    /// помещаются в ширину сайдбара, не перекрывают верхнее меню и не сдвигают карточку.
+    /// Клик по утке показывает короткую реплику, Reduce Motion не мешает.
+    /// </summary>
+    private static bool CheckDuckBubble(MainWindow window, FrameworkElement root, string lang)
     {
         var flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var echo = typeof(MainWindow).GetField("_echoBannerWanted", flags);
-        var auto = typeof(MainWindow).GetField("_autoAddBannerWanted", flags);
-        var sync = typeof(MainWindow).GetMethod("SyncTapeBanners", flags);
-        if (echo == null || auto == null || sync == null)
+        var bubbleRoot = window.FindName("DuckBubbleRoot") as FrameworkElement;
+        var bubble = window.FindName("DuckBubble") as FrameworkElement;
+        var text = window.FindName("DuckBubbleText") as TextBlock;
+        var actions = window.FindName("DuckBubbleActions") as Panel;
+        var tail = window.FindName("DuckBubbleTail") as FrameworkElement;
+        var card = window.FindName("MascotCard") as FrameworkElement;
+        var info = window.FindName("MascotInfoCard") as FrameworkElement;
+        var master = window.FindName("MasterSwitch") as FrameworkElement;
+        var queueField = typeof(MainWindow).GetField("_duckPhrases", flags);
+        var refresh = typeof(MainWindow).GetMethod("RefreshDuckBubble", flags);
+        var showSlot = typeof(MainWindow).GetMethod("ShowDuckSlot", flags);
+        var showClick = typeof(MainWindow).GetMethod("ShowDuckClickPhrase", flags);
+        if (bubbleRoot == null || bubble == null || text == null || actions == null || tail == null ||
+            card == null || info == null || master == null || queueField == null || refresh == null ||
+            showSlot == null || showClick == null)
         {
-            Console.WriteLine("BANNER FAIL: SyncTapeBanners internals not found");
+            Console.WriteLine("BUBBLE FAIL: controls or internals not found");
             return false;
         }
-        echo.SetValue(window, true);
-        auto.SetValue(window, true);
-        sync.Invoke(window, null);
-        var ok = CheckBannerUnderHeader(window, root, "banner-echo+auto");
-        var echoBanner = (FrameworkElement)window.FindName("EchoBanner");
-        var autoBanner = (FrameworkElement)window.FindName("AutoAddBanner");
-        if (echoBanner.Visibility != Visibility.Visible || autoBanner.Visibility == Visibility.Visible)
-        {
-            Console.WriteLine($"BANNER FAIL: priority echo={echoBanner.Visibility} auto={autoBanner.Visibility}");
-            ok = false;
-        }
-        echo.SetValue(window, false);
-        auto.SetValue(window, false);
-        sync.Invoke(window, null);
-        var header = (FrameworkElement)window.FindName("TapeHeader");
-        if (header.Visibility != Visibility.Visible)
-        {
-            Console.WriteLine("BANNER FAIL: header not restored");
-            ok = false;
-        }
-        if (ok) Console.WriteLine("BANNERS under-header=ok priority=echo");
-        return ok;
-    }
 
-    /// <summary>Плашка отзыва: не видна без времени работы в окне, затем показывается и не ломает «Ленту» даже при выключенном DuckTape.</summary>
-    private static bool CheckFeedbackBanner(MainWindow window, FrameworkElement root)
-    {
-        var banner = window.FindName("FeedbackBanner") as FrameworkElement;
-        if (banner == null)
-        {
-            Console.WriteLine("FEEDBACK FAIL: FeedbackBanner not found");
-            return false;
-        }
-        if (!Feedback.IsAvailable)
-        {
-            if (banner.Visibility == Visibility.Visible)
-            {
-                Console.WriteLine("FEEDBACK FAIL: banner visible without form url");
-                return false;
-            }
-            Console.WriteLine("FEEDBACK banner=skipped (form url not set)");
-            return true;
-        }
-        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var timer = typeof(MainWindow).GetField("_feedbackVisibleSeconds", flags);
-        var update = typeof(MainWindow).GetMethod("UpdateFeedbackBanner", flags);
-        if (timer == null || update == null)
-        {
-            Console.WriteLine("FEEDBACK FAIL: internals not found");
-            return false;
-        }
-        var ok = true;
         var size = new Size(window.Width, window.Height);
-        var tape = (ScrollViewer)window.FindName("PaneTape");
-        var header = (FrameworkElement)window.FindName("TapeHeader");
         void Layout()
         {
             root.Measure(size);
             root.Arrange(new Rect(size));
             root.UpdateLayout();
         }
-
-        // Одного времени работы мало: без открытого окна плашка не появляется.
-        App.Store.Current.FeedbackUsageSeconds = (int)Feedback.UsageBeforePrompt.TotalSeconds + 5;
-        window.ReloadFromSettings();
-        Layout();
-        if (banner.Visibility == Visibility.Visible)
+        void Clear()
         {
-            Console.WriteLine("FEEDBACK FAIL: visible without visible-window time");
+            if (queueField.GetValue(window) is DuckPhraseQueue queue) queue.Clear();
+            refresh.Invoke(window, null);
+        }
+        bool ButtonsFit(string label)
+        {
+            if (bubbleRoot.Visibility != Visibility.Visible || bubbleRoot.ActualHeight <= 0 ||
+                bubble.ActualHeight <= 0 || text.ActualHeight <= 0)
+            {
+                Console.WriteLine($"BUBBLE FAIL [{label}] bubble hidden or empty");
+                return false;
+            }
+            if (Clipped(text) is { } clip)
+            {
+                Console.WriteLine($"BUBBLE FAIL [{label}] text clipped: {clip}");
+                return false;
+            }
+            var bubbleRect = new Rect(bubble.TranslatePoint(new Point(0, 0), root), new Size(bubble.ActualWidth, bubble.ActualHeight));
+            var bubbleRootBottom = bubbleRoot.TranslatePoint(new Point(0, bubbleRoot.ActualHeight), root).Y;
+            var cardTop = card.TranslatePoint(new Point(0, 0), root).Y;
+            var masterBottom = master.TranslatePoint(new Point(0, master.ActualHeight), root).Y;
+            var bubbleTop = bubbleRoot.TranslatePoint(new Point(0, 0), root).Y;
+            var ok = true;
+            if (bubbleRootBottom > cardTop + 0.5 || bubbleRect.Bottom > cardTop + 0.5)
+            {
+                Console.WriteLine($"BUBBLE FAIL [{label}] overlaps mascot card: bottom={bubbleRootBottom:F1} cardTop={cardTop:F1}");
+                ok = false;
+            }
+            if (bubbleTop < masterBottom - 0.5)
+            {
+                Console.WriteLine($"BUBBLE FAIL [{label}] overlaps top sidebar menu: top={bubbleTop:F1} menuBottom={masterBottom:F1}");
+                ok = false;
+            }
+            if (bubbleRect.Left < 8 || bubbleRect.Right > root.ActualWidth - 8)
+            {
+                Console.WriteLine($"BUBBLE FAIL [{label}] outside sidebar: left={bubbleRect.Left:F1} right={bubbleRect.Right:F1}");
+                ok = false;
+            }
+            if (info.Visibility != Visibility.Visible || info.ActualHeight <= 0 ||
+                card.ActualHeight <= 0 || card.TranslatePoint(new Point(0, card.ActualHeight), root).Y > root.ActualHeight + 0.5)
+            {
+                Console.WriteLine($"BUBBLE FAIL [{label}] mascot card or status strip displaced");
+                ok = false;
+            }
+            var buttons = actions.Children.OfType<Button>().ToList();
+            var rects = new List<Rect>();
+            foreach (var button in buttons)
+            {
+                var rect = new Rect(button.TranslatePoint(new Point(0, 0), bubble), new Size(button.ActualWidth, button.ActualHeight));
+                if (button.ActualWidth < 24 || button.ActualHeight < 20 ||
+                    rect.Left < -0.5 || rect.Top < -0.5 ||
+                    rect.Right > bubble.ActualWidth + 0.5 || rect.Bottom > bubble.ActualHeight + 0.5)
+                {
+                    Console.WriteLine($"BUBBLE FAIL [{label}] button out of bubble: {button.Content} {rect}");
+                    ok = false;
+                }
+                if (rects.Any(other => other.IntersectsWith(rect)))
+                {
+                    Console.WriteLine($"BUBBLE FAIL [{label}] buttons overlap: {button.Content}");
+                    ok = false;
+                }
+                rects.Add(rect);
+            }
+            return ok;
+        }
+
+        var ok = true;
+        Clear();
+        showClick.Invoke(window, null);
+        Layout();
+        if (bubbleRoot.Visibility != Visibility.Visible || text.Text != Loc.T("Йоу?") || actions.Children.Count != 0)
+        {
+            Console.WriteLine($"BUBBLE FAIL [{lang}] click phrase: visible={bubbleRoot.Visibility} text='{text.Text}'");
+            ok = false;
+        }
+        else if (!ButtonsFit("click-" + lang))
+        {
+            ok = false;
+        }
+
+        Clear();
+        var message = Loc.F("Не удалось скачать {0}. Повторить?", "0.7.6");
+        showSlot.Invoke(window, new object?[]
+        {
+            "update", DuckPhrasePriority.Update, message, null,
+            new[]
+            {
+                new DuckPhraseButton(Loc.T("Позже"), "update-later"),
+                new DuckPhraseButton(Loc.T("Повторить"), "update-retry", true)
+            }
+        });
+        Layout();
+        if (actions.Children.OfType<Button>().Count() != 2 || text.Text != message || !ButtonsFit("two-buttons-" + lang))
+            ok = false;
+
+        // Reduce Motion: пузырь появляется сразу без анимации, текст и кнопки на месте.
+        Clear();
+        App.Store.Current.ReduceMotion = true;
+        showSlot.Invoke(window, new object?[]
+        {
+            "feedback", DuckPhrasePriority.Feedback, Loc.T("Нравится DuckTape? Короткий отзыв очень поможет."), null,
+            new[]
+            {
+                new DuckPhraseButton(Loc.T("Позже"), "feedback-later"),
+                new DuckPhraseButton(Loc.T("Оставить отзыв"), "feedback-open", true)
+            }
+        });
+        Layout();
+        if (bubbleRoot.Opacity < 0.999 || !ButtonsFit("reduce-motion-" + lang))
+            ok = false;
+        App.Store.Current.ReduceMotion = false;
+
+        // При открытой справке и обучении пузырь скрыт, после закрытия возвращается.
+        var helpField = typeof(MainWindow).GetField("_helpOpen", flags);
+        if (helpField != null)
+        {
+            helpField.SetValue(window, true);
+            refresh.Invoke(window, null);
+            Layout();
+            if (bubbleRoot.Visibility == Visibility.Visible)
+            {
+                Console.WriteLine("BUBBLE FAIL: visible while help is open");
+                ok = false;
+            }
+            helpField.SetValue(window, false);
+            refresh.Invoke(window, null);
+            Layout();
+            if (bubbleRoot.Visibility != Visibility.Visible)
+            {
+                Console.WriteLine("BUBBLE FAIL: not restored after help");
+                ok = false;
+            }
+        }
+        Clear();
+        Layout();
+        if (ok) Console.WriteLine($"BUBBLE [{lang}] click=ok two-buttons=ok reduce-motion=ok help=suppressed");
+        return ok;
+    }
+
+    /// <summary>
+    /// Приглашение оставить отзыв теперь реплика утки: показывается после порогов,
+    /// «Позже» откладывает на неделю, а не удаляет навсегда, и не ломает постоянную плашку выключения.
+    /// </summary>
+    private static bool CheckFeedbackBubble(MainWindow window, FrameworkElement root, string lang)
+    {
+        var bubbleRoot = window.FindName("DuckBubbleRoot") as FrameworkElement;
+        var text = window.FindName("DuckBubbleText") as TextBlock;
+        var actions = window.FindName("DuckBubbleActions") as Panel;
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var timer = typeof(MainWindow).GetField("_feedbackVisibleSeconds", flags);
+        var update = typeof(MainWindow).GetMethod("UpdateFeedbackBanner", flags);
+        if (bubbleRoot == null || text == null || actions == null || timer == null || update == null)
+        {
+            Console.WriteLine("FEEDBACK FAIL: bubble controls or internals not found");
+            return false;
+        }
+        if (!Feedback.IsAvailable)
+        {
+            Console.WriteLine("FEEDBACK bubble=skipped (form url not set)");
+            return true;
+        }
+        var ok = true;
+        var size = new Size(window.Width, window.Height);
+        void Layout()
+        {
+            root.Measure(size);
+            root.Arrange(new Rect(size));
+            root.UpdateLayout();
+        }
+        App.Store.Current.FeedbackPromptDismissed = false;
+        App.Store.Current.FeedbackPromptSnoozedUntilUtc = "";
+
+        // Одного времени работы мало: без открытого окна реплика не появляется.
+        App.Store.Current.FeedbackUsageSeconds = (int)Feedback.UsageBeforePrompt.TotalSeconds + 5;
+        timer.SetValue(window, 0);
+        update.Invoke(window, null);
+        Layout();
+        if (bubbleRoot.Visibility == Visibility.Visible)
+        {
+            Console.WriteLine("FEEDBACK FAIL: bubble visible without visible-window time");
             ok = false;
         }
 
         timer.SetValue(window, (int)Feedback.VisibleBeforePrompt.TotalSeconds + 1);
         update.Invoke(window, null);
         Layout();
-        if (banner.Visibility != Visibility.Visible || banner.ActualHeight <= 0)
+        var later = actions.Children.OfType<Button>().FirstOrDefault(b => Equals(b.Tag, "feedback-later"));
+        if (bubbleRoot.Visibility != Visibility.Visible || text.Text != Loc.T("Нравится DuckTape? Короткий отзыв очень поможет.") ||
+            later == null || actions.Children.Count != 2)
         {
-            Console.WriteLine("FEEDBACK FAIL: not shown after thresholds");
+            Console.WriteLine($"FEEDBACK FAIL: bubble not shown after thresholds: visible={bubbleRoot.Visibility} text='{text.Text}'");
             ok = false;
         }
         else
         {
-            var headerBottom = header.TranslatePoint(new Point(0, header.ActualHeight), root).Y;
-            var bannerTop = banner.TranslatePoint(new Point(0, 0), root).Y;
-            if (headerBottom > bannerTop + 0.5)
+            later.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Layout();
+            var snoozedUntil = DateTimeOffset.TryParse(App.Store.Current.FeedbackPromptSnoozedUntilUtc,
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var until)
+                ? until : DateTimeOffset.MinValue;
+            var days = (snoozedUntil - DateTimeOffset.UtcNow).TotalDays;
+            if (bubbleRoot.Visibility == Visibility.Visible || !App.Store.Current.FeedbackPromptSnoozedUntilUtc.StartsWith("20", StringComparison.Ordinal) ||
+                days < 6.9 || days > 7.1 || App.Store.Current.FeedbackPromptDismissed)
             {
-                Console.WriteLine($"FEEDBACK FAIL: headerBottom={headerBottom:F1} bannerTop={bannerTop:F1}");
+                Console.WriteLine($"FEEDBACK FAIL: snooze visible={bubbleRoot.Visibility} days={days:F1} dismissed={App.Store.Current.FeedbackPromptDismissed}");
                 ok = false;
             }
         }
 
-        // Выключенный DuckTape: плашка остаётся вместе с напоминанием включить.
+        // Выключенный DuckTape: постоянная плашка остаётся, реплика не мешает ей.
         App.Store.Current.Enabled = false;
         window.ReloadFromSettings();
         Layout();
         var disabled = (FrameworkElement)window.FindName("DisabledBanner");
-        if (banner.Visibility != Visibility.Visible || disabled.Visibility != Visibility.Visible)
+        if (disabled.Visibility != Visibility.Visible)
         {
-            Console.WriteLine($"FEEDBACK FAIL: disabled state banner={banner.Visibility} disabled={disabled.Visibility}");
-            ok = false;
-        }
-        if (tape.ScrollableWidth > 0.5)
-        {
-            Console.WriteLine($"FEEDBACK FAIL: horizontal scroll width={tape.ScrollableWidth:F1}");
+            Console.WriteLine("FEEDBACK FAIL: disabled state notice hidden");
             ok = false;
         }
 
         // Сброс, чтобы не влиять на остальные проверки.
         App.Store.Current.Enabled = true;
         App.Store.Current.FeedbackUsageSeconds = 0;
+        App.Store.Current.FeedbackPromptSnoozedUntilUtc = "";
+        App.Store.Current.FeedbackPromptDismissed = false;
         timer.SetValue(window, 0);
         window.ReloadFromSettings();
         update.Invoke(window, null);
+        if (typeof(MainWindow).GetField("_duckPhrases", flags)?.GetValue(window) is DuckPhraseQueue queue) queue.Clear();
+        typeof(MainWindow).GetMethod("RefreshDuckBubble", flags)?.Invoke(window, null);
         Layout();
-        if (banner.Visibility == Visibility.Visible)
+        if (bubbleRoot.Visibility == Visibility.Visible)
         {
-            Console.WriteLine("FEEDBACK FAIL: not hidden after reset");
+            Console.WriteLine("FEEDBACK FAIL: bubble not hidden after reset");
             ok = false;
         }
-        if (ok) Console.WriteLine("FEEDBACK banner=under-header disabled-state=ok");
+        if (ok) Console.WriteLine($"FEEDBACK [{lang}] bubble=ok snooze=7d permanent-dismiss=false");
         return ok;
     }
 

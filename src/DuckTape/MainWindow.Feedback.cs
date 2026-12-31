@@ -9,13 +9,14 @@
 //
 // This program is distributed in the hope that it will be useful,
 // but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 using System;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Threading;
 using DuckTape.Diagnostics;
@@ -25,15 +26,15 @@ namespace DuckTape;
 
 public partial class MainWindow
 {
+    private static readonly TimeSpan FeedbackSnoozeDuration = TimeSpan.FromDays(7);
     private DispatcherTimer? _feedbackTimer;
     private int _feedbackVisibleSeconds;
     private int _feedbackSaveTicks;
 
     /// <summary>
-    /// Счётчик работы и показ плашки «оставить отзыв». Время работы считается, даже когда окно
-    /// скрыто в трей, а для показа нужно, чтобы окно провело открытым несколько секунд:
-    /// плашка не появляется в момент открытия окна. Работает и при выключенном DuckTape,
-    /// и при подозрении на эхо, потому что не зависит от состояния движка.
+    /// Счётчик работы и приглашение оставить отзыв в пузыре утки. Время работы считается,
+    /// даже когда окно скрыто в трей, а для показа нужно, чтобы окно провело открытым
+    /// несколько секунд: предложение не появляется в момент открытия окна.
     /// </summary>
     private void StartFeedbackTimer()
     {
@@ -76,14 +77,25 @@ public partial class MainWindow
 
     private void UpdateFeedbackBanner()
     {
-        if (FeedbackBanner == null) return;
+        if (DuckBubbleRoot == null) return;
         var s = _settingsStore.Current;
+        var snoozed = DateTimeOffset.TryParse((s.FeedbackPromptSnoozedUntilUtc ?? "").Trim(),
+            CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var until) &&
+            until > DateTimeOffset.UtcNow;
         var show = Feedback.IsAvailable
                    && !s.FeedbackPromptDismissed
+                   && !snoozed
                    && s.FeedbackUsageSeconds >= Feedback.UsageBeforePrompt.TotalSeconds
-                   && _feedbackVisibleSeconds >= Feedback.VisibleBeforePrompt.TotalSeconds
-                   && !_tourOpen && !_helpOpen;
-        HintReveal.SetVisible(FeedbackBanner, show);
+                   && _feedbackVisibleSeconds >= Feedback.VisibleBeforePrompt.TotalSeconds;
+        if (!show)
+        {
+            RemoveDuckSlot("feedback");
+            return;
+        }
+        ShowDuckSlot("feedback", DuckPhrasePriority.Feedback,
+            Loc.T("Нравится DuckTape? Короткий отзыв очень поможет."), null,
+            new DuckPhraseButton(Loc.T("Позже"), "feedback-later"),
+            new DuckPhraseButton(Loc.T("Оставить отзыв"), "feedback-open", true));
     }
 
     /// <summary>Окно скрыли или свернули: отсчёт открытого окна начинается заново.</summary>
@@ -94,10 +106,15 @@ public partial class MainWindow
         UpdateFeedbackBanner();
     }
 
-    /// <summary>Скрывает плашку навсегда: «Потом» и открытие формы запоминаются в настройках.</summary>
-    private void FeedbackDismiss_Click(object sender, RoutedEventArgs e) => DismissFeedbackPrompt();
-
-    private void FeedbackOpen_Click(object sender, RoutedEventArgs e) => OpenFeedbackForm();
+    /// <summary>«Позже» откладывает приглашение на неделю, не закрывая его навсегда.</summary>
+    private void SnoozeFeedbackPrompt()
+    {
+        var s = _settingsStore.Current;
+        s.FeedbackPromptSnoozedUntilUtc = DateTimeOffset.UtcNow.Add(FeedbackSnoozeDuration)
+            .ToString("O", CultureInfo.InvariantCulture);
+        _settingsStore.Save();
+        UpdateFeedbackBanner();
+    }
 
     private void DismissFeedbackPrompt()
     {
@@ -109,7 +126,7 @@ public partial class MainWindow
 
     internal void RefreshFeedbackBanner() => UpdateFeedbackBanner();
 
-    /// <summary>Открывает форму отзыва в браузере и больше не показывает плашку.</summary>
+    /// <summary>Открывает форму отзыва в браузере и больше не показывает приглашение.</summary>
     internal static void OpenFeedbackForm()
     {
         if (!Feedback.IsAvailable) return;

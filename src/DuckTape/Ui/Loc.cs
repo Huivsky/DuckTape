@@ -175,10 +175,8 @@ public static class Loc
         ["Музыка не приглушается, пока его не включить."] = "Music is not ducked until you turn it on.",
         ["Сначала добавьте приложения со звуком: без них приглушать нечего."] = "Add sound apps first: there is nothing to duck yet.",
         ["Включить"] = "Turn on",
-        ["Похоже, музыка приглушает сама себя"] = "Music seems to be ducking itself",
-        ["Источник принимает музыку за голос. Фильтр эха не даст этому повториться."] = "The source treats music as voice. The echo filter will prevent that.",
+        ["Музыка будто глушит сама себя. Включить фильтр эха?"] = "Music seems to be ducking itself. Turn on the echo filter?",
         ["Не сейчас"] = "Not now",
-        ["Включить фильтр"] = "Turn on filter",
         ["фильтр эха включён"] = "echo filter enabled",
         ["источник · не приглушается"] = "source · not ducked",
         ["источник голоса · не приглушается"] = "voice source · not ducked",
@@ -252,9 +250,7 @@ public static class Loc
         ["Указать имя процесса…"] = "Enter process name…",
         ["Предлагать новые приложения со звуком"] = "Suggest new apps that play sound",
         ["Плееры и браузеры: на «Ленте» появится вопрос «Добавить?». Игры и системные звуки не предлагаются"] = "Players and browsers: Tape will ask “Add?”. Games and system sounds are not suggested",
-        ["Добавить приложение в цели?"] = "Add the app to targets?",
         ["Добавить {0} в цели?"] = "Add {0} to targets?",
-        ["В нём играет звук. Цели приглушаются, когда звучит голос."] = "It is playing sound. Targets get ducked when a voice is heard.",
         ["Не добавлять"] = "Don't add",
         ["Добавить"] = "Add",
         ["Сейчас звучат"] = "Playing now",
@@ -684,7 +680,7 @@ public static class Loc
         ["Раздел «Профили» виден только при включённых профилях и стоит над «Диагностикой», окно подстраивается под панель профилей, а язык «Как в системе» определяется по Windows."] = "The Profiles section appears only when profiles are enabled and sits above Diagnostics, the window fits the profiles panel, and the “Same as system” language follows Windows.",
 
         // контекстные подсказки
-        ["Тяните ползунок DUCK LEVEL или крутите колесо мыши над ним: так меняется громкость целей во время разговора. Янтарная линия слева — голос, зелёная справа — то, что играет."] = "Drag the DUCK LEVEL slider or scroll the mouse wheel over it to change target volume during a conversation. The amber line on the left is voice; the green one on the right is what is playing.",
+        ["Тяните ползунок DUCK LEVEL или крутите колесо мыши над ним: так меняется громкость целей во время разговора."] = "Drag the DUCK LEVEL slider or scroll the mouse wheel over it to change target volume during a conversation.",
         ["Где вы говорите и что становится тише"] = "Where you talk and what gets quieter",
         ["Источники — приложения, где звучит голос; цели — музыка, браузеры и игры, которые приглушаются. Имя с * ловит семейство приложений: opera* поймает opera_gx, *browser* — любой браузер."] = "Sources are apps where voice is heard; targets are music, browsers and games that get quieter. A name with * matches a family of apps: opera* catches opera_gx, *browser* catches any browser.",
         ["Поиск идёт по привычным словам"] = "Search works with familiar words",
@@ -741,7 +737,7 @@ public static class Loc
         ["Проверять обновления автоматически"] = "Check for updates automatically",
         ["DuckTape сам проверяет GitHub Releases в фоне, не чаще раза в сутки. Ошибки сети пишутся только в лог."] = "DuckTape checks GitHub Releases in the background, at most once a day. Network errors are only written to the log.",
         ["Сразу устанавливать после загрузки"] = "Install right after download",
-        ["После загрузки установщик проверит размер и SHA-256, установит обновление и перезапустит DuckTape."] = "After download the installer verifies size and SHA-256, installs the update and restarts DuckTape.",
+        ["После загрузки установщик проверит размер и SHA-256 и установит обновление, если окно DuckTape скрыто. Когда окно открыто, утка предложит установить обновление."] = "After download the installer verifies size and SHA-256 and installs the update while the DuckTape window is hidden. When the window is open, the duck offers to install the update.",
         ["Проверить сейчас"] = "Check now",
         ["Проверяем обновления…"] = "Checking for updates…",
         ["Обновлений нет: версия {0} — последняя."] = "No updates: version {0} is the latest.",
@@ -802,12 +798,34 @@ public static class Loc
         ["DuckTape установлен через {0}. Обновляйте его командой {1} в терминале."] = "DuckTape is installed through {0}. Update it with the {1} command in a terminal.",
         ["DuckTape установлен через менеджер пакетов. Обновляйте его средствами этого менеджера."] = "DuckTape is installed through a package manager. Update it through that package manager.",
 
-        // отзыв о тестировании: ссылки в настройках и «Что нового», плашка на «Ленте»
+        // отзыв о тестировании: ссылки в настройках и «Что нового», реплика утки
         ["Оставить отзыв"] = "Leave feedback",
-        ["Потом"] = "Later",
-        ["Нравится DuckTape?"] = "Enjoying DuckTape?",
-        ["Не хочешь оставить короткий отзыв о демо? Это займёт около минуты и поможет доработать приложение."] = "Would you leave a short review of the demo? It takes about a minute and helps improve the app.",
+        ["Нравится DuckTape? Короткий отзыв очень поможет."] = "Enjoying DuckTape? A short review would really help.",
         ["Не удалось открыть форму отзыва. Подробности записаны в duck.log."] = "Could not open the feedback form. Details are in duck.log.",
+
+        // реплики утки в пузыре
+        ["Йоу?"] = "Yo?",
+        ["Я на посту."] = "I'm on watch.",
+        ["Тише, я слушаю."] = "Quiet, I'm listening.",
+        ["Клюв на замок, я работаю."] = "Beak shut, I'm working.",
+        ["Музыка под контролем."] = "Music is under control.",
+        ["Включила профиль «{0}»."] = "Switched to the {0} profile.",
+        ["Обновление {0} готово. Установить?"] = "Update {0} is ready. Install it?",
+        ["Установить"] = "Install",
+        ["Вышла версия {0}. Обновить сейчас?"] = "Version {0} is out. Update now?",
+        ["Скачиваем обновление {0}…"] = "Downloading update {0}…",
+        ["Не удалось скачать {0}. Повторить?"] = "Could not download {0}. Retry?",
+        ["Повторить"] = "Retry",
+        ["Не слышу голос. Проверь, выбрано ли приложение."] = "I can't hear any voice. Check which app is selected.",
+        ["Открыть приложения"] = "Open Apps",
+        ["Не вижу устройство вывода. Проверь звук в Windows."] = "I can't see the output device. Check sound in Windows.",
+        ["Я снова слушаю."] = "I'm listening again.",
+        ["Можно слушать дальше."] = "You can keep listening.",
+        ["Обучение пройдено. Я на посту."] = "Tour complete. I'm on watch.",
+        ["Добавила {0} в цели."] = "Added {0} to targets.",
+        ["Слушаю только микрофон."] = "Listening to the microphone only.",
+        ["Слушаю микрофон вместе с источниками."] = "Listening to the microphone along with sources.",
+        ["Слушаю только приложения голосового чата."] = "Listening to voice chat apps only.",
     };
 
     /// <summary>Для smoke-теста: все ли ключи из списка имеют английский перевод.</summary>

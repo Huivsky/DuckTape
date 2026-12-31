@@ -54,8 +54,6 @@ public partial class MainWindow : Window
     private bool _echoSuggestionDismissed;
     private bool _helpOpen;
     private bool _disabledBannerWanted;
-    private bool _echoBannerWanted;
-    private bool _autoAddBannerWanted;
     private UpdateCheckResult? _lastUpdateResult;
     private bool _updateChecking;
     private CheckBox? _autoInstallToggle;
@@ -66,6 +64,7 @@ public partial class MainWindow : Window
         _settingsStore = App.Store;
         _engine = App.Engine ?? throw new InvalidOperationException("Audio engine is not started");
         InitializeComponent();
+        InitializeDuckPhrases();
         // Ползунки уровня: после отпускания бегунок доводится до целого/круглого значения.
         foreach (var slider in new[] { DuckFaderSlider, StLevel, PanelLevel })
         {
@@ -87,6 +86,7 @@ public partial class MainWindow : Window
         Loc.TranslateTree(this);
         Loc.LanguageChanged += OnLanguageChanged;
         if (App.Updates != null) App.Updates.AvailableChanged += OnUpdateAvailableChanged;
+        App.UpdateOfferChanged += OnUpdateOfferChanged;
 
         _engine.SnapshotChanged += OnSnapshot;
 
@@ -100,6 +100,7 @@ public partial class MainWindow : Window
         {
             StopMascot();
             if (App.Updates != null) App.Updates.AvailableChanged -= OnUpdateAvailableChanged;
+            App.UpdateOfferChanged -= OnUpdateOfferChanged;
         };
         Closing += MainWindow_Closing;
         IsVisibleChanged += MainWindow_IsVisibleChanged;
@@ -143,6 +144,9 @@ public partial class MainWindow : Window
 
             BuildFooter();
             SyncHints();
+            UpdateFeedbackBanner();
+            RefreshDuckUpdateOffer();
+            NotifyProfilePhrase(s.Profile);
 
             // Панель профилей внизу окна: включается переключателем «Использовать профили» в настройках.
             if (ProfileLabel != null) ProfileLabel.Text = Loc.T(s.Profile);
@@ -229,6 +233,17 @@ public partial class MainWindow : Window
         FooterText.Inlines.Add(settingsPath);
     }
 
+    /// <summary>Предложение обновления в пузыре утки изменилось: загрузка, готовность или ошибка.</summary>
+    private void OnUpdateOfferChanged()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(OnUpdateOfferChanged));
+            return;
+        }
+        RefreshDuckUpdateOffer();
+    }
+
     /// <summary>Доступность обновления изменилась в фоне: обновляем футер и карточку настроек.</summary>
     private void OnUpdateAvailableChanged()
     {
@@ -254,6 +269,7 @@ public partial class MainWindow : Window
         }
         BuildFooter();
         RefreshUpdatesCard();
+        RefreshDuckUpdateOffer();
     }
 
     /// <summary>

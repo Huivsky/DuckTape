@@ -84,6 +84,7 @@ public partial class MainWindow
         if (s.OnboardingCompleted && !_tourReplay) return;
 
         _tourOpen = true;
+        RefreshDuckBubble();
         if (preselectDetected) ApplyDetectedDefaults(s);
 
         _tourProgress.Clear();
@@ -985,5 +986,7 @@ public partial class MainWindow
         s.OnboardingStep = 0;
         _settingsStore.Save();
         if (openTape) OpenTapeTab();
+        RefreshDuckBubble();
+        ShowDuckEvent(Loc.T("Обучение пройдено. Я на посту."));
     }
 }

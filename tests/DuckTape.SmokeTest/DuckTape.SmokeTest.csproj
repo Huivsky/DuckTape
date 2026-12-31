@@ -31,6 +31,8 @@
     <Compile Include="..\..\src\DuckTape\Ui\Hints.cs" LinkBase="Ui" />
     <Compile Include="..\..\src\DuckTape\Ui\UpdateFeed.cs" LinkBase="Ui" />
     <Compile Include="..\..\src\DuckTape\Ui\UpdateService.cs" LinkBase="Ui" />
+    <Compile Include="..\..\src\DuckTape\Ui\UpdatePolicy.cs" LinkBase="Ui" />
+    <Compile Include="..\..\src\DuckTape\Ui\DuckPhraseQueue.cs" LinkBase="Ui" />
     <Compile Include="..\..\installer\DuckTape.Setup\LaunchArgs.cs" LinkBase="Setup" />
     <Compile Include="..\..\installer\DuckTape.Setup\SetupArgs.cs" LinkBase="Setup" />
     <Compile Include="..\..\installer\Shared\InstallFiles.cs" LinkBase="Setup" />

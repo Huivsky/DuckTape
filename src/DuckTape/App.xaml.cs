@@ -49,11 +49,25 @@ public partial class App : Application
     private bool _autoInstallRunning;
     private bool _autoUpdateCheckActive;
     private string? _autoInstallRetryVersion;
+    private string? _failedUpdateVersion;
     private bool _onboardingOpen;
+
+    /// <summary>Доступное обновление для пузыря утки: готово ли к установке и не сорвалась ли загрузка.</summary>
+    public sealed record UpdateOffer(UpdateManifest Manifest, bool Ready, bool Failed)
+    {
+        public string Version => Manifest.Version;
+    }
 
     public static SettingsStore Store { get; private set; } = new SettingsStore();
     public static AudioDuckingEngine? Engine { get; private set; }
     public static bool IsExiting { get; private set; }
+    public static UpdateOffer? CurrentUpdateOffer { get; private set; }
+    public static event Action? UpdateOfferChanged;
+    public static bool IsAutoInstalling => Instance?._autoInstallRunning == true;
+
+    /// <summary>Открыто ли главное окно: скрытое в трей или свёрнутое окно не считается открытым.</summary>
+    public static bool IsMainWindowVisible =>
+        Instance?.MainWindow is { IsVisible: true } window && window.WindowState != WindowState.Minimized;
 
     /// <summary>Проверка обновлений и доступный манифест; в тестах может отсутствовать.</summary>
     public static UpdateService? Updates => Instance?._updates;
@@ -233,6 +247,8 @@ public partial class App : Application
             _updates.RestoreAvailable(Store.Current.SkippedUpdateVersion);
             // Установщики прошлых версий больше не нужны: оставляем только доступное обновление.
             _updates.CleanupOldDownloads(_updates.Available?.Version);
+            _updates.AvailableChanged += OnUpdatesAvailableChanged;
+            SyncUpdateOffer();
         }
         catch (Exception ex) { Log.Warn("update.init", ex); }
 
@@ -359,13 +375,28 @@ public partial class App : Application
         // Неудачная автозагрузка в этом же запуске повторяется раньше суточной проверки.
         if (Store.Current.AutoInstallUpdate && _autoInstallRetryVersion != null &&
             _updates?.Available is { } retry &&
-            string.Equals(retry.Version, _autoInstallRetryVersion, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(retry.Version, _autoInstallRetryVersion, StringComparison.OrdinalIgnoreCase))
+        {
+            _updateTimer.Interval = TimeSpan.FromHours(1);
+            if (UpdatePolicy.ShouldAutoInstallSilently(Store.Current.AutoInstallUpdate, IsMainWindowVisible) &&
+                CanAutoInstall())
+            {
+                if (await TryAutoInstallAsync(retry) || IsExiting) return;
+                if (_updateTimer == null) return;
+                _updateTimer.Interval = UpdateFeed.ErrorRetryInterval;
+            }
+            return;
+        }
+
+        // Открытое окно не даёт тихо перезапустить DuckTape: доступное обновление
+        // остаётся предложением в пузыре утки, а автоустановка ждёт, пока окно скроют.
+        if (_updates?.Available is { } cached &&
+            UpdatePolicy.ShouldAutoInstallSilently(Store.Current.AutoInstallUpdate, IsMainWindowVisible) &&
             CanAutoInstall())
         {
             _updateTimer.Interval = TimeSpan.FromHours(1);
-            if (await TryAutoInstallAsync(retry) || IsExiting) return;
-            if (_updateTimer == null) return;
-            _updateTimer.Interval = UpdateFeed.ErrorRetryInterval;
+            if (!await TryAutoInstallAsync(cached) && _updateTimer != null)
+                _updateTimer.Interval = UpdateFeed.ErrorRetryInterval;
             return;
         }
 
@@ -383,7 +414,8 @@ public partial class App : Application
             : TimeSpan.FromHours(1);
 
         if (result.Status == UpdateCheckStatus.Available && result.Manifest != null &&
-            Store.Current.AutoInstallUpdate && CanAutoInstall())
+            UpdatePolicy.ShouldAutoInstallSilently(Store.Current.AutoInstallUpdate, IsMainWindowVisible) &&
+            CanAutoInstall())
         {
             if (!await TryAutoInstallAsync(result.Manifest) && _updateTimer != null)
                 _updateTimer.Interval = UpdateFeed.ErrorRetryInterval;
@@ -394,9 +426,33 @@ public partial class App : Application
         _updates != null && _updates.CanSelfUpdate && !_autoInstallRunning && !IsExiting &&
         _updateWindow == null;
 
+    /// <summary>Главное окно скрыли в трей или свернули: отложенная автоустановка может идти без вопросов.</summary>
+    public static void NotifyWindowVisibilityChanged()
+    {
+        var app = Instance;
+        if (app == null) return;
+        try
+        {
+            if (app.Dispatcher.CheckAccess()) app.TriggerAutoInstallIfHidden();
+            else app.Dispatcher.BeginInvoke(new Action(app.TriggerAutoInstallIfHidden));
+        }
+        catch (Exception ex) { Log.Warn("update.visibility", ex); }
+    }
+
+    private void TriggerAutoInstallIfHidden()
+    {
+        if (IsExiting ||
+            !UpdatePolicy.ShouldAutoInstallSilently(Store.Current.AutoInstallUpdate, IsMainWindowVisible) ||
+            !CanAutoInstall() || _updates?.Available is not { } available)
+            return;
+        _ = TryAutoInstallAsync(available);
+    }
+
     /// <summary>
-    /// Автоустановка после фоновой проверки: скачивает установщик, проверяет его и тихо
-    /// запускает с перезапуском. Portable-копия и открытое окно обновления не затрагиваются.
+    /// Автоустановка после фоновой проверки: скачивает установщик, проверяет его и, если
+    /// главное окно всё ещё скрыто, тихо запускает с перезапуском. Portable- и managed-копии
+    /// и открытое окно обновления не затрагиваются. Если окно открыли во время загрузки,
+    /// установщик догружается, но запуск откладывается до подтверждения в пузыре утки.
     /// </summary>
     private async Task<bool> TryAutoInstallAsync(UpdateManifest manifest)
     {
@@ -405,17 +461,29 @@ public partial class App : Application
         try
         {
             Log.Info("update.auto", "download=" + manifest.Version);
-            _tray?.ShowInfo(Loc.F("Скачиваем обновление DuckTape {0}…", manifest.Version));
+            if (!IsMainWindowVisible)
+                _tray?.ShowInfo(Loc.F("Скачиваем обновление DuckTape {0}…", manifest.Version));
             var download = await _updates.DownloadAsync(manifest, null, CancellationToken.None);
             if (!download.Ok || download.Path == null)
             {
                 Log.Warn("update.auto", download.Error ?? "unknown");
                 _autoInstallRetryVersion = manifest.Version;
+                _failedUpdateVersion = manifest.Version;
                 _updates.CleanupOldDownloads(manifest.Version);
-                _tray?.ShowInfo(Loc.F("Доступно обновление DuckTape {0}.", manifest.Version));
+                if (!IsMainWindowVisible)
+                    _tray?.ShowInfo(Loc.F("Доступно обновление DuckTape {0}.", manifest.Version));
                 return false;
             }
             if (IsExiting) return false;
+
+            if (UpdatePolicy.ShouldDeferDownloadedInstall(Store.Current.AutoInstallUpdate, IsMainWindowVisible))
+            {
+                // Окно открыли во время фоновой загрузки: не перезапускаем приложение без спроса.
+                _autoInstallRetryVersion = null;
+                _failedUpdateVersion = null;
+                Log.Info("update.auto", "deferred-for-prompt=" + manifest.Version);
+                return true;
+            }
 
             var installDir = Path.GetDirectoryName(_updates.ExecutablePath) ?? "";
             var settings = Store.Current;
@@ -423,6 +491,7 @@ public partial class App : Application
                 _updates.CurrentVersion, settings.AutoStart, UpdateInstaller.HasDesktopShortcut(), autoUpdate: true);
             if (started == null) throw new InvalidOperationException("setup did not start");
             _autoInstallRetryVersion = null;
+            _failedUpdateVersion = null;
             Log.Info("update.install", "version=" + manifest.Version + " setup=" + download.Path + " auto=1");
             _tray?.ShowInfo(Loc.F("Устанавливаем обновление DuckTape {0}.", manifest.Version));
             RequestExit();
@@ -432,13 +501,89 @@ public partial class App : Application
         {
             Log.Warn("update.auto", ex);
             _autoInstallRetryVersion = manifest.Version;
-            _tray?.ShowInfo(Loc.F("Доступно обновление DuckTape {0}.", manifest.Version));
+            _failedUpdateVersion = manifest.Version;
+            if (!IsMainWindowVisible)
+                _tray?.ShowInfo(Loc.F("Доступно обновление DuckTape {0}.", manifest.Version));
             return false;
         }
         finally
         {
             _autoInstallRunning = false;
+            SyncUpdateOffer();
         }
+    }
+
+    /// <summary>Пересчитывает предложение обновления для пузыря утки и уведомляет окно.</summary>
+    private void SyncUpdateOffer()
+    {
+        var available = _updates?.Available;
+        if (_failedUpdateVersion != null &&
+            (available == null || !string.Equals(available.Version, _failedUpdateVersion, StringComparison.OrdinalIgnoreCase)))
+            _failedUpdateVersion = null;
+
+        UpdateOffer? offer = null;
+        if (available != null && _updates != null)
+        {
+            var ready = _updates.CanSelfUpdate &&
+                        UpdateFeed.VerifyFile(_updates.SetupPath(available), available.Setup.Size,
+                            available.Setup.Sha256, out _);
+            var failed = !ready && string.Equals(_failedUpdateVersion, available.Version, StringComparison.OrdinalIgnoreCase);
+            offer = new UpdateOffer(available, ready, failed);
+        }
+
+        if (Equals(CurrentUpdateOffer, offer)) return;
+        CurrentUpdateOffer = offer;
+        try { UpdateOfferChanged?.Invoke(); }
+        catch (Exception ex) { Log.Warn("update.offer", ex); }
+    }
+
+    private void OnUpdatesAvailableChanged() => SyncUpdateOffer();
+
+    /// <summary>Устанавливает уже скачанное и проверенное обновление по кнопке в пузыре утки.</summary>
+    public static bool InstallReadyUpdate()
+    {
+        var app = Instance;
+        if (app == null || app._updates == null || CurrentUpdateOffer is not { Ready: true } offer) return false;
+        var path = app._updates.SetupPath(offer.Manifest);
+        if (!UpdateFeed.VerifyFile(path, offer.Manifest.Setup.Size, offer.Manifest.Setup.Sha256, out var error))
+        {
+            Log.Warn("update.install", "ready file failed verify: " + (error ?? "missing"));
+            app._failedUpdateVersion = offer.Version;
+            app.SyncUpdateOffer();
+            return false;
+        }
+        try
+        {
+            var installDir = Path.GetDirectoryName(app._updates.ExecutablePath) ?? "";
+            var settings = Store.Current;
+            var started = UpdateInstaller.Launch(path, installDir, Loc.Language, app._updates.CurrentVersion,
+                settings.AutoStart, UpdateInstaller.HasDesktopShortcut());
+            if (started == null) throw new InvalidOperationException("setup did not start");
+            Log.Info("update.install", "version=" + offer.Version + " setup=" + path + " prompt=1");
+            RequestExit();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("update.install", ex);
+            app._failedUpdateVersion = offer.Version;
+            app.SyncUpdateOffer();
+            return false;
+        }
+    }
+
+    /// <summary>Повторить загрузку после ошибки: при открытом окне ведём в обычное окно обновления.</summary>
+    public static void RetryUpdateOffer()
+    {
+        var app = Instance;
+        if (app == null) return;
+        var manifest = CurrentUpdateOffer?.Manifest ?? app._updates?.Available;
+        if (manifest == null) return;
+        app._failedUpdateVersion = null;
+        app._autoInstallRetryVersion = null;
+        app.SyncUpdateOffer();
+        if (IsMainWindowVisible) ShowUpdateWindow(manifest);
+        else _ = app.TryAutoInstallAsync(manifest);
     }
 
     /// <summary>Ручная или фоновая проверка обновлений с общим замком и сохранением времени попытки.</summary>
@@ -468,6 +613,7 @@ public partial class App : Application
                 Store.Save();
             }
 
+            SyncUpdateOffer();
             if (!manual && result.Status == UpdateCheckStatus.Available && result.Manifest != null)
             {
                 Log.Info("update.check", "available=" + result.Manifest.Version);
@@ -530,6 +676,11 @@ public partial class App : Application
             window.Closed += (_, _) =>
             {
                 if (ReferenceEquals(_updateWindow, window)) _updateWindow = null;
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    SyncUpdateOffer();
+                    TriggerAutoInstallIfHidden();
+                }));
             };
             window.Show();
             window.Activate();
@@ -588,7 +739,16 @@ public partial class App : Application
         if (autoCheck && !_autoUpdateCheckActive) ScheduleUpdateCheckSoon();
         if (!autoCheck) _autoInstallRetryVersion = null;
         _autoUpdateCheckActive = autoCheck;
-        if (!settings.AutoInstallUpdate) _autoInstallRetryVersion = null;
+        if (!settings.AutoInstallUpdate)
+        {
+            _autoInstallRetryVersion = null;
+            _failedUpdateVersion = null;
+            SyncUpdateOffer();
+        }
+        else
+        {
+            TriggerAutoInstallIfHidden();
+        }
     }
 
     private void ApplyHotkeys()

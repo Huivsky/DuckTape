@@ -331,6 +331,7 @@ public partial class MainWindow
     {
         if (!IsVisible) ResetFeedbackVisibility();
         UpdateEngineUiState();
+        App.NotifyWindowVisibilityChanged();
         if (IsVisible) WindowReveal.Refresh(this);
         if (!_mascotInitialized || _mascotTimer == null) return;
         if (IsVisible)
@@ -369,7 +370,7 @@ public partial class MainWindow
 
     private void MascotCard_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (!_mascotInitialized || _mascotReduceMotion) return;
+        if (!_mascotInitialized) return;
         var source = e.OriginalSource as DependencyObject;
         var p = e.GetPosition(MascotScene);
         if (IsMascotPart(source, MascotCanvas))
@@ -1097,7 +1098,9 @@ public partial class MainWindow
 
     private void OnMascotDuckClick(Point p)
     {
-        if (!_mascotInitialized || _mascotReduceMotion) return;
+        if (!_mascotInitialized) return;
+        ShowDuckClickPhrase();
+        if (_mascotReduceMotion) return;
         var duckCx = MascotDuckCenterX();
         var side = p.X < duckCx ? 1 : -1;
 

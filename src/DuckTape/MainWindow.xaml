@@ -69,6 +69,20 @@
 
                         <!-- mascot: янтарная утка в мультяшном стиле; плашка состояния внутри карточки под водой -->
                         <StackPanel x:Name="MascotDock" DockPanel.Dock="Bottom" VerticalAlignment="Bottom">
+                            <!-- пузырь реплик: одно предложение за раз, кнопки переносятся по ширине сайдбара -->
+                            <Grid x:Name="DuckBubbleRoot" Visibility="Collapsed" Margin="0,0,0,4">
+                                <StackPanel>
+                                    <Border x:Name="DuckBubble" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource AmberDark}"
+                                            BorderThickness="1" CornerRadius="12" Padding="10,8">
+                                        <StackPanel>
+                                            <TextBlock x:Name="DuckBubbleText" FontSize="12" LineHeight="16" TextWrapping="Wrap" />
+                                            <WrapPanel x:Name="DuckBubbleActions" Margin="0,7,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Path x:Name="DuckBubbleTail" Data="M0,0 L7,7 L14,0" Fill="{StaticResource PanelDeep}"
+                                          Stroke="{StaticResource AmberDark}" StrokeThickness="1" HorizontalAlignment="Left" Margin="25,-1,0,0" />
+                                </StackPanel>
+                            </Grid>
                             <Border x:Name="MascotCard"
                                     Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="13" Padding="0"
                                     Cursor="Hand" MouseMove="MascotCard_MouseMove" MouseLeave="MascotCard_MouseLeave" MouseLeftButtonDown="MascotCard_MouseLeftButtonDown">
@@ -256,70 +270,13 @@
                                     </Grid>
                                 </Border>
 
-                                <!-- похоже на самоприглушение, а фильтр эха выключен: предлагаем включить (EchoSuspected) -->
-                                <Border x:Name="EchoBanner" Visibility="Collapsed" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="12" Padding="14,8" Margin="0,0,0,10">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <Path Data="{StaticResource IconActivity}" Fill="{StaticResource Amber}" Stretch="Uniform" Width="18" Height="18" VerticalAlignment="Center" />
-                                        <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
-                                            <TextBlock Text="Похоже, музыка приглушает сама себя" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                            <TextBlock Text="Источник принимает музыку за голос. Фильтр эха не даст этому повториться." Style="{StaticResource Caption}" TextWrapping="Wrap" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Button Content="Не сейчас" Style="{StaticResource GhostButton}" Padding="12,7" Margin="0,0,8,0" Click="EchoDismiss_Click" />
-                                            <Button Content="Включить фильтр" Style="{StaticResource PrimaryButton}" Padding="14,7" Click="EchoEnable_Click" />
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
-
-                                <!-- новое приложение со звуком: спрашиваем, а не добавляем молча (MaybeAutoAddTargets) -->
-                                <Border x:Name="AutoAddBanner" Visibility="Collapsed" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="14,8" Margin="0,0,0,10">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <Path Data="{StaticResource IconPlus}" Fill="{StaticResource Amber}" Stretch="Uniform" Width="14" Height="14" VerticalAlignment="Center" />
-                                        <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
-                                            <TextBlock x:Name="AutoAddTitle" Text="Добавить приложение в цели?" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                            <TextBlock Text="В нём играет звук. Цели приглушаются, когда звучит голос." Style="{StaticResource Caption}" TextWrapping="Wrap" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Button Content="Не добавлять" Style="{StaticResource GhostButton}" Padding="12,7" Margin="0,0,8,0" Click="AutoAddDecline_Click" />
-                                            <Button Content="Добавить" Style="{StaticResource PrimaryButton}" Padding="14,7" Click="AutoAddAccept_Click" />
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
-
-                                <!-- приглашение оставить отзыв: показывается после времени работы, не сразу (MainWindow.Feedback.cs) -->
-                                <Border x:Name="FeedbackBanner" Visibility="Collapsed" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="14,8" Margin="0,0,0,10">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <Path Data="{StaticResource IconSparkles}" Fill="{StaticResource Amber}" Stretch="Uniform" Width="16" Height="16" VerticalAlignment="Center" />
-                                        <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
-                                            <TextBlock Text="Нравится DuckTape?" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                            <TextBlock Text="Не хочешь оставить короткий отзыв о демо? Это займёт около минуты и поможет доработать приложение." Style="{StaticResource Caption}" TextWrapping="Wrap" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Button Content="Потом" Style="{StaticResource GhostButton}" Padding="12,7" Margin="0,0,8,0" Click="FeedbackDismiss_Click" />
-                                            <Button Content="Оставить отзыв" Style="{StaticResource PrimaryButton}" Padding="14,7" Click="FeedbackOpen_Click" />
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
-
-                                <!-- первая короткая подсказка «Ленты» (Hints.Tape) -->
-                                <Border x:Name="TapeHint" Visibility="Collapsed" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource AmberDark}" BorderThickness="1" CornerRadius="12" Padding="14,9" Margin="0,0,0,10">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <Path Data="{StaticResource IconHelp}" Stroke="{StaticResource Amber}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Stretch="Uniform" Width="18" Height="18" VerticalAlignment="Center" Fill="Transparent" />
-                                        <TextBlock Grid.Column="1" Margin="12,0,12,0" Text="Тяните ползунок DUCK LEVEL или крутите колесо мыши над ним: так меняется громкость целей во время разговора. Янтарная линия слева — голос, зелёная справа — то, что играет." Style="{StaticResource Caption}" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                        <Button Grid.Column="2" Content="Понятно" Style="{StaticResource GhostButton}" Padding="12,7" VerticalAlignment="Center" Click="DismissHint_Click" Tag="tape" />
-                                    </Grid>
-                                </Border>
                                 </StackPanel>
 
                                 <!-- tape -->
                                 <Border x:Name="TapeCard" Background="{StaticResource PanelSoft}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="15" Padding="22,20">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" MinWidth="300" />
+                                            <ColumnDefinition Width="*" MinWidth="270" />
                                             <ColumnDefinition Width="130" />
                                             <ColumnDefinition Width="1.15*" />
                                         </Grid.ColumnDefinitions>
@@ -340,7 +297,7 @@
                                         </Border>
 
                                         <!-- source: шапка и чипы сверху; осциллограмма с подписью прижата к низу, на одном уровне с карточкой целей -->
-                                        <Border Grid.Column="0" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="12" MinWidth="300">
+                                        <Border Grid.Column="0" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="12" MinWidth="270">
                                             <Grid>
                                                 <Grid.RowDefinitions>
                                                     <RowDefinition Height="Auto" />
@@ -413,7 +370,7 @@
                                         </StackPanel>
 
                                         <!-- targets: заголовок и иконка последней активной цели; до первой активности первое точное правило (ResolveTargetCardProcess) -->
-                                        <Border Grid.Column="2" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="12" MinWidth="300">
+                                        <Border Grid.Column="2" Background="{StaticResource PanelDeep}" BorderBrush="{StaticResource LineStrong}" BorderThickness="1" CornerRadius="12" Padding="12">
                                             <Grid>
                                                 <Grid.RowDefinitions>
                                                     <RowDefinition Height="Auto" />

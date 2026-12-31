@@ -525,6 +525,7 @@ public partial class MainWindow
         if (sender is not Button b || b.Tag is not string process) return;
         _settingsStore.Current.Targets.Add(new TargetRule { Process = process, Enabled = true });
         _settingsStore.NotifyChanged();
+        ShowDuckEvent(Loc.F("Добавила {0} в цели.", AppVisuals.DisplayName(process)));
         _lastTargetsRender = DateTime.MinValue;
         _targetsSignature = string.Empty;
         _nowPlayingSignature = string.Empty;
@@ -557,25 +558,27 @@ public partial class MainWindow
 
     private void ShowNextAutoAdd()
     {
-        if (AutoAddBanner == null) return;
+        if (DuckBubbleRoot == null) return;
         var settings = _settingsStore.Current;
         _autoAddQueue.RemoveAll(p => IsAutoAddSettled(settings, p));
         if (_autoAddQueue.Count == 0 || !settings.AutoAddNewTargets)
         {
-            _autoAddBannerWanted = false;
-            SyncTapeBanners();
+            _autoAddProcess = "";
+            RemoveDuckSlot("autoadd");
             return;
         }
         var process = _autoAddQueue[0];
-        AutoAddBanner.Tag = process;
-        AutoAddTitle.Text = string.Format(CultureInfo.InvariantCulture, Loc.T("Добавить {0} в цели?"), AppVisuals.DisplayName(process));
-        _autoAddBannerWanted = true;
-        SyncTapeBanners();
+        _autoAddProcess = process;
+        ShowDuckSlot("autoadd", DuckPhrasePriority.AutoAdd,
+            string.Format(CultureInfo.InvariantCulture, Loc.T("Добавить {0} в цели?"), AppVisuals.DisplayName(process)), null,
+            new DuckPhraseButton(Loc.T("Не добавлять"), "autoadd-decline"),
+            new DuckPhraseButton(Loc.T("Добавить"), "autoadd-accept", true));
     }
 
-    private void AutoAddAccept_Click(object sender, RoutedEventArgs e)
+    private void AcceptAutoAdd()
     {
-        if (AutoAddBanner.Tag is not string process) return;
+        if (string.IsNullOrEmpty(_autoAddProcess)) return;
+        var process = _autoAddProcess;
         var settings = _settingsStore.Current;
         if (!settings.Targets.Any(t => AudioDuckingEngine.IsProcessMatch(process, t.Process)))
             settings.Targets.Add(new TargetRule { Process = process, Enabled = true });
@@ -587,17 +590,21 @@ public partial class MainWindow
         _lastTargetsRender = DateTime.MinValue;
         RenderTargets();
         RenderTapeTargets();
+        _autoAddProcess = "";
         ShowNextAutoAdd();
+        ShowDuckEvent(Loc.F("Добавила {0} в цели.", AppVisuals.DisplayName(process)));
     }
 
-    private void AutoAddDecline_Click(object sender, RoutedEventArgs e)
+    private void DeclineAutoAdd()
     {
-        if (AutoAddBanner.Tag is not string process) return;
+        if (string.IsNullOrEmpty(_autoAddProcess)) return;
+        var process = _autoAddProcess;
         var settings = _settingsStore.Current;
         if (!settings.DeclinedTargets.Contains(process, StringComparer.OrdinalIgnoreCase))
             settings.DeclinedTargets.Add(process);
         Log.Info("targets", "auto-add declined: " + process);
         _settingsStore.NotifyChanged();
+        _autoAddProcess = "";
         ShowNextAutoAdd();
     }
 
