@@ -2,7 +2,7 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
   <metadata>
     <id>ducktape</id>
-    <version>0.7.5</version>
+    <version>0.7.6</version>
     <title>DuckTape</title>
     <authors>Hoovsky</authors>
     <owners>Hoovsky</owners>
@@ -16,7 +16,7 @@
     <tags>ducktape audio audio-ducking auto-ducking voice-chat volume-control spotify discord telegram yandex-music windows freeware open-source gplv3</tags>
     <summary>Automatically ducks music, browser and games while someone talks in a voice chat on Windows.</summary>
     <description>DuckTape automatically lowers Spotify, Yandex Music, a browser or a game when someone talks in Discord, Telegram or another voice chat. Volume returns smoothly on its own. Includes profiles, hotkeys, microphone mode, tray controls and auto-update. Builds are currently unsigned, so Windows SmartScreen may show an unknown publisher warning.</description>
-    <releaseNotes>https://github.com/Huivsky/DuckTape/releases/tag/v0.7.5</releaseNotes>
+    <releaseNotes>https://github.com/Huivsky/DuckTape/releases/tag/v0.7.6</releaseNotes>
     <copyright>Copyright (c) 2026 Hoovsky</copyright>
   </metadata>
   <files>

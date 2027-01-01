@@ -1,12 +1,12 @@
 {
-    "version": "0.7.5",
+    "version": "0.7.6",
     "description": "Automatically lowers music, browser and game volume while someone talks in a voice chat on Windows.",
     "homepage": "https://github.com/Huivsky/DuckTape",
     "license": "GPL-3.0-or-later",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/Huivsky/DuckTape/releases/download/v0.7.5/DuckTape-Setup.exe",
-            "hash": "53b0f154c711172108de51eb7ea6e1828750d989c4cfc44ab3ab02c921fef4e3",
+            "url": "https://github.com/Huivsky/DuckTape/releases/download/v0.7.6/DuckTape-Setup.exe",
+            "hash": "17e2ab97dbf61a4280390a16e2da642f040cae1e71b1931e9819a0c9edbc0a59",
             "installer": {
                 "args": [
                     "/S",
